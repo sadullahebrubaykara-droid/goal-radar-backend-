@@ -1,0 +1,4418 @@
+[33mcommit 010ac93b22078ab8e74773f847c900b346082ae1[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m)[m
+Author: sadullahebrubaykara-droid <sadullahebrubaykara@gmail.com>
+Date:   Sat Dec 12 15:05:12 2026 +0000
+
+    Save matches
+
+[1mdiff --git a/backend/matches.json b/backend/matches.json[m
+[1mindex bab623e..576bce6 100644[m
+[1m--- a/backend/matches.json[m
+[1m+++ b/backend/matches.json[m
+[36m@@ -189,12 +189,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:48Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "2'",[m
+       "stage": "",[m
+       "league_id": 5,[m
+       "league_name": "Belgian Pro League",[m
+[36m@@ -210,7 +210,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053785,[m
+[36m@@ -549,12 +549,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:47Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "4'",[m
+       "stage": "",[m
+       "league_id": 53,[m
+       "league_name": "Championship",[m
+[36m@@ -570,7 +570,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053833,[m
+[36m@@ -579,12 +579,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:45Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "3'",[m
+       "stage": "",[m
+       "league_id": 53,[m
+       "league_name": "Championship",[m
+[36m@@ -600,7 +600,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053834,[m
+[36m@@ -609,12 +609,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:49Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "4'",[m
+       "stage": "",[m
+       "league_id": 53,[m
+       "league_name": "Championship",[m
+[36m@@ -630,7 +630,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053835,[m
+[36m@@ -639,12 +639,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T15:00:47Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:47Z",[m
+       "home_score": 0,[m
+       "away_score": 0,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "1'",[m
+[32m+[m[32m      "minute": "4'",[m
+       "stage": "",[m
+       "league_id": 53,[m
+       "league_name": "Championship",[m
+[36m@@ -669,12 +669,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:47Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "4'",[m
+       "stage": "",[m
+       "league_id": 53,[m
+       "league_name": "Championship",[m
+[36m@@ -690,7 +690,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053837,[m
+[36m@@ -699,12 +699,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:49Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "5'",[m
+       "stage": "",[m
+       "league_id": 53,[m
+       "league_name": "Championship",[m
+[36m@@ -720,7 +720,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053838,[m
+[36m@@ -729,12 +729,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:47Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "4'",[m
+       "stage": "",[m
+       "league_id": 53,[m
+       "league_name": "Championship",[m
+[36m@@ -750,7 +750,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053789,[m
+[36m@@ -819,12 +819,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:00:00",[m
+       "kickoff_utc": "2026-12-12T14:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:48:12Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:48Z",[m
+       "home_score": null,[m
+       "away_score": null,[m
+       "result": null,[m
+       "status": "LIVE",[m
+[31m-      "minute": "HT",[m
+[32m+[m[32m      "minute": null,[m
+       "stage": "",[m
+       "league_id": 7,[m
+       "league_name": "Czech First League",[m
+[36m@@ -849,12 +849,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:00:00",[m
+       "kickoff_utc": "2026-12-12T14:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:48:12Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:48Z",[m
+       "home_score": null,[m
+       "away_score": null,[m
+       "result": null,[m
+       "status": "LIVE",[m
+[31m-      "minute": "HT",[m
+[32m+[m[32m      "minute": null,[m
+       "stage": "",[m
+       "league_id": 7,[m
+       "league_name": "Czech First League",[m
+[36m@@ -1059,12 +1059,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:01:33Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+[36m@@ -1080,7 +1080,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19172806,[m
+[36m@@ -1089,12 +1089,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:13Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+[36m@@ -1110,7 +1110,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19172807,[m
+[36m@@ -1119,12 +1119,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:14Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+[36m@@ -1140,7 +1140,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19172808,[m
+[36m@@ -1149,12 +1149,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:01:33Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+[36m@@ -1170,7 +1170,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19172809,[m
+[36m@@ -1179,12 +1179,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:48Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+[36m@@ -1200,7 +1200,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19172810,[m
+[36m@@ -1209,12 +1209,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:14Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+[36m@@ -1230,7 +1230,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19172811,[m
+[36m@@ -1239,12 +1239,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:01:33Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+[36m@@ -1260,7 +1260,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19172812,[m
+[36m@@ -1269,12 +1269,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:45Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+[36m@@ -1290,7 +1290,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19172813,[m
+[36m@@ -1299,12 +1299,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:14Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+[36m@@ -1320,37 +1320,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[31m-    },[m
+[31m-    {[m
+[31m-      "id": 19172814,[m
+[31m-      "home_id": 10260,[m
+[31m-      "away_id": 10224,[m
+[31m-      "date": "2026-12-12",[m
+[31m-      "datetime": "2026-12-12 16:00:00",[m
+[31m-      "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T15:00:33Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[31m-      "stage": "3rd Round",[m
+[31m-      "league_id": 61,[m
+[31m-      "league_name": "English FA Trophy",[m
+[31m-      "league_geo": "GB-ENG",[m
+[31m-      "league_zone": "England",[m
+[31m-      "home_team": "Dagenham & Redbridge",[m
+[31m-      "home_short": "Dag & Red",[m
+[31m-      "home_logo": "wiki-fe2f3914501575fd43c29ac83f38417e.png",[m
+[31m-      "home_geo": "",[m
+[31m-      "away_team": "Sutton United",[m
+[31m-      "away_short": "Sutton",[m
+[31m-      "away_logo": "wiki-1957ae92a1a969fe617656a992366f6c.png",[m
+[31m-      "away_geo": "",[m
+[31m-      "penalty_home": null,[m
+[31m-      "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19172815,[m
+[36m@@ -1359,12 +1329,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:13Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+[36m@@ -1380,21 +1350,51 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+[31m-      "id": 19172816,[m
+[31m-      "home_id": 10262,[m
+[31m-      "away_id": 10210,[m
+[32m+[m[32m      "id": 19172814,[m
+[32m+[m[32m      "home_id": 10260,[m
+[32m+[m[32m      "away_id": 10224,[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:01:14Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+[32m+[m[32m      "stage": "3rd Round",[m
+[32m+[m[32m      "league_id": 61,[m
+[32m+[m[32m      "league_name": "English FA Trophy",[m
+[32m+[m[32m      "league_geo": "GB-ENG",[m
+[32m+[m[32m      "league_zone": "England",[m
+[32m+[m[32m      "home_team": "Dagenham & Redbridge",[m
+[32m+[m[32m      "home_short": "Dag & Red",[m
+[32m+[m[32m      "home_logo": "wiki-fe2f3914501575fd43c29ac83f38417e.png",[m
+[32m+[m[32m      "home_geo": "",[m
+[32m+[m[32m      "away_team": "Sutton United",[m
+[32m+[m[32m      "away_short": "Sutton",[m
+[32m+[m[32m      "away_logo": "wiki-1957ae92a1a969fe617656a992366f6c.png",[m
+[32m+[m[32m      "away_geo": "",[m
+[32m+[m[32m      "penalty_home": null,[m
+[32m+[m[32m      "penalty_away": null,[m
+[32m+[m[32m      "winner": "draw"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "id": 19172816,[m
+[32m+[m[32m      "home_id": 10262,[m
+[32m+[m[32m      "away_id": 10210,[m
+[32m+[m[32m      "date": "2026-12-12",[m
+[32m+[m[32m      "datetime": "2026-12-12 16:00:00",[m
+[32m+[m[32m      "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:48Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+[36m@@ -1410,7 +1410,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19172817,[m
+[36m@@ -1419,12 +1419,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:48Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+[36m@@ -1440,7 +1440,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19172818,[m
+[36m@@ -1449,12 +1449,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T15:00:33Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:01:14Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+[36m@@ -1470,7 +1470,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19172819,[m
+[36m@@ -1479,12 +1479,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:13Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+[36m@@ -1500,7 +1500,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19172820,[m
+[36m@@ -1509,12 +1509,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:45Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+[36m@@ -1530,7 +1530,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19172821,[m
+[36m@@ -1539,12 +1539,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:13Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+[36m@@ -1560,67 +1560,67 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+[31m-      "id": 19172822,[m
+[31m-      "home_id": 10270,[m
+[31m-      "away_id": 10244,[m
+[32m+[m[32m      "id": 19172823,[m
+[32m+[m[32m      "home_id": 10279,[m
+[32m+[m[32m      "away_id": 181044,[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:48Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+       "league_geo": "GB-ENG",[m
+       "league_zone": "England",[m
+[31m-      "home_team": "Hornchurch",[m
+[31m-      "home_short": "Hornchurch",[m
+[31m-      "home_logo": "wiki-dae452ceff8d071b5d98b9277f10a854.png",[m
+[32m+[m[32m      "home_team": "Horsham",[m
+[32m+[m[32m      "home_short": "Horsham",[m
+[32m+[m[32m      "home_logo": "wiki-80b462410377e8630b8ac59cfa26ebe5.png",[m
+       "home_geo": "",[m
+[31m-      "away_team": "Kidderminster Harriers",[m
+[31m-      "away_short": "Kidderminster",[m
+[31m-      "away_logo": "wiki-89902318b381c587af886c3bef74a50c.png",[m
+[32m+[m[32m      "away_team": "Hashtag United",[m
+[32m+[m[32m      "away_short": "Hashtag Utd",[m
+[32m+[m[32m      "away_logo": "",[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+[31m-      "id": 19172823,[m
+[31m-      "home_id": 10279,[m
+[31m-      "away_id": 181044,[m
+[32m+[m[32m      "id": 19172822,[m
+[32m+[m[32m      "home_id": 10270,[m
+[32m+[m[32m      "away_id": 10244,[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:01:33Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+       "league_geo": "GB-ENG",[m
+       "league_zone": "England",[m
+[31m-      "home_team": "Horsham",[m
+[31m-      "home_short": "Horsham",[m
+[31m-      "home_logo": "wiki-80b462410377e8630b8ac59cfa26ebe5.png",[m
+[32m+[m[32m      "home_team": "Hornchurch",[m
+[32m+[m[32m      "home_short": "Hornchurch",[m
+[32m+[m[32m      "home_logo": "wiki-dae452ceff8d071b5d98b9277f10a854.png",[m
+       "home_geo": "",[m
+[31m-      "away_team": "Hashtag United",[m
+[31m-      "away_short": "Hashtag Utd",[m
+[31m-      "away_logo": "",[m
+[32m+[m[32m      "away_team": "Kidderminster Harriers",[m
+[32m+[m[32m      "away_short": "Kidderminster",[m
+[32m+[m[32m      "away_logo": "wiki-89902318b381c587af886c3bef74a50c.png",[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19172824,[m
+[36m@@ -1629,12 +1629,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:13Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+[36m@@ -1650,7 +1650,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19172825,[m
+[36m@@ -1659,12 +1659,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:13Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+[36m@@ -1680,7 +1680,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19172826,[m
+[36m@@ -1689,12 +1689,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:14Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+[36m@@ -1710,7 +1710,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19172827,[m
+[36m@@ -1719,12 +1719,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:45Z",[m
+[32m+[m[32m      "home_score": 1,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 1,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "2'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+[36m@@ -1740,7 +1740,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "home"[m
+     },[m
+     {[m
+       "id": 19172828,[m
+[36m@@ -1749,12 +1749,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:13Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+[36m@@ -1770,7 +1770,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19172829,[m
+[36m@@ -1779,12 +1779,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:47Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+[36m@@ -1800,7 +1800,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19172830,[m
+[36m@@ -1809,12 +1809,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:01:33Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+[36m@@ -1830,7 +1830,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19172831,[m
+[36m@@ -1839,12 +1839,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:13Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+[36m@@ -1860,7 +1860,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19172832,[m
+[36m@@ -1869,12 +1869,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:01:33Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+[36m@@ -1890,7 +1890,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19172833,[m
+[36m@@ -1899,12 +1899,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:13Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+[36m@@ -1920,67 +1920,67 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+[31m-      "id": 19172834,[m
+[31m-      "home_id": 10257,[m
+[31m-      "away_id": 10259,[m
+[32m+[m[32m      "id": 19172835,[m
+[32m+[m[32m      "home_id": 181049,[m
+[32m+[m[32m      "away_id": 181098,[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:14Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+       "league_geo": "GB-ENG",[m
+       "league_zone": "England",[m
+[31m-      "home_team": "Weston-super-Mare",[m
+[31m-      "home_short": "Weston-s-Mare",[m
+[31m-      "home_logo": "wiki-26548e63887cbe7d432f58fda5133f90.png",[m
+[32m+[m[32m      "home_team": "Weymouth",[m
+[32m+[m[32m      "home_short": "Weymouth",[m
+[32m+[m[32m      "home_logo": "",[m
+       "home_geo": "",[m
+[31m-      "away_team": "Ebbsfleet United",[m
+[31m-      "away_short": "Ebbsfleet",[m
+[31m-      "away_logo": "wiki-ab736084c9a2151da80208de7ec883af.png",[m
+[32m+[m[32m      "away_team": "Uxbridge",[m
+[32m+[m[32m      "away_short": "Uxbridge",[m
+[32m+[m[32m      "away_logo": "",[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+[31m-      "id": 19172835,[m
+[31m-      "home_id": 181049,[m
+[31m-      "away_id": 181098,[m
+[32m+[m[32m      "id": 19172834,[m
+[32m+[m[32m      "home_id": 10257,[m
+[32m+[m[32m      "away_id": 10259,[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:13Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+       "league_geo": "GB-ENG",[m
+       "league_zone": "England",[m
+[31m-      "home_team": "Weymouth",[m
+[31m-      "home_short": "Weymouth",[m
+[31m-      "home_logo": "",[m
+[32m+[m[32m      "home_team": "Weston-super-Mare",[m
+[32m+[m[32m      "home_short": "Weston-s-Mare",[m
+[32m+[m[32m      "home_logo": "wiki-26548e63887cbe7d432f58fda5133f90.png",[m
+       "home_geo": "",[m
+[31m-      "away_team": "Uxbridge",[m
+[31m-      "away_short": "Uxbridge",[m
+[31m-      "away_logo": "",[m
+[32m+[m[32m      "away_team": "Ebbsfleet United",[m
+[32m+[m[32m      "away_short": "Ebbsfleet",[m
+[32m+[m[32m      "away_logo": "wiki-ab736084c9a2151da80208de7ec883af.png",[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19172836,[m
+[36m@@ -1989,12 +1989,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:13Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "3rd Round",[m
+       "league_id": 61,[m
+       "league_name": "English FA Trophy",[m
+[36m@@ -2010,7 +2010,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053960,[m
+[36m@@ -2259,12 +2259,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 14:00:00",[m
+       "kickoff_utc": "2026-12-12T13:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T15:00:16Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:02:47Z",[m
+       "home_score": 1,[m
+       "away_score": 0,[m
+       "result": 1,[m
+[31m-      "status": "LIVE",[m
+[31m-      "minute": "90'+7",[m
+[32m+[m[32m      "status": "FT",[m
+[32m+[m[32m      "minute": null,[m
+       "stage": "",[m
+       "league_id": 68105,[m
+       "league_name": "French Ligue 2",[m
+[36m@@ -2280,7 +2280,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "home"[m
+     },[m
+     {[m
+       "id": 19067743,[m
+[36m@@ -2439,12 +2439,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:30:00",[m
+       "kickoff_utc": "2026-12-12T14:30:00Z",[m
+[31m-      "updated_at": "2026-12-12T15:00:31Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:48Z",[m
+       "home_score": 2,[m
+       "away_score": 0,[m
+       "result": 1,[m
+       "status": "LIVE",[m
+[31m-      "minute": "30'",[m
+[32m+[m[32m      "minute": "35'",[m
+       "stage": "",[m
+       "league_id": 2,[m
+       "league_name": "German Bundesliga",[m
+[36m@@ -2469,12 +2469,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:30:00",[m
+       "kickoff_utc": "2026-12-12T14:30:00Z",[m
+[31m-      "updated_at": "2026-12-12T15:00:31Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:48Z",[m
+       "home_score": 0,[m
+       "away_score": 0,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "30'",[m
+[32m+[m[32m      "minute": "35'",[m
+       "stage": "",[m
+       "league_id": 2,[m
+       "league_name": "German Bundesliga",[m
+[36m@@ -2499,12 +2499,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:30:00",[m
+       "kickoff_utc": "2026-12-12T14:30:00Z",[m
+[31m-      "updated_at": "2026-12-12T15:00:15Z",[m
+[31m-      "home_score": 1,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:48Z",[m
+[32m+[m[32m      "home_score": 2,[m
+       "away_score": 0,[m
+       "result": 1,[m
+       "status": "LIVE",[m
+[31m-      "minute": "30'",[m
+[32m+[m[32m      "minute": "35'",[m
+       "stage": "",[m
+       "league_id": 2,[m
+       "league_name": "German Bundesliga",[m
+[36m@@ -2529,12 +2529,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:30:00",[m
+       "kickoff_utc": "2026-12-12T14:30:00Z",[m
+[31m-      "updated_at": "2026-12-12T15:00:31Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:13Z",[m
+       "home_score": 0,[m
+       "away_score": 0,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "30'",[m
+[32m+[m[32m      "minute": "32'",[m
+       "stage": "",[m
+       "league_id": 2,[m
+       "league_name": "German Bundesliga",[m
+[36m@@ -2589,12 +2589,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:48Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "3'",[m
+       "stage": "",[m
+       "league_id": 10,[m
+       "league_name": "Greek Super League",[m
+[36m@@ -2610,7 +2610,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053798,[m
+[36m@@ -2739,12 +2739,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:01:33Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "Lowland League East",[m
+       "league_id": 70,[m
+       "league_name": "Highland / Lowland",[m
+[36m@@ -2760,7 +2760,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053928,[m
+[36m@@ -2769,12 +2769,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:01:33Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "Lowland League East",[m
+       "league_id": 70,[m
+       "league_name": "Highland / Lowland",[m
+[36m@@ -2790,7 +2790,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053929,[m
+[36m@@ -2829,12 +2829,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:14Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "Lowland League East",[m
+       "league_id": 70,[m
+       "league_name": "Highland / Lowland",[m
+[36m@@ -2850,7 +2850,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053931,[m
+[36m@@ -2859,12 +2859,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:01:33Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "Lowland League East",[m
+       "league_id": 70,[m
+       "league_name": "Highland / Lowland",[m
+[36m@@ -2880,7 +2880,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053933,[m
+[36m@@ -2889,12 +2889,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:01:14Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "Lowland League East",[m
+       "league_id": 70,[m
+       "league_name": "Highland / Lowland",[m
+[36m@@ -2910,7 +2910,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053934,[m
+[36m@@ -2919,12 +2919,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:01:33Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "Lowland League West",[m
+       "league_id": 70,[m
+       "league_name": "Highland / Lowland",[m
+[36m@@ -2940,7 +2940,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053935,[m
+[36m@@ -2949,12 +2949,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:01:33Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "Lowland League West",[m
+       "league_id": 70,[m
+       "league_name": "Highland / Lowland",[m
+[36m@@ -2970,7 +2970,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053936,[m
+[36m@@ -2979,12 +2979,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:14Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "Lowland League West",[m
+       "league_id": 70,[m
+       "league_name": "Highland / Lowland",[m
+[36m@@ -3000,7 +3000,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053937,[m
+[36m@@ -3009,12 +3009,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:14Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "Lowland League West",[m
+       "league_id": 70,[m
+       "league_name": "Highland / Lowland",[m
+[36m@@ -3030,7 +3030,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053938,[m
+[36m@@ -3069,12 +3069,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:14Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "Lowland League West",[m
+       "league_id": 70,[m
+       "league_name": "Highland / Lowland",[m
+[36m@@ -3090,7 +3090,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053940,[m
+[36m@@ -3099,12 +3099,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:14Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "Lowland League West",[m
+       "league_id": 70,[m
+       "league_name": "Highland / Lowland",[m
+[36m@@ -3120,7 +3120,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053941,[m
+[36m@@ -3129,12 +3129,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:47Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 1,[m
+[32m+[m[32m      "result": -1,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "3'",[m
+       "stage": "Lowland League West",[m
+       "league_id": 70,[m
+       "league_name": "Highland / Lowland",[m
+[36m@@ -3150,7 +3150,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "away"[m
+     },[m
+     {[m
+       "id": 19053981,[m
+[36m@@ -3189,12 +3189,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:00:00",[m
+       "kickoff_utc": "2026-12-12T14:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:46:47Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:49Z",[m
+       "home_score": 0,[m
+       "away_score": 0,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "HT",[m
+[32m+[m[32m      "minute": "49'",[m
+       "stage": "",[m
+       "league_id": 3,[m
+       "league_name": "Italian Serie A",[m
+[36m@@ -3309,12 +3309,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:00:00",[m
+       "kickoff_utc": "2026-12-12T14:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:47:32Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:47Z",[m
+       "home_score": 0,[m
+       "away_score": 0,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "HT",[m
+[32m+[m[32m      "minute": "47'",[m
+       "stage": "",[m
+       "league_id": 68104,[m
+       "league_name": "Italian Serie B",[m
+[36m@@ -3339,12 +3339,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:00:00",[m
+       "kickoff_utc": "2026-12-12T14:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:49:16Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:32Z",[m
+       "home_score": 1,[m
+       "away_score": 1,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "HT",[m
+[32m+[m[32m      "minute": "46'",[m
+       "stage": "",[m
+       "league_id": 68104,[m
+       "league_name": "Italian Serie B",[m
+[36m@@ -3579,12 +3579,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:14Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "3'",[m
+       "stage": "",[m
+       "league_id": 54,[m
+       "league_name": "League One",[m
+[36m@@ -3600,7 +3600,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053843,[m
+[36m@@ -3609,12 +3609,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:45Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "4'",[m
+       "stage": "",[m
+       "league_id": 54,[m
+       "league_name": "League One",[m
+[36m@@ -3630,7 +3630,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053844,[m
+[36m@@ -3639,12 +3639,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:45Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "4'",[m
+       "stage": "",[m
+       "league_id": 54,[m
+       "league_name": "League One",[m
+[36m@@ -3660,67 +3660,67 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+[31m-      "id": 19053845,[m
+[31m-      "home_id": 10180,[m
+[31m-      "away_id": 10171,[m
+[32m+[m[32m      "id": 19053846,[m
+[32m+[m[32m      "home_id": 10191,[m
+[32m+[m[32m      "away_id": 1570,[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:47Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "4'",[m
+       "stage": "",[m
+       "league_id": 54,[m
+       "league_name": "League One",[m
+       "league_geo": "GB-ENG",[m
+       "league_zone": "England",[m
+[31m-      "home_team": "Luton Town",[m
+[31m-      "home_short": "Luton",[m
+[31m-      "home_logo": "wiki-cdb0daf03e35ac32ebae0bbd6c486f40.png",[m
+[32m+[m[32m      "home_team": "Milton Keynes Dons",[m
+[32m+[m[32m      "home_short": "MK Dons",[m
+[32m+[m[32m      "home_logo": "wiki-41a0ef2ab4fd2ccc113b16e498dc1fac.png",[m
+       "home_geo": "",[m
+[31m-      "away_team": "Wigan Athletic",[m
+[31m-      "away_short": "Wigan",[m
+[31m-      "away_logo": "wiki-350d32e0710f4ba9828269f94b377408.png",[m
+[32m+[m[32m      "away_team": "Cambridge United",[m
+[32m+[m[32m      "away_short": "Cambridge Utd",[m
+[32m+[m[32m      "away_logo": "espn-351.png",[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+[31m-      "id": 19053846,[m
+[31m-      "home_id": 10191,[m
+[31m-      "away_id": 1570,[m
+[32m+[m[32m      "id": 19053845,[m
+[32m+[m[32m      "home_id": 10180,[m
+[32m+[m[32m      "away_id": 10171,[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:49Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 1,[m
+[32m+[m[32m      "result": -1,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "5'",[m
+       "stage": "",[m
+       "league_id": 54,[m
+       "league_name": "League One",[m
+       "league_geo": "GB-ENG",[m
+       "league_zone": "England",[m
+[31m-      "home_team": "Milton Keynes Dons",[m
+[31m-      "home_short": "MK Dons",[m
+[31m-      "home_logo": "wiki-41a0ef2ab4fd2ccc113b16e498dc1fac.png",[m
+[32m+[m[32m      "home_team": "Luton Town",[m
+[32m+[m[32m      "home_short": "Luton",[m
+[32m+[m[32m      "home_logo": "wiki-cdb0daf03e35ac32ebae0bbd6c486f40.png",[m
+       "home_geo": "",[m
+[31m-      "away_team": "Cambridge United",[m
+[31m-      "away_short": "Cambridge Utd",[m
+[31m-      "away_logo": "espn-351.png",[m
+[32m+[m[32m      "away_team": "Wigan Athletic",[m
+[32m+[m[32m      "away_short": "Wigan",[m
+[32m+[m[32m      "away_logo": "wiki-350d32e0710f4ba9828269f94b377408.png",[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "away"[m
+     },[m
+     {[m
+       "id": 19053847,[m
+[36m@@ -3729,12 +3729,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:47Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "4'",[m
+       "stage": "",[m
+       "league_id": 54,[m
+       "league_name": "League One",[m
+[36m@@ -3750,7 +3750,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053848,[m
+[36m@@ -3759,12 +3759,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:47Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "4'",[m
+       "stage": "",[m
+       "league_id": 54,[m
+       "league_name": "League One",[m
+[36m@@ -3780,7 +3780,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053849,[m
+[36m@@ -3789,12 +3789,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:13Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "2'",[m
+       "stage": "",[m
+       "league_id": 54,[m
+       "league_name": "League One",[m
+[36m@@ -3810,7 +3810,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053850,[m
+[36m@@ -3819,12 +3819,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:45Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "4'",[m
+       "stage": "",[m
+       "league_id": 54,[m
+       "league_name": "League One",[m
+[36m@@ -3840,7 +3840,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053851,[m
+[36m@@ -3909,12 +3909,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:49Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "4'",[m
+       "stage": "",[m
+       "league_id": 55,[m
+       "league_name": "League Two",[m
+[36m@@ -3930,7 +3930,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053854,[m
+[36m@@ -3939,12 +3939,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:48Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "2'",[m
+       "stage": "",[m
+       "league_id": 55,[m
+       "league_name": "League Two",[m
+[36m@@ -3960,7 +3960,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053855,[m
+[36m@@ -3969,12 +3969,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:47Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "4'",[m
+       "stage": "",[m
+       "league_id": 55,[m
+       "league_name": "League Two",[m
+[36m@@ -3990,67 +3990,67 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+[31m-      "id": 19053856,[m
+[31m-      "home_id": 10194,[m
+[31m-      "away_id": 10200,[m
+[32m+[m[32m      "id": 19053857,[m
+[32m+[m[32m      "home_id": 10176,[m
+[32m+[m[32m      "away_id": 10217,[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:49Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "4'",[m
+       "stage": "",[m
+       "league_id": 55,[m
+       "league_name": "League Two",[m
+       "league_geo": "GB-ENG",[m
+       "league_zone": "England",[m
+[31m-      "home_team": "Crawley Town",[m
+[31m-      "home_short": "Crawley",[m
+[31m-      "home_logo": "wiki-75bf9bde6d7430a9d494d19549bcf2cc.png",[m
+[32m+[m[32m      "home_team": "Exeter City",[m
+[32m+[m[32m      "home_short": "Exeter",[m
+[32m+[m[32m      "home_logo": "wiki-035f4709b7a1497f17fe2f3dbc04e31a.png",[m
+       "home_geo": "",[m
+[31m-      "away_team": "Newport County",[m
+[31m-      "away_short": "Newport",[m
+[31m-      "away_logo": "wiki-5c8adfddac25b54352ae63ed6b11c3b4.png",[m
+[32m+[m[32m      "away_team": "Rochdale",[m
+[32m+[m[32m      "away_short": "Rochdale",[m
+[32m+[m[32m      "away_logo": "wiki-bb32bf152b457548d2bf33a01a19d5e0.png",[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+[31m-      "id": 19053857,[m
+[31m-      "home_id": 10176,[m
+[31m-      "away_id": 10217,[m
+[32m+[m[32m      "id": 19053856,[m
+[32m+[m[32m      "home_id": 10194,[m
+[32m+[m[32m      "away_id": 10200,[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:49Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 1,[m
+[32m+[m[32m      "result": -1,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "4'",[m
+       "stage": "",[m
+       "league_id": 55,[m
+       "league_name": "League Two",[m
+       "league_geo": "GB-ENG",[m
+       "league_zone": "England",[m
+[31m-      "home_team": "Exeter City",[m
+[31m-      "home_short": "Exeter",[m
+[31m-      "home_logo": "wiki-035f4709b7a1497f17fe2f3dbc04e31a.png",[m
+[32m+[m[32m      "home_team": "Crawley Town",[m
+[32m+[m[32m      "home_short": "Crawley",[m
+[32m+[m[32m      "home_logo": "wiki-75bf9bde6d7430a9d494d19549bcf2cc.png",[m
+       "home_geo": "",[m
+[31m-      "away_team": "Rochdale",[m
+[31m-      "away_short": "Rochdale",[m
+[31m-      "away_logo": "wiki-bb32bf152b457548d2bf33a01a19d5e0.png",[m
+[32m+[m[32m      "away_team": "Newport County",[m
+[32m+[m[32m      "away_short": "Newport",[m
+[32m+[m[32m      "away_logo": "wiki-5c8adfddac25b54352ae63ed6b11c3b4.png",[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "away"[m
+     },[m
+     {[m
+       "id": 19053858,[m
+[36m@@ -4059,12 +4059,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:49Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "5'",[m
+       "stage": "",[m
+       "league_id": 55,[m
+       "league_name": "League Two",[m
+[36m@@ -4080,7 +4080,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053859,[m
+[36m@@ -4089,12 +4089,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:49Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "5'",[m
+       "stage": "",[m
+       "league_id": 55,[m
+       "league_name": "League Two",[m
+[36m@@ -4110,7 +4110,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053860,[m
+[36m@@ -4119,12 +4119,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:45Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "4'",[m
+       "stage": "",[m
+       "league_id": 55,[m
+       "league_name": "League Two",[m
+[36m@@ -4140,7 +4140,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053861,[m
+[36m@@ -4149,12 +4149,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:47Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "4'",[m
+       "stage": "",[m
+       "league_id": 55,[m
+       "league_name": "League Two",[m
+[36m@@ -4170,7 +4170,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053862,[m
+[36m@@ -4179,12 +4179,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:01:33Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "",[m
+       "league_id": 55,[m
+       "league_name": "League Two",[m
+[36m@@ -4200,7 +4200,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 16096730,[m
+[36m@@ -4209,12 +4209,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:48Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "North",[m
+       "league_id": 57,[m
+       "league_name": "National League N / S",[m
+[36m@@ -4230,7 +4230,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 18955360,[m
+[36m@@ -4239,12 +4239,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:01:33Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "North",[m
+       "league_id": 57,[m
+       "league_name": "National League N / S",[m
+[36m@@ -4260,7 +4260,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19392750,[m
+[36m@@ -4269,12 +4269,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:14Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "North",[m
+       "league_id": 57,[m
+       "league_name": "National League N / S",[m
+[36m@@ -4290,7 +4290,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 18537314,[m
+[36m@@ -4299,12 +4299,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:01:33Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "South",[m
+       "league_id": 57,[m
+       "league_name": "National League N / S",[m
+[36m@@ -4320,7 +4320,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 18537316,[m
+[36m@@ -4329,12 +4329,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:01:33Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "South",[m
+       "league_id": 57,[m
+       "league_name": "National League N / S",[m
+[36m@@ -4350,7 +4350,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 18955370,[m
+[36m@@ -4359,12 +4359,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:13Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "South",[m
+       "league_id": 57,[m
+       "league_name": "National League N / S",[m
+[36m@@ -4380,7 +4380,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 18994101,[m
+[36m@@ -4389,12 +4389,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:13Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "South",[m
+       "league_id": 57,[m
+       "league_name": "National League N / S",[m
+[36m@@ -4410,7 +4410,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053942,[m
+[36m@@ -4418,13 +4418,13 @@[m
+       "away_id": 181950,[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+[31m-      "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:14Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "",[m
+       "league_id": 81,[m
+       "league_name": "Northern Irish Premiership",[m
+[36m@@ -4440,7 +4440,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053943,[m
+[36m@@ -4449,12 +4449,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:14Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "",[m
+       "league_id": 81,[m
+       "league_name": "Northern Irish Premiership",[m
+[36m@@ -4470,7 +4470,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053944,[m
+[36m@@ -4569,12 +4569,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 14:45:00",[m
+       "kickoff_utc": "2026-12-12T13:45:00Z",[m
+[31m-      "updated_at": "2026-12-12T15:00:31Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:48Z",[m
+       "home_score": 2,[m
+       "away_score": 1,[m
+       "result": 1,[m
+       "status": "LIVE",[m
+[31m-      "minute": "54'",[m
+[32m+[m[32m      "minute": "59'",[m
+       "stage": "",[m
+       "league_id": 12,[m
+       "league_name": "Polish Ekstraklasa",[m
+[36m@@ -4749,12 +4749,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T03:45:40Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:48Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "4'",[m
+       "stage": "",[m
+       "league_id": 24,[m
+       "league_name": "Premier League",[m
+[36m@@ -4770,7 +4770,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053826,[m
+[36m@@ -4779,12 +4779,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T03:45:40Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:49Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 1,[m
+[32m+[m[32m      "result": -1,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "4'",[m
+       "stage": "",[m
+       "league_id": 24,[m
+       "league_name": "Premier League",[m
+[36m@@ -4800,7 +4800,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "away"[m
+     },[m
+     {[m
+       "id": 19053827,[m
+[36m@@ -4809,12 +4809,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T03:45:40Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:49Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "5'",[m
+       "stage": "",[m
+       "league_id": 24,[m
+       "league_name": "Premier League",[m
+[36m@@ -4830,7 +4830,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053828,[m
+[36m@@ -4899,12 +4899,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:25:00",[m
+       "kickoff_utc": "2026-12-12T14:25:00Z",[m
+[31m-      "updated_at": "2026-12-12T15:00:33Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:45Z",[m
+       "home_score": 0,[m
+       "away_score": 0,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "34'",[m
+[32m+[m[32m      "minute": "38'",[m
+       "stage": "",[m
+       "league_id": 87,[m
+       "league_name": "Saudi Arabian League",[m
+[36m@@ -4953,13 +4953,13 @@[m
+       "winner": null[m
+     },[m
+     {[m
+[31m-      "id": 19053904,[m
+[31m-      "home_id": 24192,[m
+[31m-      "away_id": 24682,[m
+[32m+[m[32m      "id": 19053905,[m
+[32m+[m[32m      "home_id": 24637,[m
+[32m+[m[32m      "away_id": 24272,[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T15:00:32Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:48Z",[m
+       "home_score": 0,[m
+       "away_score": 0,[m
+       "result": 0,[m
+[36m@@ -4970,47 +4970,47 @@[m
+       "league_name": "Scottish Championship",[m
+       "league_geo": "GB-SCT",[m
+       "league_zone": "Scotland",[m
+[31m-      "home_team": "Ayr United",[m
+[31m-      "home_short": "Ayr Utd",[m
+[32m+[m[32m      "home_team": "Dunfermline Athletic",[m
+[32m+[m[32m      "home_short": "Dunfermline",[m
+       "home_logo": "",[m
+       "home_geo": "",[m
+[31m-      "away_team": "Livingston",[m
+[31m-      "away_short": "Livingston",[m
+[31m-      "away_logo": "wiki2-24682.png",[m
+[32m+[m[32m      "away_team": "Stenhousemuir",[m
+[32m+[m[32m      "away_short": "Stenhousemuir",[m
+[32m+[m[32m      "away_logo": "",[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+       "winner": "draw"[m
+     },[m
+     {[m
+[31m-      "id": 19053905,[m
+[31m-      "home_id": 24637,[m
+[31m-      "away_id": 24272,[m
+[32m+[m[32m      "id": 19053904,[m
+[32m+[m[32m      "home_id": 24192,[m
+[32m+[m[32m      "away_id": 24682,[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:49Z",[m
+[32m+[m[32m      "home_score": 1,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 1,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "6'",[m
+       "stage": "",[m
+       "league_id": 68,[m
+       "league_name": "Scottish Championship",[m
+       "league_geo": "GB-SCT",[m
+       "league_zone": "Scotland",[m
+[31m-      "home_team": "Dunfermline Athletic",[m
+[31m-      "home_short": "Dunfermline",[m
+[32m+[m[32m      "home_team": "Ayr United",[m
+[32m+[m[32m      "home_short": "Ayr Utd",[m
+       "home_logo": "",[m
+       "home_geo": "",[m
+[31m-      "away_team": "Stenhousemuir",[m
+[31m-      "away_short": "Stenhousemuir",[m
+[31m-      "away_logo": "",[m
+[32m+[m[32m      "away_team": "Livingston",[m
+[32m+[m[32m      "away_short": "Livingston",[m
+[32m+[m[32m      "away_logo": "wiki2-24682.png",[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "home"[m
+     },[m
+     {[m
+       "id": 19053906,[m
+[36m@@ -5019,12 +5019,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:49Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "2'",[m
+       "stage": "",[m
+       "league_id": 68,[m
+       "league_name": "Scottish Championship",[m
+[36m@@ -5040,7 +5040,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053907,[m
+[36m@@ -5049,12 +5049,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:47Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "3'",[m
+       "stage": "",[m
+       "league_id": 68,[m
+       "league_name": "Scottish Championship",[m
+[36m@@ -5070,7 +5070,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053908,[m
+[36m@@ -5079,12 +5079,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T15:00:33Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:47Z",[m
+       "home_score": 0,[m
+       "away_score": 0,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "1'",[m
+[32m+[m[32m      "minute": "6'",[m
+       "stage": "",[m
+       "league_id": 78,[m
+       "league_name": "Scottish League One",[m
+[36m@@ -5109,12 +5109,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:49Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "5'",[m
+       "stage": "",[m
+       "league_id": 78,[m
+       "league_name": "Scottish League One",[m
+[36m@@ -5130,7 +5130,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053910,[m
+[36m@@ -5139,12 +5139,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:49Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "2'",[m
+       "stage": "",[m
+       "league_id": 78,[m
+       "league_name": "Scottish League One",[m
+[36m@@ -5160,7 +5160,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053911,[m
+[36m@@ -5169,12 +5169,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:47Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "4'",[m
+       "stage": "",[m
+       "league_id": 78,[m
+       "league_name": "Scottish League One",[m
+[36m@@ -5190,7 +5190,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053912,[m
+[36m@@ -5229,12 +5229,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:47Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "4'",[m
+       "stage": "",[m
+       "league_id": 69,[m
+       "league_name": "Scottish League Two",[m
+[36m@@ -5250,7 +5250,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053914,[m
+[36m@@ -5259,12 +5259,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:48Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "",[m
+       "league_id": 69,[m
+       "league_name": "Scottish League Two",[m
+[36m@@ -5280,7 +5280,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053915,[m
+[36m@@ -5289,12 +5289,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:49Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "3'",[m
+       "stage": "",[m
+       "league_id": 69,[m
+       "league_name": "Scottish League Two",[m
+[36m@@ -5310,7 +5310,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053916,[m
+[36m@@ -5349,12 +5349,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:48Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "3'",[m
+       "stage": "",[m
+       "league_id": 69,[m
+       "league_name": "Scottish League Two",[m
+[36m@@ -5370,7 +5370,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053867,[m
+[36m@@ -5379,12 +5379,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:14Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "1st Phase",[m
+       "league_id": 88,[m
+       "league_name": "Scottish Premiership",[m
+[36m@@ -5400,7 +5400,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053868,[m
+[36m@@ -5409,12 +5409,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:03:48Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "2'",[m
+       "stage": "1st Phase",[m
+       "league_id": 88,[m
+       "league_name": "Scottish Premiership",[m
+[36m@@ -5430,7 +5430,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053869,[m
+[36m@@ -5439,12 +5439,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:49Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "4'",[m
+       "stage": "1st Phase",[m
+       "league_id": 88,[m
+       "league_name": "Scottish Premiership",[m
+[36m@@ -5460,7 +5460,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19076321,[m
+[36m@@ -5499,12 +5499,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 14:00:00",[m
+       "kickoff_utc": "2026-12-12T13:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T15:00:31Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:04:48Z",[m
+       "home_score": 3,[m
+[31m-      "away_score": 2,[m
+[31m-      "result": 1,[m
+[32m+[m[32m      "away_score": 3,[m
+[32m+[m[32m      "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "90'+10",[m
+[32m+[m[32m      "minute": "90'+15",[m
+       "stage": "",[m
+       "league_id": 1,[m
+       "league_name": "Spanish La Liga",[m
+[36m@@ -5520,7 +5520,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": "home"[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19076245,[m
+
+[33mcommit 214e88f097cdd1abffc37c786f57df2c72346fb3[m
+Author: sadullahebrubaykara-droid <sadullahebrubaykara@gmail.com>
+Date:   Sat Dec 12 15:01:32 2026 +0000
+
+    Save matches
+
+[1mdiff --git a/backend/matches.json b/backend/matches.json[m
+[1mindex 4c7534f..bab623e 100644[m
+[1m--- a/backend/matches.json[m
+[1m+++ b/backend/matches.json[m
+[36m@@ -639,12 +639,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:00:47Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "",[m
+       "league_id": 53,[m
+       "league_name": "Championship",[m
+[36m@@ -660,7 +660,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053836,[m
+[36m@@ -789,12 +789,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:00:00",[m
+       "kickoff_utc": "2026-12-12T14:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:02:33Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:51:27Z",[m
+       "home_score": null,[m
+       "away_score": null,[m
+       "result": null,[m
+       "status": "LIVE",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "minute": "HT",[m
+       "stage": "",[m
+       "league_id": 6,[m
+       "league_name": "Croatia Prva HNL",[m
+[36m@@ -1329,7 +1329,7 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:00:33Z",[m
+       "home_score": null,[m
+       "away_score": null,[m
+       "result": null,[m
+[36m@@ -1449,7 +1449,7 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:00:33Z",[m
+       "home_score": null,[m
+       "away_score": null,[m
+       "result": null,[m
+[36m@@ -2223,60 +2223,60 @@[m
+       "winner": null[m
+     },[m
+     {[m
+[31m-      "id": 19067742,[m
+[31m-      "home_id": 2203,[m
+[31m-      "away_id": 2215,[m
+[32m+[m[32m      "id": 19067741,[m
+[32m+[m[32m      "home_id": 2229,[m
+[32m+[m[32m      "away_id": 2223,[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 14:00:00",[m
+       "kickoff_utc": "2026-12-12T13:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:50:46Z",[m
+[31m-      "home_score": 0,[m
+[31m-      "away_score": 0,[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:58:32Z",[m
+[32m+[m[32m      "home_score": 3,[m
+[32m+[m[32m      "away_score": 3,[m
+       "result": 0,[m
+[31m-      "status": "LIVE",[m
+[31m-      "minute": "87'",[m
+[32m+[m[32m      "status": "FT",[m
+[32m+[m[32m      "minute": null,[m
+       "stage": "",[m
+       "league_id": 68105,[m
+       "league_name": "French Ligue 2",[m
+       "league_geo": "FR",[m
+       "league_zone": "France",[m
+[31m-      "home_team": "Red Star",[m
+[31m-      "home_short": "Red Star",[m
+[31m-      "home_logo": "wiki-d0c7e63bf233d11a3e352606e41d65a1.png",[m
+[32m+[m[32m      "home_team": "Pau",[m
+[32m+[m[32m      "home_short": "Pau",[m
+[32m+[m[32m      "home_logo": "espn-10678.png",[m
+       "home_geo": "",[m
+[31m-      "away_team": "Grenoble",[m
+[31m-      "away_short": "Grenoble",[m
+[31m-      "away_logo": "espn-6994.png",[m
+[32m+[m[32m      "away_team": "Saint-Étienne",[m
+[32m+[m[32m      "away_short": "Saint-Étienne",[m
+[32m+[m[32m      "away_logo": "espn-178.png",[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+[31m-      "id": 19067741,[m
+[31m-      "home_id": 2229,[m
+[31m-      "away_id": 2223,[m
+[32m+[m[32m      "id": 19067742,[m
+[32m+[m[32m      "home_id": 2203,[m
+[32m+[m[32m      "away_id": 2215,[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 14:00:00",[m
+       "kickoff_utc": "2026-12-12T13:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:50:31Z",[m
+[31m-      "home_score": 3,[m
+[31m-      "away_score": 3,[m
+[31m-      "result": 0,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:00:16Z",[m
+[32m+[m[32m      "home_score": 1,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 1,[m
+       "status": "LIVE",[m
+[31m-      "minute": "89'",[m
+[32m+[m[32m      "minute": "90'+7",[m
+       "stage": "",[m
+       "league_id": 68105,[m
+       "league_name": "French Ligue 2",[m
+       "league_geo": "FR",[m
+       "league_zone": "France",[m
+[31m-      "home_team": "Pau",[m
+[31m-      "home_short": "Pau",[m
+[31m-      "home_logo": "espn-10678.png",[m
+[32m+[m[32m      "home_team": "Red Star",[m
+[32m+[m[32m      "home_short": "Red Star",[m
+[32m+[m[32m      "home_logo": "wiki-d0c7e63bf233d11a3e352606e41d65a1.png",[m
+       "home_geo": "",[m
+[31m-      "away_team": "Saint-Étienne",[m
+[31m-      "away_short": "Saint-Étienne",[m
+[31m-      "away_logo": "espn-178.png",[m
+[32m+[m[32m      "away_team": "Grenoble",[m
+[32m+[m[32m      "away_short": "Grenoble",[m
+[32m+[m[32m      "away_logo": "espn-6994.png",[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[36m@@ -2439,12 +2439,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:30:00",[m
+       "kickoff_utc": "2026-12-12T14:30:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:50:13Z",[m
+[31m-      "home_score": 1,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:00:31Z",[m
+[32m+[m[32m      "home_score": 2,[m
+       "away_score": 0,[m
+       "result": 1,[m
+       "status": "LIVE",[m
+[31m-      "minute": "20'",[m
+[32m+[m[32m      "minute": "30'",[m
+       "stage": "",[m
+       "league_id": 2,[m
+       "league_name": "German Bundesliga",[m
+[36m@@ -2469,12 +2469,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:30:00",[m
+       "kickoff_utc": "2026-12-12T14:30:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:50:32Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:00:31Z",[m
+       "home_score": 0,[m
+       "away_score": 0,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "20'",[m
+[32m+[m[32m      "minute": "30'",[m
+       "stage": "",[m
+       "league_id": 2,[m
+       "league_name": "German Bundesliga",[m
+[36m@@ -2499,12 +2499,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:30:00",[m
+       "kickoff_utc": "2026-12-12T14:30:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:50:32Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:00:15Z",[m
+       "home_score": 1,[m
+       "away_score": 0,[m
+       "result": 1,[m
+       "status": "LIVE",[m
+[31m-      "minute": "20'",[m
+[32m+[m[32m      "minute": "30'",[m
+       "stage": "",[m
+       "league_id": 2,[m
+       "league_name": "German Bundesliga",[m
+[36m@@ -2529,12 +2529,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:30:00",[m
+       "kickoff_utc": "2026-12-12T14:30:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:50:32Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:00:31Z",[m
+       "home_score": 0,[m
+       "away_score": 0,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "19'",[m
+[32m+[m[32m      "minute": "30'",[m
+       "stage": "",[m
+       "league_id": 2,[m
+       "league_name": "German Bundesliga",[m
+[36m@@ -2679,12 +2679,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:00:33Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "Highland League",[m
+       "league_id": 70,[m
+       "league_name": "Highland / Lowland",[m
+[36m@@ -2700,7 +2700,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053926,[m
+[36m@@ -2709,12 +2709,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:00:33Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "Lowland League East",[m
+       "league_id": 70,[m
+       "league_name": "Highland / Lowland",[m
+[36m@@ -2730,7 +2730,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053927,[m
+[36m@@ -3279,12 +3279,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:00:00",[m
+       "kickoff_utc": "2026-12-12T14:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:50:31Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:53:16Z",[m
+       "home_score": 1,[m
+       "away_score": 1,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "45'+3",[m
+[32m+[m[32m      "minute": "HT",[m
+       "stage": "",[m
+       "league_id": 68104,[m
+       "league_name": "Italian Serie B",[m
+[36m@@ -4569,12 +4569,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 14:45:00",[m
+       "kickoff_utc": "2026-12-12T13:45:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:35:15Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:00:31Z",[m
+       "home_score": 2,[m
+       "away_score": 1,[m
+       "result": 1,[m
+       "status": "LIVE",[m
+[31m-      "minute": "HT",[m
+[32m+[m[32m      "minute": "54'",[m
+       "stage": "",[m
+       "league_id": 12,[m
+       "league_name": "Polish Ekstraklasa",[m
+[36m@@ -4899,12 +4899,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:25:00",[m
+       "kickoff_utc": "2026-12-12T14:25:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:49:47Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:00:33Z",[m
+       "home_score": 0,[m
+       "away_score": 0,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "24'",[m
+[32m+[m[32m      "minute": "34'",[m
+       "stage": "",[m
+       "league_id": 87,[m
+       "league_name": "Saudi Arabian League",[m
+[36m@@ -4959,12 +4959,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:06Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:00:32Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "",[m
+       "league_id": 68,[m
+       "league_name": "Scottish Championship",[m
+[36m@@ -4980,7 +4980,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053905,[m
+[36m@@ -5079,12 +5079,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 16:00:00",[m
+       "kickoff_utc": "2026-12-12T15:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:07Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Scheduled",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:00:33Z",[m
+[32m+[m[32m      "home_score": 0,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "LIVE",[m
+[32m+[m[32m      "minute": "1'",[m
+       "stage": "",[m
+       "league_id": 78,[m
+       "league_name": "Scottish League One",[m
+[36m@@ -5100,7 +5100,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19053909,[m
+[36m@@ -5499,12 +5499,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 14:00:00",[m
+       "kickoff_utc": "2026-12-12T13:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:50:32Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T15:00:31Z",[m
+       "home_score": 3,[m
+       "away_score": 2,[m
+       "result": 1,[m
+       "status": "LIVE",[m
+[31m-      "minute": "90'",[m
+[32m+[m[32m      "minute": "90'+10",[m
+       "stage": "",[m
+       "league_id": 1,[m
+       "league_name": "Spanish La Liga",[m
+[36m@@ -5619,12 +5619,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 14:00:00",[m
+       "kickoff_utc": "2026-12-12T13:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:50:31Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:57:32Z",[m
+       "home_score": 3,[m
+[31m-      "away_score": 2,[m
+[31m-      "result": 1,[m
+[31m-      "status": "LIVE",[m
+[31m-      "minute": "90'",[m
+[32m+[m[32m      "away_score": 3,[m
+[32m+[m[32m      "result": 0,[m
+[32m+[m[32m      "status": "FT",[m
+[32m+[m[32m      "minute": null,[m
+       "stage": "",[m
+       "league_id": 68102,[m
+       "league_name": "Spanish La Liga 2",[m
+[36m@@ -5640,7 +5640,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": null[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 19090245,[m
+[36m@@ -5859,12 +5859,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 14:00:00",[m
+       "kickoff_utc": "2026-12-12T13:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:50:32Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:57:48Z",[m
+       "home_score": 1,[m
+       "away_score": 2,[m
+       "result": -1,[m
+[31m-      "status": "LIVE",[m
+[31m-      "minute": "88'",[m
+[32m+[m[32m      "status": "FT",[m
+[32m+[m[32m      "minute": null,[m
+       "stage": "",[m
+       "league_id": 16,[m
+       "league_name": "Turkish Super Lig",[m
+[36m@@ -5972,36 +5972,6 @@[m
+       "penalty_away": null,[m
+       "winner": "home"[m
+     },[m
+[31m-    {[m
+[31m-      "id": 19053821,[m
+[31m-      "home_id": 1034166,[m
+[31m-      "away_id": 279,[m
+[31m-      "date": "2026-12-12",[m
+[31m-      "datetime": "2026-12-12 12:00:00",[m
+[31m-      "kickoff_utc": "2026-12-12T11:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T01:01:08Z",[m
+[31m-      "home_score": null,[m
+[31m-      "away_score": null,[m
+[31m-      "result": null,[m
+[31m-      "status": "Postponed",[m
+[31m-      "minute": null,[m
+[31m-      "stage": "",[m
+[31m-      "league_id": 17,[m
+[31m-      "league_name": "Ukraine Premier League",[m
+[31m-      "league_geo": "UA",[m
+[31m-      "league_zone": "Ukraine",[m
+[31m-      "home_team": "Livyi Bereh",[m
+[31m-      "home_short": "Livyi Bereh",[m
+[31m-      "home_logo": "",[m
+[31m-      "home_geo": "",[m
+[31m-      "away_team": "Dynamo Kyiv",[m
+[31m-      "away_short": "Dynamo Kyiv",[m
+[31m-      "away_logo": "ukrainian-premier-league--dynamo-kyiv.svg",[m
+[31m-      "away_geo": "",[m
+[31m-      "penalty_home": null,[m
+[31m-      "penalty_away": null,[m
+[31m-      "winner": null[m
+[31m-    },[m
+     {[m
+       "id": 19053820,[m
+       "home_id": 280,[m
+[36m@@ -6032,6 +6002,36 @@[m
+       "penalty_away": null,[m
+       "winner": "home"[m
+     },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "id": 19053821,[m
+[32m+[m[32m      "home_id": 1034166,[m
+[32m+[m[32m      "away_id": 279,[m
+[32m+[m[32m      "date": "2026-12-12",[m
+[32m+[m[32m      "datetime": "2026-12-12 12:00:00",[m
+[32m+[m[32m      "kickoff_utc": "2026-12-12T11:00:00Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T01:01:08Z",[m
+[32m+[m[32m      "home_score": null,[m
+[32m+[m[32m      "away_score": null,[m
+[32m+[m[32m      "result": null,[m
+[32m+[m[32m      "status": "Postponed",[m
+[32m+[m[32m      "minute": null,[m
+[32m+[m[32m      "stage": "",[m
+[32m+[m[32m      "league_id": 17,[m
+[32m+[m[32m      "league_name": "Ukraine Premier League",[m
+[32m+[m[32m      "league_geo": "UA",[m
+[32m+[m[32m      "league_zone": "Ukraine",[m
+[32m+[m[32m      "home_team": "Livyi Bereh",[m
+[32m+[m[32m      "home_short": "Livyi Bereh",[m
+[32m+[m[32m      "home_logo": "",[m
+[32m+[m[32m      "home_geo": "",[m
+[32m+[m[32m      "away_team": "Dynamo Kyiv",[m
+[32m+[m[32m      "away_short": "Dynamo Kyiv",[m
+[32m+[m[32m      "away_logo": "ukrainian-premier-league--dynamo-kyiv.svg",[m
+[32m+[m[32m      "away_geo": "",[m
+[32m+[m[32m      "penalty_home": null,[m
+[32m+[m[32m      "penalty_away": null,[m
+[32m+[m[32m      "winner": null[m
+[32m+[m[32m    },[m
+     {[m
+       "id": 19749255,[m
+       "home_id": 24678,[m
+
+[33mcommit eabf4caf67975a90433c0053e6ff5d55813e4be8[m
+Author: sadullahebrubaykara-droid <sadullahebrubaykara@gmail.com>
+Date:   Sat Dec 12 14:51:33 2026 +0000
+
+    Save latest matches
+
+[1mdiff --git a/backend/matches.json b/backend/matches.json[m
+[1mindex 5353c6c..4c7534f 100644[m
+[1m--- a/backend/matches.json[m
+[1m+++ b/backend/matches.json[m
+[36m@@ -819,7 +819,7 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:00:00",[m
+       "kickoff_utc": "2026-12-12T14:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:47:14Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:48:12Z",[m
+       "home_score": null,[m
+       "away_score": null,[m
+       "result": null,[m
+[36m@@ -849,7 +849,7 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:00:00",[m
+       "kickoff_utc": "2026-12-12T14:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:47:14Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:48:12Z",[m
+       "home_score": null,[m
+       "away_score": null,[m
+       "result": null,[m
+[36m@@ -2229,12 +2229,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 14:00:00",[m
+       "kickoff_utc": "2026-12-12T13:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:47:32Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:50:46Z",[m
+       "home_score": 0,[m
+       "away_score": 0,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "84'",[m
+[32m+[m[32m      "minute": "87'",[m
+       "stage": "",[m
+       "league_id": 68105,[m
+       "league_name": "French Ligue 2",[m
+[36m@@ -2259,12 +2259,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 14:00:00",[m
+       "kickoff_utc": "2026-12-12T13:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:47:32Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:50:31Z",[m
+       "home_score": 3,[m
+       "away_score": 3,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "86'",[m
+[32m+[m[32m      "minute": "89'",[m
+       "stage": "",[m
+       "league_id": 68105,[m
+       "league_name": "French Ligue 2",[m
+[36m@@ -2439,12 +2439,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:30:00",[m
+       "kickoff_utc": "2026-12-12T14:30:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:47:25Z",[m
+[31m-      "home_score": 0,[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:50:13Z",[m
+[32m+[m[32m      "home_score": 1,[m
+       "away_score": 0,[m
+[31m-      "result": 0,[m
+[32m+[m[32m      "result": 1,[m
+       "status": "LIVE",[m
+[31m-      "minute": "17'",[m
+[32m+[m[32m      "minute": "20'",[m
+       "stage": "",[m
+       "league_id": 2,[m
+       "league_name": "German Bundesliga",[m
+[36m@@ -2460,7 +2460,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": "draw"[m
+[32m+[m[32m      "winner": "home"[m
+     },[m
+     {[m
+       "id": 19053771,[m
+[36m@@ -2469,12 +2469,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:30:00",[m
+       "kickoff_utc": "2026-12-12T14:30:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:47:14Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:50:32Z",[m
+       "home_score": 0,[m
+       "away_score": 0,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "17'",[m
+[32m+[m[32m      "minute": "20'",[m
+       "stage": "",[m
+       "league_id": 2,[m
+       "league_name": "German Bundesliga",[m
+[36m@@ -2499,12 +2499,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:30:00",[m
+       "kickoff_utc": "2026-12-12T14:30:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:46:47Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:50:32Z",[m
+       "home_score": 1,[m
+       "away_score": 0,[m
+       "result": 1,[m
+       "status": "LIVE",[m
+[31m-      "minute": "17'",[m
+[32m+[m[32m      "minute": "20'",[m
+       "stage": "",[m
+       "league_id": 2,[m
+       "league_name": "German Bundesliga",[m
+[36m@@ -2529,12 +2529,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:30:00",[m
+       "kickoff_utc": "2026-12-12T14:30:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:46:47Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:50:32Z",[m
+       "home_score": 0,[m
+       "away_score": 0,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "16'",[m
+[32m+[m[32m      "minute": "19'",[m
+       "stage": "",[m
+       "league_id": 2,[m
+       "league_name": "German Bundesliga",[m
+[36m@@ -3159,12 +3159,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:00:00",[m
+       "kickoff_utc": "2026-12-12T14:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:46:47Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:50:32Z",[m
+       "home_score": 0,[m
+       "away_score": 0,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "45'+1",[m
+[32m+[m[32m      "minute": "HT",[m
+       "stage": "",[m
+       "league_id": 64,[m
+       "league_name": "Indian Super League",[m
+[36m@@ -3279,12 +3279,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:00:00",[m
+       "kickoff_utc": "2026-12-12T14:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:47:17Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:50:31Z",[m
+       "home_score": 1,[m
+[31m-      "away_score": 0,[m
+[31m-      "result": 1,[m
+[32m+[m[32m      "away_score": 1,[m
+[32m+[m[32m      "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "45'",[m
+[32m+[m[32m      "minute": "45'+3",[m
+       "stage": "",[m
+       "league_id": 68104,[m
+       "league_name": "Italian Serie B",[m
+[36m@@ -3339,12 +3339,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:00:00",[m
+       "kickoff_utc": "2026-12-12T14:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:46:46Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:49:16Z",[m
+       "home_score": 1,[m
+       "away_score": 1,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "45'+1",[m
+[32m+[m[32m      "minute": "HT",[m
+       "stage": "",[m
+       "league_id": 68104,[m
+       "league_name": "Italian Serie B",[m
+[36m@@ -4899,12 +4899,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:25:00",[m
+       "kickoff_utc": "2026-12-12T14:25:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:46:32Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:49:47Z",[m
+       "home_score": 0,[m
+[31m-      "away_score": 1,[m
+[31m-      "result": -1,[m
+[32m+[m[32m      "away_score": 0,[m
+[32m+[m[32m      "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "21'",[m
+[32m+[m[32m      "minute": "24'",[m
+       "stage": "",[m
+       "league_id": 87,[m
+       "league_name": "Saudi Arabian League",[m
+[36m@@ -4920,7 +4920,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": "away"[m
+[32m+[m[32m      "winner": "draw"[m
+     },[m
+     {[m
+       "id": 18597911,[m
+[36m@@ -5499,12 +5499,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 14:00:00",[m
+       "kickoff_utc": "2026-12-12T13:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:47:14Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:50:32Z",[m
+       "home_score": 3,[m
+       "away_score": 2,[m
+       "result": 1,[m
+       "status": "LIVE",[m
+[31m-      "minute": "87'",[m
+[32m+[m[32m      "minute": "90'",[m
+       "stage": "",[m
+       "league_id": 1,[m
+       "league_name": "Spanish La Liga",[m
+[36m@@ -5619,12 +5619,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 14:00:00",[m
+       "kickoff_utc": "2026-12-12T13:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:47:32Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:50:31Z",[m
+       "home_score": 3,[m
+       "away_score": 2,[m
+       "result": 1,[m
+       "status": "LIVE",[m
+[31m-      "minute": "87'",[m
+[32m+[m[32m      "minute": "90'",[m
+       "stage": "",[m
+       "league_id": 68102,[m
+       "league_name": "Spanish La Liga 2",[m
+[36m@@ -5859,12 +5859,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 14:00:00",[m
+       "kickoff_utc": "2026-12-12T13:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:47:14Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:50:32Z",[m
+       "home_score": 1,[m
+       "away_score": 2,[m
+       "result": -1,[m
+       "status": "LIVE",[m
+[31m-      "minute": "85'",[m
+[32m+[m[32m      "minute": "88'",[m
+       "stage": "",[m
+       "league_id": 16,[m
+       "league_name": "Turkish Super Lig",[m
+
+[33mcommit 15b744e562c415e1f8fb38eca80a33eafbe1c411[m
+Author: sadullahebrubaykara-droid <sadullahebrubaykara@gmail.com>
+Date:   Sat Dec 12 14:47:49 2026 +0000
+
+    Save matches data
+
+[1mdiff --git a/backend/matches.json b/backend/matches.json[m
+[1mindex da3dcf7..5353c6c 100644[m
+[1m--- a/backend/matches.json[m
+[1m+++ b/backend/matches.json[m
+[36m@@ -819,12 +819,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:00:00",[m
+       "kickoff_utc": "2026-12-12T14:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:01:32Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:47:14Z",[m
+       "home_score": null,[m
+       "away_score": null,[m
+       "result": null,[m
+       "status": "LIVE",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "minute": "HT",[m
+       "stage": "",[m
+       "league_id": 7,[m
+       "league_name": "Czech First League",[m
+[36m@@ -849,12 +849,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:00:00",[m
+       "kickoff_utc": "2026-12-12T14:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:01:32Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:47:14Z",[m
+       "home_score": null,[m
+       "away_score": null,[m
+       "result": null,[m
+       "status": "LIVE",[m
+[31m-      "minute": null,[m
+[32m+[m[32m      "minute": "HT",[m
+       "stage": "",[m
+       "league_id": 7,[m
+       "league_name": "Czech First League",[m
+[36m@@ -2229,12 +2229,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 14:00:00",[m
+       "kickoff_utc": "2026-12-12T13:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:45:46Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:47:32Z",[m
+       "home_score": 0,[m
+       "away_score": 0,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "82'",[m
+[32m+[m[32m      "minute": "84'",[m
+       "stage": "",[m
+       "league_id": 68105,[m
+       "league_name": "French Ligue 2",[m
+[36m@@ -2259,12 +2259,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 14:00:00",[m
+       "kickoff_utc": "2026-12-12T13:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:46:31Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:47:32Z",[m
+       "home_score": 3,[m
+       "away_score": 3,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "85'",[m
+[32m+[m[32m      "minute": "86'",[m
+       "stage": "",[m
+       "league_id": 68105,[m
+       "league_name": "French Ligue 2",[m
+[36m@@ -2439,12 +2439,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:30:00",[m
+       "kickoff_utc": "2026-12-12T14:30:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:46:25Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:47:25Z",[m
+       "home_score": 0,[m
+       "away_score": 0,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "16'",[m
+[32m+[m[32m      "minute": "17'",[m
+       "stage": "",[m
+       "league_id": 2,[m
+       "league_name": "German Bundesliga",[m
+[36m@@ -2469,12 +2469,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:30:00",[m
+       "kickoff_utc": "2026-12-12T14:30:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:39:32Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:47:14Z",[m
+       "home_score": 0,[m
+       "away_score": 0,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "9'",[m
+[32m+[m[32m      "minute": "17'",[m
+       "stage": "",[m
+       "league_id": 2,[m
+       "league_name": "German Bundesliga",[m
+[36m@@ -2499,12 +2499,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:30:00",[m
+       "kickoff_utc": "2026-12-12T14:30:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:46:32Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:46:47Z",[m
+       "home_score": 1,[m
+       "away_score": 0,[m
+       "result": 1,[m
+       "status": "LIVE",[m
+[31m-      "minute": "15'",[m
+[32m+[m[32m      "minute": "17'",[m
+       "stage": "",[m
+       "league_id": 2,[m
+       "league_name": "German Bundesliga",[m
+[36m@@ -2529,7 +2529,7 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:30:00",[m
+       "kickoff_utc": "2026-12-12T14:30:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:46:31Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:46:47Z",[m
+       "home_score": 0,[m
+       "away_score": 0,[m
+       "result": 0,[m
+[36m@@ -3159,12 +3159,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:00:00",[m
+       "kickoff_utc": "2026-12-12T14:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:45:31Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:46:47Z",[m
+       "home_score": 0,[m
+       "away_score": 0,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "44'",[m
+[32m+[m[32m      "minute": "45'+1",[m
+       "stage": "",[m
+       "league_id": 64,[m
+       "league_name": "Indian Super League",[m
+[36m@@ -3189,7 +3189,7 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:00:00",[m
+       "kickoff_utc": "2026-12-12T14:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:46:31Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:46:47Z",[m
+       "home_score": 0,[m
+       "away_score": 0,[m
+       "result": 0,[m
+[36m@@ -3279,12 +3279,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:00:00",[m
+       "kickoff_utc": "2026-12-12T14:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:46:16Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:47:17Z",[m
+       "home_score": 1,[m
+       "away_score": 0,[m
+       "result": 1,[m
+       "status": "LIVE",[m
+[31m-      "minute": "44'",[m
+[32m+[m[32m      "minute": "45'",[m
+       "stage": "",[m
+       "league_id": 68104,[m
+       "league_name": "Italian Serie B",[m
+[36m@@ -3309,12 +3309,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:00:00",[m
+       "kickoff_utc": "2026-12-12T14:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:46:31Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:47:32Z",[m
+       "home_score": 0,[m
+       "away_score": 0,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "45'",[m
+[32m+[m[32m      "minute": "HT",[m
+       "stage": "",[m
+       "league_id": 68104,[m
+       "league_name": "Italian Serie B",[m
+[36m@@ -3339,12 +3339,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:00:00",[m
+       "kickoff_utc": "2026-12-12T14:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:46:01Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:46:46Z",[m
+       "home_score": 1,[m
+       "away_score": 1,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "45'",[m
+[32m+[m[32m      "minute": "45'+1",[m
+       "stage": "",[m
+       "league_id": 68104,[m
+       "league_name": "Italian Serie B",[m
+[36m@@ -5499,12 +5499,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 14:00:00",[m
+       "kickoff_utc": "2026-12-12T13:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:46:25Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:47:14Z",[m
+       "home_score": 3,[m
+       "away_score": 2,[m
+       "result": 1,[m
+       "status": "LIVE",[m
+[31m-      "minute": "86'",[m
+[32m+[m[32m      "minute": "87'",[m
+       "stage": "",[m
+       "league_id": 1,[m
+       "league_name": "Spanish La Liga",[m
+[36m@@ -5619,12 +5619,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 14:00:00",[m
+       "kickoff_utc": "2026-12-12T13:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:46:31Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:47:32Z",[m
+       "home_score": 3,[m
+       "away_score": 2,[m
+       "result": 1,[m
+       "status": "LIVE",[m
+[31m-      "minute": "86'",[m
+[32m+[m[32m      "minute": "87'",[m
+       "stage": "",[m
+       "league_id": 68102,[m
+       "league_name": "Spanish La Liga 2",[m
+[36m@@ -5859,12 +5859,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 14:00:00",[m
+       "kickoff_utc": "2026-12-12T13:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:46:31Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:47:14Z",[m
+       "home_score": 1,[m
+       "away_score": 2,[m
+       "result": -1,[m
+       "status": "LIVE",[m
+[31m-      "minute": "84'",[m
+[32m+[m[32m      "minute": "85'",[m
+       "stage": "",[m
+       "league_id": 16,[m
+       "league_name": "Turkish Super Lig",[m
+
+[33mcommit 0f5ce1c7cd056edd205a308e957405313837c190[m
+Author: sadullahebrubaykara-droid <sadullahebrubaykara@gmail.com>
+Date:   Sat Dec 12 14:47:05 2026 +0000
+
+    Save all backend changes
+
+[1mdiff --git a/backend/matches.json b/backend/matches.json[m
+[1mindex 63f5abc..da3dcf7 100644[m
+[1m--- a/backend/matches.json[m
+[1m+++ b/backend/matches.json[m
+[36m@@ -2229,12 +2229,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 14:00:00",[m
+       "kickoff_utc": "2026-12-12T13:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:44:46Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:45:46Z",[m
+       "home_score": 0,[m
+       "away_score": 0,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "81'",[m
+[32m+[m[32m      "minute": "82'",[m
+       "stage": "",[m
+       "league_id": 68105,[m
+       "league_name": "French Ligue 2",[m
+[36m@@ -2259,12 +2259,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 14:00:00",[m
+       "kickoff_utc": "2026-12-12T13:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:45:02Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:46:31Z",[m
+       "home_score": 3,[m
+[31m-      "away_score": 2,[m
+[31m-      "result": 1,[m
+[32m+[m[32m      "away_score": 3,[m
+[32m+[m[32m      "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "83'",[m
+[32m+[m[32m      "minute": "85'",[m
+       "stage": "",[m
+       "league_id": 68105,[m
+       "league_name": "French Ligue 2",[m
+[36m@@ -2439,12 +2439,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:30:00",[m
+       "kickoff_utc": "2026-12-12T14:30:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:44:32Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:46:25Z",[m
+       "home_score": 0,[m
+       "away_score": 0,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "15'",[m
+[32m+[m[32m      "minute": "16'",[m
+       "stage": "",[m
+       "league_id": 2,[m
+       "league_name": "German Bundesliga",[m
+[36m@@ -2499,12 +2499,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:30:00",[m
+       "kickoff_utc": "2026-12-12T14:30:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:43:26Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:46:32Z",[m
+       "home_score": 1,[m
+       "away_score": 0,[m
+       "result": 1,[m
+       "status": "LIVE",[m
+[31m-      "minute": "13'",[m
+[32m+[m[32m      "minute": "15'",[m
+       "stage": "",[m
+       "league_id": 2,[m
+       "league_name": "German Bundesliga",[m
+[36m@@ -2529,12 +2529,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:30:00",[m
+       "kickoff_utc": "2026-12-12T14:30:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:43:26Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:46:31Z",[m
+       "home_score": 0,[m
+       "away_score": 0,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "13'",[m
+[32m+[m[32m      "minute": "16'",[m
+       "stage": "",[m
+       "league_id": 2,[m
+       "league_name": "German Bundesliga",[m
+[36m@@ -3159,12 +3159,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:00:00",[m
+       "kickoff_utc": "2026-12-12T14:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:43:32Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:45:31Z",[m
+       "home_score": 0,[m
+       "away_score": 0,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "43'",[m
+[32m+[m[32m      "minute": "44'",[m
+       "stage": "",[m
+       "league_id": 64,[m
+       "league_name": "Indian Super League",[m
+[36m@@ -3189,12 +3189,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:00:00",[m
+       "kickoff_utc": "2026-12-12T14:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:43:13Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:46:31Z",[m
+       "home_score": 0,[m
+       "away_score": 0,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "43'",[m
+[32m+[m[32m      "minute": "HT",[m
+       "stage": "",[m
+       "league_id": 3,[m
+       "league_name": "Italian Serie A",[m
+[36m@@ -3279,12 +3279,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:00:00",[m
+       "kickoff_utc": "2026-12-12T14:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:44:16Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:46:16Z",[m
+       "home_score": 1,[m
+       "away_score": 0,[m
+       "result": 1,[m
+       "status": "LIVE",[m
+[31m-      "minute": "42'",[m
+[32m+[m[32m      "minute": "44'",[m
+       "stage": "",[m
+       "league_id": 68104,[m
+       "league_name": "Italian Serie B",[m
+[36m@@ -3309,12 +3309,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:00:00",[m
+       "kickoff_utc": "2026-12-12T14:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:44:46Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:46:31Z",[m
+       "home_score": 0,[m
+       "away_score": 0,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "43'",[m
+[32m+[m[32m      "minute": "45'",[m
+       "stage": "",[m
+       "league_id": 68104,[m
+       "league_name": "Italian Serie B",[m
+[36m@@ -3339,12 +3339,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:00:00",[m
+       "kickoff_utc": "2026-12-12T14:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:44:46Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:46:01Z",[m
+       "home_score": 1,[m
+       "away_score": 1,[m
+       "result": 0,[m
+       "status": "LIVE",[m
+[31m-      "minute": "44'",[m
+[32m+[m[32m      "minute": "45'",[m
+       "stage": "",[m
+       "league_id": 68104,[m
+       "league_name": "Italian Serie B",[m
+[36m@@ -4899,12 +4899,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 15:25:00",[m
+       "kickoff_utc": "2026-12-12T14:25:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:44:32Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:46:32Z",[m
+       "home_score": 0,[m
+[31m-      "away_score": 0,[m
+[31m-      "result": 0,[m
+[32m+[m[32m      "away_score": 1,[m
+[32m+[m[32m      "result": -1,[m
+       "status": "LIVE",[m
+[31m-      "minute": "19'",[m
+[32m+[m[32m      "minute": "21'",[m
+       "stage": "",[m
+       "league_id": 87,[m
+       "league_name": "Saudi Arabian League",[m
+[36m@@ -4920,7 +4920,7 @@[m
+       "away_geo": "",[m
+       "penalty_home": null,[m
+       "penalty_away": null,[m
+[31m-      "winner": "draw"[m
+[32m+[m[32m      "winner": "away"[m
+     },[m
+     {[m
+       "id": 18597911,[m
+[36m@@ -5499,12 +5499,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 14:00:00",[m
+       "kickoff_utc": "2026-12-12T13:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:44:25Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:46:25Z",[m
+       "home_score": 3,[m
+       "away_score": 2,[m
+       "result": 1,[m
+       "status": "LIVE",[m
+[31m-      "minute": "84'",[m
+[32m+[m[32m      "minute": "86'",[m
+       "stage": "",[m
+       "league_id": 1,[m
+       "league_name": "Spanish La Liga",[m
+[36m@@ -5619,12 +5619,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 14:00:00",[m
+       "kickoff_utc": "2026-12-12T13:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:44:46Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:46:31Z",[m
+       "home_score": 3,[m
+       "away_score": 2,[m
+       "result": 1,[m
+       "status": "LIVE",[m
+[31m-      "minute": "84'",[m
+[32m+[m[32m      "minute": "86'",[m
+       "stage": "",[m
+       "league_id": 68102,[m
+       "league_name": "Spanish La Liga 2",[m
+[36m@@ -5859,12 +5859,12 @@[m
+       "date": "2026-12-12",[m
+       "datetime": "2026-12-12 14:00:00",[m
+       "kickoff_utc": "2026-12-12T13:00:00Z",[m
+[31m-      "updated_at": "2026-12-12T14:44:31Z",[m
+[32m+[m[32m      "updated_at": "2026-12-12T14:46:31Z",[m
+       "home_score": 1,[m
+       "away_score": 2,[m
+       "result": -1,[m
+       "status": "LIVE",[m
+[31m-      "minute": "83'",[m
+[32m+[m[32m      "minute": "84'",[m
+       "stage": "",[m
+       "league_id": 16,[m
+       "league_name": "Turkish Super Lig",[m
