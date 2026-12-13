@@ -69,7 +69,16 @@ app.get("/health/sportmonks", (req, res) => {
     last_update: lastUpdate,
     error: lastError
   });
-});
+  app.get("/health", (req, res) => {
+      res.json({
+          success: true,
+              status: "ok",
+                  api_key: Boolean(API_KEY),
+                      last_update: lastUpdate,
+                          error: lastError
+                            });
+                            });
+  })
 
 app.get("/api/matches", (req, res) => {
   res.json({
