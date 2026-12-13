@@ -1,51 +1,15 @@
-[35meabf4caf67975a90433c0053e6ff5d55813e4be8:.env[m[36m:[m[32m1[m[36m:[m[1;31mSPORTAPI_KEY[m=sk_live_54fdc2f0b492d406beeeee102cbbf6986b5a6511
-[35meabf4caf67975a90433c0053e6ff5d55813e4be8:.env.save[m[36m:[m[32m1[m[36m:[m[1;31mSPORTAPI_KEY[m=sk_live_54fdc2f0b492d406beeeee102cbbf6986b5a6511
-[35meabf4caf67975a90433c0053e6ff5d55813e4be8:.env.save.2[m[36m:[m[32m2[m[36m:[mnode -e 'require("dotenv").config(); console.log(Boolean(process.env.[1;31mSPORTAPI_KEY[m))'
-[35meabf4caf67975a90433c0053e6ff5d55813e4be8:.env.save.3[m[36m:[m[32m2[m[36m:[m[1;31mSPORTAPI_KEY[m=k_live_54fdc2f0b492d406beeeee102cbbf6986b5a6511
-[35meabf4caf67975a90433c0053e6ff5d55813e4be8:.env.save.3[m[36m:[m[32m3[m[36m:[mnode -e 'require("dotenv").config(); console.log(Boolean(process.env.[1;31mSPORTAPI_KEY[m))'
-[35meabf4caf67975a90433c0053e6ff5d55813e4be8:.env.save.3[m[36m:[m[32m4[m[36m:[m[1;31mSPORTAPI_KEY[m=d8349ef04a52fcde3e6ce3a7f2c67496
-[35meabf4caf67975a90433c0053e6ff5d55813e4be8:backend/server-eski-yedek.js[m[36m:[m[32m25[m[36m:[m                      const apiKey = REDACTED;31mSPORTAPI_KEY[m;
-[35meabf4caf67975a90433c0053e6ff5d55813e4be8:backend/server-eski-yedek.js[m[36m:[m[32m61[m[36m:[m      const apiKey = REDACTED;31mSPORTAPI_KEY[m;
-[35meabf4caf67975a90433c0053e6ff5d55813e4be8:backend/server-eski-yedek.js[m[36m:[m[32m136[m[36m:[m          const apiKey = REDACTED;31mSPORTAPI_KEY[m;
-[35meabf4caf67975a90433c0053e6ff5d55813e4be8:backend/server-hatali-yedek.js[m[36m:[m[32m25[m[36m:[m                      const apiKey = REDACTED;31mSPORTAPI_KEY[m;
-[35meabf4caf67975a90433c0053e6ff5d55813e4be8:backend/server-hatali-yedek.js[m[36m:[m[32m61[m[36m:[m      const apiKey = REDACTED;31mSPORTAPI_KEY[m;
-[35meabf4caf67975a90433c0053e6ff5d55813e4be8:backend/server-hatali-yedek.js[m[36m:[m[32m136[m[36m:[m          const apiKey = REDACTED;31mSPORTAPI_KEY[m;
-[35meabf4caf67975a90433c0053e6ff5d55813e4be8:backend/server.js[m[36m:[m[32m19[m[36m:[m    const key = process.env.[1;31mSPORTAPI_KEY[m;
-[35meabf4caf67975a90433c0053e6ff5d55813e4be8:backend/server.js[m[36m:[m[32m20[m[36m:[m    if (!key) throw new Error("[1;31mSPORTAPI_KEY[m bulunamadi");
-[35meabf4caf67975a90433c0053e6ff5d55813e4be8:server-yedek.js[m[36m:[m[32m14[m[36m:[m    const key = process.env.[1;31mSPORTAPI_KEY[m;
-[35meabf4caf67975a90433c0053e6ff5d55813e4be8:server.js[m[36m:[m[32m19[m[36m:[m    const key = process.env.[1;31mSPORTAPI_KEY[m;
-[35meabf4caf67975a90433c0053e6ff5d55813e4be8:server.js[m[36m:[m[32m20[m[36m:[m    if (!key) throw new Error("[1;31mSPORTAPI_KEY[m bulunamadi");
-[35m15b744e562c415e1f8fb38eca80a33eafbe1c411:.env[m[36m:[m[32m1[m[36m:[m[1;31mSPORTAPI_KEY[m=sk_live_54fdc2f0b492d406beeeee102cbbf6986b5a6511
-[35m15b744e562c415e1f8fb38eca80a33eafbe1c411:.env.save[m[36m:[m[32m1[m[36m:[m[1;31mSPORTAPI_KEY[m=sk_live_54fdc2f0b492d406beeeee102cbbf6986b5a6511
-[35m15b744e562c415e1f8fb38eca80a33eafbe1c411:.env.save.2[m[36m:[m[32m2[m[36m:[mnode -e 'require("dotenv").config(); console.log(Boolean(process.env.[1;31mSPORTAPI_KEY[m))'
-[35m15b744e562c415e1f8fb38eca80a33eafbe1c411:.env.save.3[m[36m:[m[32m2[m[36m:[m[1;31mSPORTAPI_KEY[m=k_live_54fdc2f0b492d406beeeee102cbbf6986b5a6511
-[35m15b744e562c415e1f8fb38eca80a33eafbe1c411:.env.save.3[m[36m:[m[32m3[m[36m:[mnode -e 'require("dotenv").config(); console.log(Boolean(process.env.[1;31mSPORTAPI_KEY[m))'
-[35m15b744e562c415e1f8fb38eca80a33eafbe1c411:.env.save.3[m[36m:[m[32m4[m[36m:[m[1;31mSPORTAPI_KEY[m=d8349ef04a52fcde3e6ce3a7f2c67496
-[35m15b744e562c415e1f8fb38eca80a33eafbe1c411:backend/server-eski-yedek.js[m[36m:[m[32m25[m[36m:[m                      const apiKey = REDACTED;31mSPORTAPI_KEY[m;
-[35m15b744e562c415e1f8fb38eca80a33eafbe1c411:backend/server-eski-yedek.js[m[36m:[m[32m61[m[36m:[m      const apiKey = REDACTED;31mSPORTAPI_KEY[m;
-[35m15b744e562c415e1f8fb38eca80a33eafbe1c411:backend/server-eski-yedek.js[m[36m:[m[32m136[m[36m:[m          const apiKey = REDACTED;31mSPORTAPI_KEY[m;
-[35m15b744e562c415e1f8fb38eca80a33eafbe1c411:backend/server-hatali-yedek.js[m[36m:[m[32m25[m[36m:[m                      const apiKey = REDACTED;31mSPORTAPI_KEY[m;
-[35m15b744e562c415e1f8fb38eca80a33eafbe1c411:backend/server-hatali-yedek.js[m[36m:[m[32m61[m[36m:[m      const apiKey = REDACTED;31mSPORTAPI_KEY[m;
-[35m15b744e562c415e1f8fb38eca80a33eafbe1c411:backend/server-hatali-yedek.js[m[36m:[m[32m136[m[36m:[m          const apiKey = REDACTED;31mSPORTAPI_KEY[m;
-[35m15b744e562c415e1f8fb38eca80a33eafbe1c411:backend/server.js[m[36m:[m[32m19[m[36m:[m    const key = process.env.[1;31mSPORTAPI_KEY[m;
-[35m15b744e562c415e1f8fb38eca80a33eafbe1c411:backend/server.js[m[36m:[m[32m20[m[36m:[m    if (!key) throw new Error("[1;31mSPORTAPI_KEY[m bulunamadi");
-[35m15b744e562c415e1f8fb38eca80a33eafbe1c411:server-yedek.js[m[36m:[m[32m14[m[36m:[m    const key = process.env.[1;31mSPORTAPI_KEY[m;
-[35m15b744e562c415e1f8fb38eca80a33eafbe1c411:server.js[m[36m:[m[32m19[m[36m:[m    const key = process.env.[1;31mSPORTAPI_KEY[m;
-[35m15b744e562c415e1f8fb38eca80a33eafbe1c411:server.js[m[36m:[m[32m20[m[36m:[m    if (!key) throw new Error("[1;31mSPORTAPI_KEY[m bulunamadi");
-[35m0f5ce1c7cd056edd205a308e957405313837c190:.env[m[36m:[m[32m1[m[36m:[m[1;31mSPORTAPI_KEY[m=sk_live_54fdc2f0b492d406beeeee102cbbf6986b5a6511
-[35m0f5ce1c7cd056edd205a308e957405313837c190:.env.save[m[36m:[m[32m1[m[36m:[m[1;31mSPORTAPI_KEY[m=sk_live_54fdc2f0b492d406beeeee102cbbf6986b5a6511
-[35m0f5ce1c7cd056edd205a308e957405313837c190:.env.save.2[m[36m:[m[32m2[m[36m:[mnode -e 'require("dotenv").config(); console.log(Boolean(process.env.[1;31mSPORTAPI_KEY[m))'
-[35m0f5ce1c7cd056edd205a308e957405313837c190:.env.save.3[m[36m:[m[32m2[m[36m:[m[1;31mSPORTAPI_KEY[m=k_live_54fdc2f0b492d406beeeee102cbbf6986b5a6511
-[35m0f5ce1c7cd056edd205a308e957405313837c190:.env.save.3[m[36m:[m[32m3[m[36m:[mnode -e 'require("dotenv").config(); console.log(Boolean(process.env.[1;31mSPORTAPI_KEY[m))'
-[35m0f5ce1c7cd056edd205a308e957405313837c190:.env.save.3[m[36m:[m[32m4[m[36m:[m[1;31mSPORTAPI_KEY[m=d8349ef04a52fcde3e6ce3a7f2c67496
-[35m0f5ce1c7cd056edd205a308e957405313837c190:backend/server-eski-yedek.js[m[36m:[m[32m25[m[36m:[m                      const apiKey = REDACTED;31mSPORTAPI_KEY[m;
-[35m0f5ce1c7cd056edd205a308e957405313837c190:backend/server-eski-yedek.js[m[36m:[m[32m61[m[36m:[m      const apiKey = REDACTED;31mSPORTAPI_KEY[m;
-[35m0f5ce1c7cd056edd205a308e957405313837c190:backend/server-eski-yedek.js[m[36m:[m[32m136[m[36m:[m          const apiKey = REDACTED;31mSPORTAPI_KEY[m;
-[35m0f5ce1c7cd056edd205a308e957405313837c190:backend/server-hatali-yedek.js[m[36m:[m[32m25[m[36m:[m                      const apiKey = REDACTED;31mSPORTAPI_KEY[m;
-[35m0f5ce1c7cd056edd205a308e957405313837c190:backend/server-hatali-yedek.js[m[36m:[m[32m61[m[36m:[m      const apiKey = REDACTED;31mSPORTAPI_KEY[m;
-[35m0f5ce1c7cd056edd205a308e957405313837c190:backend/server-hatali-yedek.js[m[36m:[m[32m136[m[36m:[m          const apiKey = REDACTED;31mSPORTAPI_KEY[m;
-[35m0f5ce1c7cd056edd205a308e957405313837c190:backend/server.js[m[36m:[m[32m19[m[36m:[m    const key = process.env.[1;31mSPORTAPI_KEY[m;
-[35m0f5ce1c7cd056edd205a308e957405313837c190:backend/server.js[m[36m:[m[32m20[m[36m:[m    if (!key) throw new Error("[1;31mSPORTAPI_KEY[m bulunamadi");
-[35m0f5ce1c7cd056edd205a308e957405313837c190:server-yedek.js[m[36m:[m[32m14[m[36m:[m    const key = process.env.[1;31mSPORTAPI_KEY[m;
-[35m0f5ce1c7cd056edd205a308e957405313837c190:server.js[m[36m:[m[32m19[m[36m:[m    const key = process.env.[1;31mSPORTAPI_KEY[m;
-[35m0f5ce1c7cd056edd205a308e957405313837c190:server.js[m[36m:[m[32m20[m[36m:[m    if (!key) throw new Error("[1;31mSPORTAPI
+[33m6670b96[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mclean-main[m[33m)[m Fix backend routes
+[33mf13460d[m Finalize Goal Radar cleanup
+[33me1e26df[m Fix deployment configuration
+[33m4f34e62[m Update match data
+[33ma7c62bb[m Prepare Goal Radar deployment
+[33m54d2947[m Fix Render start configuration
+[33md10ad18[m Fix Goal Radar backend
+[33m4dbfbb0[m[33m ([m[1;32mtemiz-main[m[33m)[m Protect environment files
+[33m7ff4e63[m Update match data
+[33mbcdef3a[m Remove node_modules from tracking
+[33m59f457b[m Fix server and save matches
+[33mf32603a[m Save match data
+[33m27ecc6e[m Clean old backups and update matches
+[33m1f33349[m Remove obsolete server backups
+[33m023100a[m Prepare Goal Radar for Render
