@@ -48,7 +48,9 @@ app.get("/ap./Analysis", (req, res) => {
   try {
     const data = JSON.parse(fs.readFileSync(__dirname + "/matches.json", "utf8"));
     const matches = data.data || [];
-app.get("/health", (req, res) => res.json({status:"active"}));
+app.get("/health", (req, res) => {
+  res.json({ status: "ok" });
+});
     const analyzed = matches.map(match => ({
       id: match.id,
       status: match.status,
