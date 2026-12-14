@@ -9,6 +9,7 @@ app.use(express.json());
 
 const PORT = process.env.PORT || 10000;
 const API_KEY = process.env.SPORTAPI_KEY;
+const GOAL_API_KEY = process.env.GOAL_API_KEY;
 const BASE = "https://sportapi.ai/api";
 
 let matches = [];
