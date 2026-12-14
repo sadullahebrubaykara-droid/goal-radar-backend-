@@ -35,7 +35,7 @@ async function refreshMatches() {
   }
 }
 
-app.get("/api/matches/today", (req, res) => {
+app.get("/api/analysis", (req, res) => {
   try {
     const data = JSON.parse(fs.readFileSync(__dirname + "/matches.json", "utf8"));
     res.json(data);
