@@ -889,3 +889,9 @@ function calculateAnalysis(match) {
     );
 
     const firstHalfYes = firstHalfProbability >= 50;
+    predictions.push({
+  type: "first_half_goal",
+  probability: firstHalfProbability,
+  prediction: firstHalfYes ? "OLUR" : "OLMAZ",
+  color: firstHalfYes ? "green" : "red"
+});
