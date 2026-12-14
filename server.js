@@ -97,7 +97,7 @@ async function apiGet(path) {
 
   try {
     return JSON.parse(rawText);
-  } catch (error) {
+  } catch {
     throw new Error("SportAPI JSON yaniti okunamadi: " + path);
   }
 }
@@ -124,17 +124,9 @@ function getStatsData(result) {
 function getEventsData(result) {
   if (!result) return null;
 
-  if (Array.isArray(result)) {
-    return result;
-  }
-
-  if (Array.isArray(result.data)) {
-    return result.data;
-  }
-
-  if (Array.isArray(result.events)) {
-    return result.events;
-  }
+  if (Array.isArray(result)) return result;
+  if (Array.isArray(result.data)) return result.data;
+  if (Array.isArray(result.events)) return result.events;
 
   if (result.data && Array.isArray(result.data.events)) {
     return result.data.events;
@@ -202,7 +194,8 @@ function calculateAnalysis(match, stats, events) {
         Math.max(
           5,
           15 + onTarget * 2.5 + shots * 0.5 -
-          goals * 5 - (firstHalfRemaining < 5 ? 10 : 0)
+          goals * 5 -
+          (firstHalfRemaining < 5 ? 10 : 0)
         )
       );
 
@@ -526,4 +519,4 @@ app.listen(PORT, "0.0.0.0", () => {
   refreshMatches();
   setInterval(refreshMatches, REFRESH_INTERVAL);
 });
-      
+    
