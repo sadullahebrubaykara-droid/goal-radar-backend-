@@ -17,38 +17,13 @@ let lastError = null;
 let refreshing = false;
 let enriching = false;
 let lastEnrichment = 0;
+let enrichmentIndex = 0;
 
 const ENRICH_INTERVAL = 15 * 60 * 1000;
+const REFRESH_INTERVAL = 120 * 1000;
 
 function today() {
   return new Date().toISOString().slice(0, 10);
-}
-
-async function apiGet(path) {
-  if (!API_KEY) {
-    throw new Error("SPORTAPI_KEY bulunamadi");
-  }
-
-  console.log("SPORTAPI ISTEK:", path);
-
-  const response = await fetch(BASE + path, {
-    headers: { "X-Api-Key": API_KEY }
-  });
-
-  const body = await response.text();
-
-  console.log("SPORTAPI HTTP:", response.status);
-  console.log("SPORTAPI YANIT:", path, body.slice(0, 10000));
-
-  if (!response.ok) {
-    throw new Error("SportAPI HTTP " + response.status + ": " + body.slice(0, 500));
-  }
-
-  try {
-    return JSON.parse(body);
-  } catch {
-    throw new Error("SportAPI JSON yaniti okunamadi");
-  }
 }
 
 function normalizeMatch(m) {
@@ -80,35 +55,114 @@ function normalizeMatch(m) {
     is_live: live && !finished,
     is_finished: finished,
     stats: null,
-    events: [],
+    events: null,
     analysis: {
       available: false,
-      message: "Canli istatistik verisi bekleniyor",
+      message: "Canlı analiz verisi bekleniyor",
       predictions: []
     }
   };
 }
 
+async function apiGet(path) {
+  if (!API_KEY) {
+    throw new Error("SPORTAPI_KEY bulunamadi");
+  }
+
+  console.log("SPORTAPI ISTEK:", path);
+
+  const response = await fetch(BASE + path, {
+    headers: {
+      "X-Api-Key": API_KEY
+    }
+  });
+
+  console.log("SPORTAPI HTTP:", response.status, path);
+
+  const rawText = await response.text();
+
+  console.log(
+    "SPORTAPI YANIT:",
+    path,
+    rawText.slice(0, 10000)
+  );
+
+  if (response.status === 429) {
+    throw new Error("SportAPI kota siniri (429)");
+  }
+
+  if (!response.ok) {
+    throw new Error("SportAPI HTTP " + response.status);
+  }
+
+  try {
+    return JSON.parse(rawText);
+  } catch (error) {
+    throw new Error("SportAPI JSON yaniti okunamadi: " + path);
+  }
+}
+
+function getStatsData(result) {
+  if (!result || result.available === false) {
+    return null;
+  }
+
+  const data = result.data ?? result;
+
+  if (
+    data &&
+    typeof data === "object" &&
+    data.home &&
+    data.away
+  ) {
+    return data;
+  }
+
+  return null;
+}
+
+function getEventsData(result) {
+  if (!result) return null;
+
+  if (Array.isArray(result)) {
+    return result;
+  }
+
+  if (Array.isArray(result.data)) {
+    return result.data;
+  }
+
+  if (Array.isArray(result.events)) {
+    return result.events;
+  }
+
+  if (result.data && Array.isArray(result.data.events)) {
+    return result.data.events;
+  }
+
+  return null;
+}
+
 function eventType(event) {
-  return String(event.event_type || event.type || "").toLowerCase();
+  return String(
+    event.event_type ||
+    event.type ||
+    event.event ||
+    ""
+  ).toLowerCase();
 }
 
 function calculateAnalysis(match, stats, events) {
-  if (
-    !stats ||
-    !stats.home ||
-    !stats.away ||
-    !Array.isArray(events)
-  ) {
+  if (!stats || !Array.isArray(events)) {
     return {
       available: false,
-      message: "Gerekli istatistik verisi bulunamadi",
+      message: "Bu maç için yeterli istatistik verisi yok",
       predictions: []
     };
   }
 
-  const home = stats.home;
-  const away = stats.away;
+  const home = stats.home || {};
+  const away = stats.away || {};
 
   const shots =
     Number(home.shots || 0) +
@@ -131,7 +185,7 @@ function calculateAnalysis(match, stats, events) {
   ).length;
 
   const goals = events.filter(e =>
-    eventType(e).includes("goal")
+    eventType(e) === "goal"
   ).length;
 
   const minute = Number(match.minute);
@@ -148,42 +202,57 @@ function calculateAnalysis(match, stats, events) {
         Math.max(
           5,
           15 + onTarget * 2.5 + shots * 0.5 -
-          goals * 5 -
-          (firstHalfRemaining < 5 ? 10 : 0)
+          goals * 5 - (firstHalfRemaining < 5 ? 10 : 0)
         )
       );
 
       predictions.push({
         type: "first_half_goal",
-        label: "Ilk yari gol",
+        label: "İlk yarıda gol",
         probability: Math.round(firstHalfProbability),
         result: firstHalfProbability >= 50 ? "olur" : "olmaz"
       });
     }
 
     if (remaining > 0) {
+      const goalScore = Math.min(
+        85,
+        Math.max(5, 20 + onTarget * 3 + shots * 0.7)
+      );
+
       const remainingProbability = Math.min(
         90,
         Math.max(
           5,
-          (20 + onTarget * 3 + shots * 0.7) *
-          (remaining / 90) +
+          goalScore * (remaining / 90) +
           (onTarget > 0 ? 8 : 0)
         )
       );
 
       predictions.push({
         type: "remaining_goal",
-        label: "Kalan surede gol",
+        label: "Kalan sürede gol",
         probability: Math.round(remainingProbability),
         result: remainingProbability >= 50 ? "olur" : "olmaz"
       });
     }
   }
 
+  const cardSignal = Math.min(
+    85,
+    Math.max(5, 15 + yellowCards * 10 + fouls * 0.8)
+  );
+
+  predictions.push({
+    type: "yellow_card",
+    label: "Yeni sarı kart",
+    probability: Math.round(cardSignal),
+    result: cardSignal >= 50 ? "olur" : "olmaz"
+  });
+
   return {
     available: true,
-    method: "Basit istatistiksel gosterge; kalibre edilmis model degildir",
+    method: "Basit istatistiksel gösterge; kalibre edilmiş model değildir",
     data: {
       shots,
       shots_on_target: onTarget,
@@ -198,31 +267,6 @@ function calculateAnalysis(match, stats, events) {
   };
 }
 
-function getStatsData(result) {
-  if (!result || result.available === false) return null;
-
-  const data = result.data ?? result;
-
-  if (data && data.home && data.away) {
-    return data;
-  }
-
-  return null;
-}
-
-function getEventsData(result) {
-  if (!result) return null;
-
-  if (Array.isArray(result)) return result;
-  if (Array.isArray(result.data)) return result.data;
-  if (Array.isArray(result.events)) return result.events;
-  if (result.data && Array.isArray(result.data.events)) {
-    return result.data.events;
-  }
-
-  return null;
-}
-
 async function enrichOneLiveMatch() {
   if (enriching) return;
 
@@ -230,23 +274,25 @@ async function enrichOneLiveMatch() {
     return;
   }
 
-  const liveMatches = matches.filter(m =>
-    m.is_live && m.id
-  );
+  const liveMatches = matches.filter(m => m.is_live && m.id);
 
   if (liveMatches.length === 0) {
-    console.log("CANLI MAC YOK: ISTATISTIK ISTEGI ATLANDI");
+    console.log("CANLI MAC YOK: Analiz bekleniyor");
     return;
   }
 
   enriching = true;
   lastEnrichment = Date.now();
 
-  const match = liveMatches[0];
-
-  console.log("CANLI MAC ANALIZ BASLIYOR:", match.id);
-
   try {
+    const match = liveMatches[
+      enrichmentIndex % liveMatches.length
+    ];
+
+    enrichmentIndex++;
+
+    console.log("CANLI MAC ANALIZ BASLIYOR:", match.id);
+
     const results = await Promise.allSettled([
       apiGet(`/fixtures/${match.id}/stats`),
       apiGet(`/fixtures/${match.id}/events`)
@@ -284,7 +330,7 @@ async function enrichOneLiveMatch() {
     }
 
     match.stats = stats;
-    match.events = events || [];
+    match.events = events;
 
     match.analysis = calculateAnalysis(
       match,
@@ -299,7 +345,7 @@ async function enrichOneLiveMatch() {
     );
   } catch (error) {
     lastError = error.message;
-    console.error("ANALIZ HATASI:", error.message);
+    console.error("ANALIZ HATASI:", lastError);
   } finally {
     enriching = false;
   }
@@ -311,10 +357,14 @@ async function refreshMatches() {
   refreshing = true;
 
   try {
-    const result = await apiGet(`/fixtures/date/${today()}`);
+    const result = await apiGet(
+      `/fixtures/date/${today()}`
+    );
 
     if (!result.success || !Array.isArray(result.data)) {
-      throw new Error("SportAPI mac verisi beklenen formatta degil");
+      throw new Error(
+        "SportAPI mac verisi beklenen formatta degil"
+      );
     }
 
     const previous = new Map(
@@ -335,14 +385,19 @@ async function refreshMatches() {
     });
 
     lastUpdate = new Date().toISOString();
-    lastError = null;
 
-    console.log("GOAL RADAR:", matches.length, "MAC YENILENDI");
+    console.log(
+      "GOAL RADAR:",
+      matches.length,
+      "MAC YENILENDI"
+    );
 
     await enrichOneLiveMatch();
+
+    lastError = null;
   } catch (error) {
     lastError = error.message;
-    console.error("MAC YENILEME HATASI:", error.message);
+    console.error("MAC YENILEME HATASI:", lastError);
   } finally {
     refreshing = false;
   }
@@ -455,11 +510,7 @@ app.get("/api/status", (req, res) => {
     enriching,
     total: matches.length,
     lastUpdate,
-    lastError,
-    nextEnrichmentIn: Math.max(
-      0,
-      ENRICH_INTERVAL - (Date.now() - lastEnrichment)
-    )
+    lastError
   });
 });
 
@@ -473,6 +524,6 @@ app.use((req, res) => {
 app.listen(PORT, "0.0.0.0", () => {
   console.log("GOAL RADAR BACKEND AKTIF:", PORT);
   refreshMatches();
-  setInterval(refreshMatches, 120000);
+  setInterval(refreshMatches, REFRESH_INTERVAL);
 });
       
