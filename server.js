@@ -880,4 +880,169 @@ async function enrichOneLiveMatch() {
         if (backup) {
           result = {
             stats: result?.stats || backup.stats,
-            events: result?.events || back
+            events: result?.events || backup.events
+          };
+        }
+      } catch (e) {
+        console.log("SPORTAPI YEDEK HATASI:", e.message);
+      }
+    }
+
+    if (result) {
+      match.stats = result.stats || match.stats;
+      match.events = result.events || match.events;
+      match.analysis = calculateAnalysis(match);
+      match.enriched_at = new Date().toISOString();
+
+      console.log(
+        "ANALIZ SONUCU:",
+        JSON.stringify(match.analysis)
+      );
+    } else {
+      match.analysis = {
+        available: false,
+        message: "Canlı analiz verisi bekleniyor.",
+        predictions: []
+      };
+    }
+  } catch (e) {
+    console.log("CANLI ANALIZ GENEL HATA:", e.message);
+  } finally {
+    enriching = false;
+  }
+}
+
+// API ROUTES
+
+app.get("/", (req, res) => {
+  res.json({
+    success: true,
+    message: "Goal Radar aktif",
+    total: matches.length
+  });
+});
+
+app.get("/health", (req, res) => {
+  res.json({
+    success: true,
+    api_key: Boolean(SPORTAPI_KEY),
+    sportapi_key: Boolean(SPORTAPI_KEY),
+    goalapi_key: Boolean(GOAL_API_KEY),
+    last_update: lastUpdate,
+    errors: sourceErrors,
+    error: lastError
+  });
+});
+
+app.get("/health/sportmonks", (req, res) => {
+  res.json({
+    success: true,
+    message: "Goal Radar backend aktif",
+    last_update: lastUpdate
+  });
+});
+
+app.get("/api/status", (req, res) => {
+  res.json({
+    success: true,
+    total: matches.length,
+    total_live: matches.filter(m =>
+      m.is_live && !m.is_finished
+    ).length,
+    last_update: lastUpdate,
+    errors: sourceErrors
+  });
+});
+
+app.get("/api/matches", (req, res) => {
+  res.json({
+    success: true,
+    total: matches.length,
+    data: matches
+  });
+});
+
+app.get("/api/matches/today", (req, res) => {
+  res.json({
+    success: true,
+    total: matches.length,
+    data: matches
+  });
+});
+
+app.get("/api/matches/live", (req, res) => {
+  const data = matches.filter(m =>
+    m.is_live && !m.is_finished
+  );
+
+  res.json({
+    success: true,
+    total: data.length,
+    total_live: data.length,
+    data
+  });
+});
+
+app.get("/api/matches/upcoming", (req, res) => {
+  const data = matches.filter(m =>
+    !m.is_live && !m.is_finished
+  );
+
+  res.json({
+    success: true,
+    total: data.length,
+    data
+  });
+});
+
+app.get("/api/analysis", (req, res) => {
+  res.json({
+    success: true,
+    total: matches.length,
+    data: matches.map(m => ({
+      ...m,
+      analysis: m.analysis || { available: false }
+    }))
+  });
+});
+
+app.get("/api/analysis/:id", (req, res) => {
+  const id = String(req.params.id);
+
+  const match = matches.find(m =>
+    String(m.id) === id ||
+    String(m.sportapi_id) === id ||
+    String(m.goalapi_id) === id
+  );
+
+  if (!match) {
+    return res.status(404).json({
+      success: false,
+      message: "Maç bulunamadı"
+    });
+  }
+
+  res.json({
+    success: true,
+    data: match,
+    analysis: match.analysis || { available: false }
+  });
+});
+
+app.use((req, res) => {
+  res.status(404).json({
+    success: false,
+    message: "Endpoint bulunamadı"
+  });
+});
+
+app.listen(PORT, () => {
+  console.log("GOAL RADAR BACKEND AKTIF:", PORT);
+  console.log("SPORTAPI KEY:", Boolean(SPORTAPI_KEY));
+  console.log("GOAL API KEY:", Boolean(GOAL_API_KEY));
+
+  refreshMatches();
+
+  setInterval(refreshMatches, REFRESH_INTERVAL);
+  setInterval(enrichOneLiveMatch, ENRICH_INTERVAL);
+});
