@@ -1,4 +1,3 @@
-
 const express = require("express");
 const cors = require("cors");
 require("dotenv").config();
@@ -19,20 +18,38 @@ let enriching = false;
 let lastEnrichment = 0;
 let enrichmentIndex = 0;
 
-const detailCache = new Map();
+const REFRESH_INTERVAL = 120000;
 const ENRICH_INTERVAL = 15 * 60 * 1000;
 
 function today() {
   return new Date().toISOString().slice(0, 10);
 }
 
-function pick(obj, keys) {
-  for (const key of keys) {
-    if (obj && obj[key] !== undefined && obj[key] !== null) {
-      return obj[key];
-    }
+async function apiGet(path) {
+  if (!API_KEY) {
+    throw new Error("SPORTAPI_KEY bulunamadi");
   }
-  return null;
+
+  console.log("SPORTAPI ISTEK:", path);
+
+  const response = await fetch(BASE + path, {
+    headers: { "X-Api-Key": API_KEY }
+  });
+
+  console.log("SPORTAPI HTTP:", response.status, path);
+
+  const raw = await response.text();
+  console.log("SPORTAPI YANIT:", path, raw.slice(0, 10000));
+
+  if (!response.ok) {
+    throw new Error("SportAPI HTTP " + response.status);
+  }
+
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new Error("SportAPI JSON yaniti okunamadi");
+  }
 }
 
 function normalizeMatch(m) {
@@ -45,7 +62,8 @@ function normalizeMatch(m) {
 
   const live = [
     "live", "in_play", "1h", "2h",
-    "ht", "halftime", "extra_time"
+    "ht", "halftime", "extra_time",
+    "first_half", "second_half"
   ].includes(status);
 
   return {
@@ -67,30 +85,34 @@ function normalizeMatch(m) {
     events: null,
     analysis: {
       available: false,
-      message: "Canlı analiz verisi bekleniyor",
+      message: "Canli analiz verisi bekleniyor",
       predictions: []
     }
   };
 }
 
-async function apiGet(path) {
-  if (!API_KEY) {
-    throw new Error("SPORTAPI_KEY bulunamadi");
+function getStatsData(result) {
+  const data = result?.data ?? result;
+
+  if (
+    data &&
+    typeof data === "object" &&
+    data.home &&
+    data.away
+  ) {
+    return data;
   }
 
-  const response = await fetch(BASE + path, {
-    headers: { "X-Api-Key": API_KEY }
-  });
+  return null;
+}
 
-  if (response.status === 429) {
-    throw new Error("SportAPI kota sinirina ulasildi (429)");
-  }
+function getEventsData(result) {
+  if (Array.isArray(result)) return result;
+  if (Array.isArray(result?.data)) return result.data;
+  if (Array.isArray(result?.events)) return result.events;
+  if (Array.isArray(result?.data?.events)) return result.data.events;
 
-  if (!response.ok) {
-    throw new Error("SportAPI HTTP " + response.status);
-  }
-
-  return response.json();
+  return null;
 }
 
 function eventType(event) {
@@ -101,7 +123,7 @@ function calculateAnalysis(match, stats, events) {
   if (!stats || !Array.isArray(events)) {
     return {
       available: false,
-      message: "Bu maç için yeterli istatistik verisi yok",
+      message: "Bu mac icin yeterli istatistik verisi yok",
       predictions: []
     };
   }
@@ -134,70 +156,43 @@ function calculateAnalysis(match, stats, events) {
   ).length;
 
   const minute = Number(match.minute);
-  const validMinute = Number.isFinite(minute);
-
   const predictions = [];
 
-  if (validMinute) {
+  if (Number.isFinite(minute)) {
     const remaining = Math.max(0, 90 - minute);
 
-    const goalScore = Math.min(
-      85,
-      Math.max(5, 20 + onTarget * 3 + shots * 0.7)
-    );
-
     if (minute <= 45) {
-      const firstHalfRemaining = Math.max(0, 45 - minute);
-
       const firstHalfProbability = Math.min(
         85,
-        Math.max(5,
-          15 + onTarget * 2.5 + shots * 0.5 -
-          goals * 5 - (firstHalfRemaining < 5 ? 10 : 0)
-        )
+        Math.max(5, 15 + onTarget * 2.5 + shots * 0.5 - goals * 5)
       );
 
       predictions.push({
         type: "first_half_goal",
-        label: "İlk yarıda gol",
+        label: "Ilk yari gol",
         probability: Math.round(firstHalfProbability),
         result: firstHalfProbability >= 50 ? "olur" : "olmaz"
       });
     }
 
     if (remaining > 0) {
-      const remainingProbability = Math.min(
+      const probability = Math.min(
         90,
-        Math.max(5,
-          goalScore * (remaining / 90) +
-          (onTarget > 0 ? 8 : 0)
-        )
+        Math.max(5, (20 + onTarget * 3 + shots * 0.7) * remaining / 90)
       );
 
       predictions.push({
         type: "remaining_goal",
-        label: "Kalan sürede gol",
-        probability: Math.round(remainingProbability),
-        result: remainingProbability >= 50 ? "olur" : "olmaz"
+        label: "Kalan surede gol",
+        probability: Math.round(probability),
+        result: probability >= 50 ? "olur" : "olmaz"
       });
     }
   }
 
-  const cardSignal = Math.min(
-    85,
-    Math.max(5, 15 + yellowCards * 10 + fouls * 0.8)
-  );
-
-  predictions.push({
-    type: "yellow_card",
-    label: "Yeni sarı kart",
-    probability: Math.round(cardSignal),
-    result: cardSignal >= 50 ? "olur" : "olmaz"
-  });
-
   return {
     available: true,
-    method: "Basit istatistiksel gösterge; kalibre edilmiş model değildir",
+    method: "Basit istatistiksel gosterge; kalibre edilmis model degildir",
     data: {
       shots,
       shots_on_target: onTarget,
@@ -206,8 +201,6 @@ function calculateAnalysis(match, stats, events) {
       yellow_cards: yellowCards,
       red_cards: redCards
     },
-    red_card_events: redCards,
-    corners_available: false,
     predictions
   };
 }
@@ -217,7 +210,6 @@ async function enrichOneLiveMatch() {
   if (Date.now() - lastEnrichment < ENRICH_INTERVAL) return;
 
   const liveMatches = matches.filter(m => m.is_live && m.id);
-
   if (liveMatches.length === 0) return;
 
   enriching = true;
@@ -227,38 +219,38 @@ async function enrichOneLiveMatch() {
     const match = liveMatches[enrichmentIndex % liveMatches.length];
     enrichmentIndex++;
 
-    const [statsResult, eventsResult] = await Promise.all([
+    console.log("CANLI MAC ANALIZ BASLIYOR:", match.id);
+
+    const results = await Promise.allSettled([
       apiGet(`/fixtures/${match.id}/stats`),
       apiGet(`/fixtures/${match.id}/events`)
     ]);
 
-    const stats = statsResult.available === false
-      ? null
-      : statsResult.data;
+    let stats = null;
+    let events = null;
 
-    const events = Array.isArray(eventsResult.data)
-      ? eventsResult.data
-      : null;
+    if (results[0].status === "fulfilled") {
+      console.log("HAM ISTATISTIK SONUCU:", results[0].value);
+      stats = getStatsData(results[0].value);
+    } else {
+      console.error("ISTATISTIK ISTEGI HATASI:", results[0].reason.message);
+    }
+
+    if (results[1].status === "fulfilled") {
+      console.log("HAM OLAY SONUCU:", results[1].value);
+      events = getEventsData(results[1].value);
+    } else {
+      console.error("OLAY ISTEGI HATASI:", results[1].reason.message);
+    }
 
     match.stats = stats;
     match.events = events;
+    match.analysis = calculateAnalysis(match, stats, events);
 
-    match.analysis = calculateAnalysis(
-      match,
-      stats,
-      events
-    );
-
-    detailCache.set(String(match.id), {
-      time: Date.now(),
-      stats,
-      events
-    });
-
-    console.log("GOAL RADAR ANALIZ:", match.id);
+    console.log("ANALIZ SONUCU:", match.analysis);
   } catch (error) {
     lastError = error.message;
-    console.error("ANALIZ HATASI:", lastError);
+    console.error("CANLI ANALIZ HATASI:", lastError);
   } finally {
     enriching = false;
   }
@@ -308,10 +300,7 @@ async function refreshMatches() {
 }
 
 app.get("/", (req, res) => {
-  res.json({
-    success: true,
-    message: "Goal Radar aktif"
-  });
+  res.json({ success: true, message: "Goal Radar aktif" });
 });
 
 app.get("/health", (req, res) => {
@@ -333,29 +322,16 @@ app.get("/health/sportmonks", (req, res) => {
 });
 
 app.get("/api/matches", (req, res) => {
-  res.json({
-    success: true,
-    total: matches.length,
-    data: matches
-  });
+  res.json({ success: true, total: matches.length, data: matches });
 });
 
 app.get("/api/matches/today", (req, res) => {
-  res.json({
-    success: true,
-    total: matches.length,
-    data: matches
-  });
+  res.json({ success: true, total: matches.length, data: matches });
 });
 
 app.get("/api/matches/live", (req, res) => {
   const live = matches.filter(m => m.is_live);
-
-  res.json({
-    success: true,
-    total: live.length,
-    data: live
-  });
+  res.json({ success: true, total: live.length, data: live });
 });
 
 app.get("/api/matches/upcoming", (req, res) => {
@@ -365,11 +341,7 @@ app.get("/api/matches/upcoming", (req, res) => {
     !["suspended", "cancelled", "postponed"].includes(m.status)
   );
 
-  res.json({
-    success: true,
-    total: upcoming.length,
-    data: upcoming
-  });
+  res.json({ success: true, total: upcoming.length, data: upcoming });
 });
 
 app.get("/api/analysis", (req, res) => {
@@ -401,10 +373,7 @@ app.get("/api/analysis/:id", (req, res) => {
     });
   }
 
-  res.json({
-    success: true,
-    match
-  });
+  res.json({ success: true, match });
 });
 
 app.get("/api/status", (req, res) => {
@@ -428,6 +397,5 @@ app.use((req, res) => {
 app.listen(PORT, "0.0.0.0", () => {
   console.log("GOAL RADAR BACKEND AKTIF:", PORT);
   refreshMatches();
-  setInterval(refreshMatches, 120000);
+  setInterval(refreshMatches, REFRESH_INTERVAL);
 });
-                                    
