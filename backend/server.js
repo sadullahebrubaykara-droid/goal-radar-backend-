@@ -895,3 +895,4 @@ function calculateAnalysis(match) {
   prediction: firstHalfYes ? "OLUR" : "OLMAZ",
   color: firstHalfYes ? "green" : "red"
 });
+  }
