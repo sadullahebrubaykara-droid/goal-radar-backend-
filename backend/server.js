@@ -1,3 +1,4 @@
+
 const express = require("express");
 const cors = require("cors");
 require("dotenv").config();
@@ -27,9 +28,7 @@ async function refreshMatches() {
 
     const response = await fetch(
       `https://sportapi.ai/api/fixtures/date/${today()}`,
-      {
-        headers: { "X-Api-Key": API_KEY }
-      }
+      { headers: { "X-Api-Key": API_KEY } }
     );
 
     if (!response.ok) {
@@ -46,7 +45,7 @@ async function refreshMatches() {
     lastUpdate = new Date().toISOString();
     lastError = null;
 
-    console.log(`GOAL RADAR YENI SURUM: ${matches.length} MAC`);
+    console.log(`GOAL RADAR: ${matches.length} MAC YENILENDI`);
   } catch (error) {
     lastError = error.message;
     console.error("MAC YENILEME HATASI:", lastError);
@@ -56,10 +55,7 @@ async function refreshMatches() {
 }
 
 app.get("/", (req, res) => {
-  res.json({
-    success: true,
-    message: "Goal Radar yeni backend aktif"
-  });
+  res.json({ success: true, message: "Goal Radar yeni backend aktif" });
 });
 
 app.get("/health/sportmonks", (req, res) => {
@@ -69,39 +65,28 @@ app.get("/health/sportmonks", (req, res) => {
     last_update: lastUpdate,
     error: lastError
   });
-  app.get("/health", (req, res) => {
-      res.json({
-          success: true,
-              status: "ok",
-                  api_key: Boolean(API_KEY),
-                      last_update: lastUpdate,
-                          error: lastError
-                            });
-                            });
-  })
+});
 
-app.get("/api/matches", (req, res) => {
+app.get("/health", (req, res) => {
   res.json({
     success: true,
-    total: matches.length,
-    data: matches
+    status: "ok",
+    api_key: Boolean(API_KEY),
+    last_update: lastUpdate,
+    error: lastError
   });
+});
+
+app.get("/api/matches", (req, res) => {
+  res.json({ success: true, total: matches.length, data: matches });
 });
 
 app.get("/api/matches/today", (req, res) => {
-  res.json({
-    success: true,
-    total: matches.length,
-    data: matches
-  });
+  res.json({ success: true, total: matches.length, data: matches });
 });
 
 app.get("/api/analysis", (req, res) => {
-  res.json({
-    success: true,
-    total: matches.length,
-    matches
-  });
+  res.json({ success: true, total: matches.length, matches });
 });
 
 app.get("/api/status", (req, res) => {
@@ -115,14 +100,11 @@ app.get("/api/status", (req, res) => {
 });
 
 app.use((req, res) => {
-  res.status(404).json({
-    success: false,
-    error: "Endpoint bulunamadi"
-  });
+  res.status(404).json({ success: false, error: "Endpoint bulunamadi" });
 });
 
-app.listen(PORT, () => {
-  console.log(`GOAL RADAR YENI BACKEND AKTIF: ${PORT}`);
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`GOAL RADAR BACKEND AKTIF: ${PORT}`);
   refreshMatches();
   setInterval(refreshMatches, 120000);
 });
