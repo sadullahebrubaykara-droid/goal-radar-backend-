@@ -1,810 +1,877 @@
+'use strict';
 
-const express = require("express");
-const cors = require("cors");
-require("dotenv").config();
+const express = require('express');
+const cors = require('cors');
+require('dotenv').config();
 
 const app = express();
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
 
-const PORT = process.env.PORT || 10000;
-const SPORTAPI_KEY = process.env.SPORTAPI_KEY;
-const GOAL_API_KEY = process.env.GOAL_API_KEY;
-
-const SPORT_BASE = "https://sportapi.ai/api";
-const GOAL_BASE = "https://api.goal-api.com/v1";
-
-const REFRESH_INTERVAL = 120000;
-const ENRICH_INTERVAL = 120000;
+const PORT = Number(process.env.PORT || 10000);
+const TIMEZONE = process.env.APP_TIMEZONE || 'Europe/Istanbul';
+const SPORTAPI_KEY = process.env.SPORTAPI_KEY || '';
+const GOAL_API_KEY = process.env.GOAL_API_KEY || '';
+const SPORT_BASE = 'https://sportapi.ai/api';
+const GOAL_BASE = 'https://api.goal-api.com/v1';
+const REFRESH_INTERVAL = Math.max(60000, Number(process.env.REFRESH_INTERVAL || 120000));
+const ENRICH_INTERVAL = Math.max(60000, Number(process.env.ENRICH_INTERVAL || 120000));
+const ENRICH_BATCH_SIZE = Math.max(1, Math.min(10, Number(process.env.ENRICH_BATCH_SIZE || 5)));
 const GOAL_PAGE_SIZE = 100;
 const GOAL_MAX_PAGES = 20;
 
 let matches = [];
 let lastUpdate = null;
 let lastError = null;
-let sourceErrors = { sportapi: null, goalapi: null };
+let sourceErrors = { goalapi: null, sportapi: null };
 let refreshing = false;
 let enriching = false;
 let enrichIndex = 0;
 
-function today() {
-  return new Date().toISOString().slice(0, 10);
+function dateInZone(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(date);
+
+  const get = t => parts.find(p => p.type === t)?.value || '';
+  return `${get('year')}-${get('month')}-${get('day')}`;
 }
 
-function cleanText(value) {
-  return String(value || "")
+function clean(v) {
+  return String(v ?? '')
     .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]/g, "");
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]/g, '');
 }
 
-function getValue(obj, paths) {
+function pick(o, paths, fallback = null) {
   for (const path of paths) {
-    let value = obj;
-    for (const part of path.split(".")) {
-      value = value?.[part];
-    }
-    if (value !== undefined && value !== null) return value;
+    let v = o;
+    for (const k of path.split('.')) v = v?.[k];
+    if (v !== undefined && v !== null) return v;
   }
-  return null;
+  return fallback;
 }
 
-function unwrap(value) {
-  let current = value;
+function listFrom(raw) {
+  if (Array.isArray(raw)) return raw;
 
-  for (let i = 0; i < 6; i++) {
-    if (Array.isArray(current)) return current;
-    if (!current || typeof current !== "object") break;
+  let x = raw;
 
-    for (const key of ["data", "results", "fixtures", "response"]) {
-      if (Array.isArray(current[key])) return current[key];
+  for (let i = 0; i < 8 && x && typeof x === 'object'; i++) {
+    for (const k of ['data', 'results', 'fixtures', 'response', 'items']) {
+      if (Array.isArray(x[k])) return x[k];
     }
 
-    if (current.data && typeof current.data === "object") {
-      current = current.data;
-      continue;
-    }
-    break;
+    x = x.data && typeof x.data === 'object' ? x.data : null;
   }
 
   return [];
 }
 
-function getMinute(obj) {
-  const value = getValue(obj, [
-    "matchElapsed", "elapsed", "minute", "matchMinute",
-    "time.elapsed", "status.elapsed", "fixture.status.elapsed"
-  ]);
-  const n = Number(value);
+function teamName(v, fallback) {
+  return typeof v === 'string'
+    ? v
+    : (v?.name || v?.shortName || v?.title || fallback);
+}
+
+function statusOf(m) {
+  const s = pick(m, [
+    'matchStatus',
+    'status.short',
+    'status',
+    'fixture.status.short',
+    'fixture.status',
+    'match_status'
+  ], '');
+
+  return typeof s === 'object'
+    ? String(s.short || s.name || s.long || '')
+    : String(s || '');
+}
+
+function finished(s) {
+  return [
+    'FT', 'AET', 'PEN', 'FINISHED',
+    'FINISH', 'ENDED', 'COMPLETED'
+  ].includes(String(s).toUpperCase());
+}
+
+function live(s, m) {
+  return [
+    'LIVE', '1H', '2H', 'HT', 'ET', 'P',
+    'FIRST_HALF', 'SECOND_HALF', 'HALF_TIME',
+    'INPLAY', 'IN_PLAY', 'PLAYING'
+  ].includes(String(s).toUpperCase())
+    || m?.is_live === true
+    || m?.isLive === true;
+}
+
+function minuteOf(m) {
+  const n = Number(pick(m, [
+    'matchElapsed',
+    'elapsed',
+    'minute',
+    'matchMinute',
+    'time.elapsed',
+    'status.elapsed',
+    'fixture.status.elapsed'
+  ], 0));
+
   return Number.isFinite(n) && n >= 0 ? n : 0;
 }
 
-function isLive(status, obj = {}) {
-  const s = String(status || "").toUpperCase();
-  return [
-    "LIVE", "1H", "2H", "HT", "ET", "P",
-    "FIRST_HALF", "SECOND_HALF", "HALF_TIME",
-    "INPLAY", "IN_PLAY", "PLAYING",
-    "İLK_YARI", "İKİNCİ_YARI", "DEVRE_ARASI"
-  ].includes(s) || obj.is_live === true || obj.isLive === true;
-}
+function normalizeMatch(m, source) {
+  const goal = source === 'goalapi';
 
-function isFinished(status) {
-  return [
-    "FT", "AET", "PEN", "FINISHED",
-    "FULL_TIME", "ENDED"
-  ].includes(String(status || "").toUpperCase());
-}
+  const home = pick(m, goal
+    ? ['homeTeam.name', 'homeTeam', 'homeTeamName', 'home_team', 'home.name', 'home']
+    : ['home_team', 'homeTeam.name', 'homeTeam', 'home.name', 'home', 'teams.home.name', 'homeTeamName']
+  );
 
-function normalizeSportMatch(m) {
-  const home = getValue(m, [
-    "home_team", "homeTeam.name", "home.name",
-    "teams.home.name", "homeTeamName"
-  ]) || "Ev sahibi";
+  const away = pick(m, goal
+    ? ['awayTeam.name', 'awayTeam', 'awayTeamName', 'away_team', 'away.name', 'away']
+    : ['away_team', 'awayTeam.name', 'awayTeam', 'away.name', 'away', 'teams.away.name', 'awayTeamName']
+  );
 
-  const away = getValue(m, [
-    "away_team", "awayTeam.name", "away.name",
-    "teams.away.name", "awayTeamName"
-  ]) || "Deplasman";
+  const id = String(pick(m, goal
+    ? ['id', 'fixtureId', 'fixture_id']
+    : ['id', 'fixture_id', 'fixture.id'], ''
+  ) || '');
 
-  const id = String(getValue(m, [
-    "id", "fixture_id", "fixture.id"
-  ]) || "");
+  const s = statusOf(m);
 
-  const status = getValue(m, [
-    "status", "fixture.status.short",
-    "fixture.status", "matchStatus"
-  ]) || "";
+  const hs = Number(pick(m, [
+    'homeScore',
+    'home_score',
+    'homeTeam.score',
+    'score.home',
+    'goals.home'
+  ], 0));
+
+  const as = Number(pick(m, [
+    'awayScore',
+    'away_score',
+    'awayTeam.score',
+    'score.away',
+    'goals.away'
+  ], 0));
 
   return {
-    id,
-    sportapi_id: id || null,
-    goalapi_id: null,
-    source: "sportapi",
-    home_team: typeof home === "string" ? home : home.name,
-    away_team: typeof away === "string" ? away : away.name,
-    home_score: Number(getValue(m, [
-      "home_score", "goals.home", "score.home",
-      "homeScore", "homeTeam.score"
-    ]) || 0),
-    away_score: Number(getValue(m, [
-      "away_score", "goals.away", "score.away",
-      "awayScore", "awayTeam.score"
-    ]) || 0),
-    league: getValue(m, [
-      "league.name", "league", "competition.name"
-    ]) || "",
-    date: getValue(m, ["date", "fixture.date", "kickoffUtc"]),
-    status,
-    period: getValue(m, [
-      "matchPeriod", "period", "fixture.status.long"
-    ]) || "",
-    minute: getMinute(m),
-    is_live: isLive(status, m),
-    is_finished: isFinished(status),
+    id: `${goal ? 'goalapi' : 'sportapi'}_${id}`,
+    sportapi_id: goal ? null : id || null,
+    goalapi_id: goal ? id || null : null,
+    source: goal ? 'goalapi' : 'sportapi',
+    home_team: teamName(home, 'Ev sahibi'),
+    away_team: teamName(away, 'Deplasman'),
+    home_score: Number.isFinite(hs) ? hs : 0,
+    away_score: Number.isFinite(as) ? as : 0,
+    league: teamName(pick(m, [
+      'league.name',
+      'league',
+      'competition.name'
+    ], ''), ''),
+    date: pick(m, [
+      'kickoffUtc',
+      'date',
+      'startTime',
+      'fixture.date'
+    ], null),
+    status: s,
+    period: String(pick(m, [
+      'matchPeriod',
+      'period',
+      'fixture.status.long'
+    ], '') || ''),
+    minute: minuteOf(m),
+    is_live: live(s, m),
+    is_finished: finished(s),
     stats: null,
     events: null,
-    analysis: { available: false }
+    analysis: {
+      available: false,
+      message: 'İstatistik verisi bekleniyor.',
+      predictions: []
+    },
+    enriched_at: null
   };
 }
 
-function normalizeGoalMatch(m) {
-  const home = getValue(m, [
-    "homeTeam.name", "homeTeamName",
-    "home_team", "home.name"
-  ]) || "Ev sahibi";
+function similarity(a, b) {
+  const x = clean(a);
+  const y = clean(b);
 
-  const away = getValue(m, [
-    "awayTeam.name", "awayTeamName",
-    "away_team", "away.name"
-  ]) || "Deplasman";
+  if (!x || !y) return 0;
+  if (x === y) return 1;
 
-  const id = String(getValue(m, [
-    "id", "fixtureId", "fixture_id"
-  ]) || "");
+  if (x.includes(y) || y.includes(x)) {
+    return Math.min(x.length, y.length) / Math.max(x.length, y.length);
+  }
 
-  const status = getValue(m, [
-    "matchStatus", "status", "fixture.status"
-  ]) || "";
+  const longer = x.length >= y.length ? x : y;
+  const shorter = x.length >= y.length ? y : x;
 
-  return {
-    id: "goalapi_" + id,
-    sportapi_id: null,
-    goalapi_id: id || null,
-    source: "goalapi",
-    home_team: typeof home === "string" ? home : home.name,
-    away_team: typeof away === "string" ? away : away.name,
-    home_score: Number(getValue(m, [
-      "homeScore", "homeTeam.score",
-      "score.home", "goals.home"
-    ]) || 0),
-    away_score: Number(getValue(m, [
-      "awayScore", "awayTeam.score",
-      "score.away", "goals.away"
-    ]) || 0),
-    league: getValue(m, [
-      "league.name", "league", "competition.name"
-    ]) || "",
-    date: getValue(m, ["kickoffUtc", "date", "startTime"]),
-    status,
-    period: getValue(m, ["matchPeriod", "period"]) || "",
-    minute: getMinute(m),
-    is_live: isLive(status, m),
-    is_finished: isFinished(status),
-    stats: null,
-    events: null,
-    analysis: { available: false }
-  };
+  let prev = Array.from(
+    { length: shorter.length + 1 },
+    (_, i) => i
+  );
+
+  for (let i = 1; i <= longer.length; i++) {
+    const cur = [i];
+
+    for (let j = 1; j <= shorter.length; j++) {
+      cur[j] = Math.min(
+        cur[j - 1] + 1,
+        prev[j] + 1,
+        prev[j - 1] + (longer[i - 1] === shorter[j - 1] ? 0 : 1)
+      );
+    }
+
+    prev = cur;
+  }
+
+  return 1 - prev[shorter.length] / Math.max(longer.length, shorter.length);
 }
 
-async function apiRequest(url, headers = {}) {
-  const response = await fetch(url, {
-    method: "GET",
+function sameMatch(a, b) {
+  if (
+    similarity(a.home_team, b.home_team) < 0.84 ||
+    similarity(a.away_team, b.away_team) < 0.84
+  ) return false;
+
+  if (
+    a.date &&
+    b.date &&
+    String(a.date).slice(0, 10) !== String(b.date).slice(0, 10)
+  ) return false;
+
+  return true;
+}
+
+function mergeMatches(sport, goal) {
+  const out = [];
+  const used = new Set();
+
+  for (const s of sport) {
+    const g = goal.find(x =>
+      x.goalapi_id &&
+      !used.has(x.goalapi_id) &&
+      sameMatch(s, x)
+    );
+
+    if (!g) {
+      out.push(s);
+      continue;
+    }
+
+    used.add(g.goalapi_id);
+
+    const useGoalScore =
+      (g.is_live && !s.is_live) ||
+      (g.home_score + g.away_score > s.home_score + s.away_score);
+
+    out.push({
+      ...s,
+      goalapi_id: g.goalapi_id,
+      source: 'sportapi+goalapi',
+      home_score: useGoalScore ? g.home_score : s.home_score,
+      away_score: useGoalScore ? g.away_score : s.away_score,
+      league: g.league || s.league,
+      date: s.date || g.date,
+      status: g.status || s.status,
+      period: g.period || s.period,
+      minute: Math.max(s.minute, g.minute),
+      is_live: s.is_live || g.is_live,
+      is_finished: s.is_finished || g.is_finished
+    });
+  }
+
+  for (const g of goal) {
+    if (!g.goalapi_id || !used.has(g.goalapi_id)) {
+      out.push(g);
+    }
+  }
+
+  return out;
+}
+
+async function requestJson(url, headers) {
+  const r = await fetch(url, {
     headers: {
-      Accept: "application/json",
+      Accept: 'application/json',
       ...headers
     },
     signal: AbortSignal.timeout(20000)
   });
 
-  const body = await response.text();
-  let json;
+  const body = await r.text();
+  let data;
 
   try {
-    json = JSON.parse(body);
+    data = JSON.parse(body);
   } catch {
-    throw new Error("JSON okunamadı. HTTP " + response.status);
+    throw new Error(`JSON okunamadı (HTTP ${r.status})`);
   }
 
-  if (!response.ok || json?.success === false) {
+  if (!r.ok || data?.success === false) {
     throw new Error(
-      "HTTP " + response.status + ": " +
-      String(json?.message || body).slice(0, 250)
+      `HTTP ${r.status}: ${String(data?.message || body).slice(0, 220)}`
     );
   }
 
-  return json;
-}
-
-async function sportGet(path) {
-  if (!SPORTAPI_KEY) throw new Error("SPORTAPI_KEY bulunamadı");
-
-  console.log("SPORTAPI ISTEK:", path);
-
-  const result = await apiRequest(SPORT_BASE + path, {
-    "X-Api-Key": SPORTAPI_KEY
-  });
-
-  console.log("SPORTAPI HTTP: 200", path);
-  return result;
+  return data;
 }
 
 async function goalGet(path) {
-  if (!GOAL_API_KEY) throw new Error("GOAL_API_KEY bulunamadı");
-
-  console.log("GOAL API ISTEK:", path);
-
-  const result = await apiRequest(GOAL_BASE + path, {
-    Authorization: "Bearer " + GOAL_API_KEY
-  });
-
-  console.log("GOAL API HTTP: 200", path);
-  return result;
-}
-
-function matchKey(m) {
-  return cleanText(m.home_team) + "_" + cleanText(m.away_team);
-}
-
-function mergeMatches(sportList, goalList) {
-  const result = [];
-  const usedGoalIds = new Set();
-
-  for (const sport of sportList) {
-    const key = matchKey(sport);
-
-    const goal = goalList.find(g =>
-      !usedGoalIds.has(g.goalapi_id) &&
-      matchKey(g) === key
-    );
-
-    if (goal) {
-      usedGoalIds.add(goal.goalapi_id);
-
-      result.push({
-        ...sport,
-        goalapi_id: goal.goalapi_id,
-        source: "sportapi+goalapi",
-        league: goal.league || sport.league,
-        home_score: goal.home_score ?? sport.home_score,
-        away_score: goal.away_score ?? sport.away_score,
-        minute: Math.max(sport.minute || 0, goal.minute || 0),
-        is_live: sport.is_live || goal.is_live,
-        is_finished: sport.is_finished || goal.is_finished
-      });
-    } else {
-      result.push(sport);
-    }
+  if (!GOAL_API_KEY) {
+    throw new Error('GOAL_API_KEY bulunamadı');
   }
 
-  for (const goal of goalList) {
-    if (!usedGoalIds.has(goal.goalapi_id)) {
-      result.push(goal);
-    }
-  }
+  console.log('GOAL API ISTEK:', path);
 
-  return result;
+  return requestJson(
+    `${GOAL_BASE}${path}`,
+    { Authorization: `Bearer ${GOAL_API_KEY}` }
+  );
 }
 
-async function getGoalFixtures() {
-  let all = [];
-
-  for (let page = 0; page < GOAL_MAX_PAGES; page++) {
-    const offset = page * GOAL_PAGE_SIZE;
-    const path =
-      "/fixtures/date/" + today() +
-      "?limit=" + GOAL_PAGE_SIZE +
-      "&offset=" + offset;
-
-    const response = await goalGet(path);
-    const items = unwrap(response);
-
-    all = all.concat(items);
-
-    console.log(
-      "GOAL API SAYFA:", page + 1,
-      "MAC:", items.length,
-      "TOPLAM:", all.length
-    );
-
-    if (items.length < GOAL_PAGE_SIZE) break;
+async function sportGet(path) {
+  if (!SPORTAPI_KEY) {
+    throw new Error('SPORTAPI_KEY bulunamadı');
   }
 
-  return all;
+  console.log('SPORTAPI ISTEK:', path);
+
+  return requestJson(
+    `${SPORT_BASE}${path}`,
+    { 'X-Api-Key': SPORTAPI_KEY }
+  );
 }
 
-async function refreshMatches() {
-  if (refreshing) return;
-  refreshing = true;
+async function fetchGoalFixtures() {
+  const all = [];
+  const d = dateInZone();
 
-  try {
-    let sportList = [];
-    let goalList = [];
-
-    try {
-      const data = await sportGet("/fixtures/date/" + today());
-      sportList = unwrap(data).map(normalizeSportMatch);
-      sourceErrors.sportapi = null;
-      console.log("SPORTAPI MAC SAYISI:", sportList.length);
-    } catch (e) {
-      sourceErrors.sportapi = e.message;
-      console.log("SPORTAPI HATA:", e.message);
-    }
-
-    try {
-      const data = await getGoalFixtures();
-      goalList = data.map(normalizeGoalMatch);
-      sourceErrors.goalapi = null;
-      console.log("GOAL API MAC SAYISI:", goalList.length);
-    } catch (e) {
-      sourceErrors.goalapi = e.message;
-      console.log("GOAL API HATA:", e.message);
-    }
-
-    matches = mergeMatches(sportList, goalList);
-    lastUpdate = new Date().toISOString();
-
-    const liveCount = matches.filter(m =>
-      m.is_live && !m.is_finished
-    ).length;
-
-    lastError = matches.length
-      ? null
-      : "İki kaynaktan da maç alınamadı.";
-
-    console.log("TOPLAM MAC:", matches.length);
-    console.log("CANLI MAC:", liveCount);
-    console.log(
-      "KAYNAK SAYILARI:",
-      "SPORTAPI:", sportList.length,
-      "GOAL API:", goalList.length,
-      "BIRLESIK:", matches.length
-    );
-  } catch (e) {
-    lastError = e.message;
-    console.log("YENILEME HATASI:", e.message);
-  } finally {
-    refreshing = false;
-  }
-}
-
-/* GOAL API ISTATISTIK OKUYUCU */
-
-function findStatisticRows(value, depth = 0) {
-  if (depth > 10 || value == null) return [];
-
-  if (Array.isArray(value)) {
-    const looksLikeRows = value.some(item =>
-      item && typeof item === "object" &&
-      (
-        item.type || item.name || item.statistic ||
-        item.label || item.key
+  for (let p = 0; p < GOAL_MAX_PAGES; p++) {
+    const rows = listFrom(
+      await goalGet(
+        `/fixtures/date/${d}?limit=${GOAL_PAGE_SIZE}&offset=${p * GOAL_PAGE_SIZE}`
       )
     );
 
-    if (looksLikeRows) return value;
+    all.push(...rows);
 
-    for (const item of value) {
-      const found = findStatisticRows(item, depth + 1);
-      if (found.length) return found;
-    }
-    return [];
+    console.log(
+      'GOAL API SAYFA:',
+      p + 1,
+      'MAC:',
+      rows.length,
+      'TOPLAM:',
+      all.length
+    );
+
+    if (rows.length < GOAL_PAGE_SIZE) break;
   }
 
-  if (typeof value === "object") {
-    // Goal API'nin gerçek cevap yapısı:
-    // data.match.fullTime
-    const priorityPaths = [
-      value.match?.fullTime,
-      value.data?.match?.fullTime,
-      value.match?.firstHalf,
-      value.data?.match?.firstHalf,
-      value.match?.secondHalf,
-      value.data?.match?.secondHalf
-    ];
+  return all
+    .map(x => normalizeMatch(x, 'goalapi'))
+    .filter(x => x.goalapi_id);
+}
 
-    for (const candidate of priorityPaths) {
-      if (Array.isArray(candidate) && candidate.length) {
-        return candidate;
-      }
-    }
+async function fetchSportFixtures() {
+  const d = dateInZone();
+  const raw = await sportGet(`/fixtures/date/${d}`);
 
-    for (const key of [
-      "statistics", "stats", "data", "match",
-      "fullTime", "firstHalf", "secondHalf",
-      "results", "fixtureStatistics",
-      "teamStatistics", "homeTeamStatistics",
-      "awayTeamStatistics"
-    ]) {
-      if (value[key] != null) {
-        const found = findStatisticRows(value[key], depth + 1);
-        if (found.length) return found;
-      }
-    }
+  return listFrom(raw)
+    .map(x => normalizeMatch(x, 'sportapi'))
+    .filter(x => x.sportapi_id);
+}
+
+function statisticRows(raw) {
+  const candidates = [
+    raw?.data?.match?.fullTime,
+    raw?.match?.fullTime,
+    raw?.data?.fullTime,
+    raw?.fullTime,
+    raw?.data?.statistics,
+    raw?.statistics,
+    raw?.stats
+  ];
+
+  for (const a of candidates) {
+    if (
+      Array.isArray(a) &&
+      a.some(x => x && (x.type || x.name || x.label))
+    ) return a;
   }
 
   return [];
 }
 
-function numericValue(value) {
-  if (typeof value === "number") return value;
+function numberValue(v) {
+  if (typeof v === 'number') {
+    return Number.isFinite(v) ? v : null;
+  }
 
-  if (typeof value === "string") {
+  if (typeof v === 'string') {
     const n = parseFloat(
-      value.replace("%", "").replace(",", ".")
+      v.replace('%', '').replace(',', '.').trim()
     );
+
     return Number.isFinite(n) ? n : null;
   }
 
-  if (value && typeof value === "object") {
-    return numericValue(
-      value.value ?? value.total ?? value.count
-    );
+  if (v && typeof v === 'object') {
+    return numberValue(v.value ?? v.total ?? v.count);
   }
 
   return null;
 }
 
 function normalizeStats(raw) {
-  const rows = findStatisticRows(raw);
+  const rows = statisticRows(raw);
+
+  if (!rows.length) return null;
+
+  const aliases = {
+    shots: 'shots',
+    total: 'shots',
+    totalshots: 'shots',
+    shotstotal: 'shots',
+    totalshotsontarget: 'shots_on_target',
+    shotsontarget: 'shots_on_target',
+    shotsongoal: 'shots_on_target',
+    ontarget: 'shots_on_target',
+    shotsoffgoal: 'shots_off_target',
+    shotsofftarget: 'shots_off_target',
+    offtarget: 'shots_off_target',
+    shotsblocked: 'shots_blocked',
+    shotsinsidebox: 'shots_inside_box',
+    shotsoutsidebox: 'shots_outside_box',
+    corners: 'corners',
+    cornerkicks: 'corners',
+    possession: 'possession',
+    ballpossession: 'possession',
+    dangerousattacks: 'dangerous_attacks',
+    attacks: 'attacks',
+    yellowcards: 'yellow_cards',
+    redcards: 'red_cards',
+    fouls: 'fouls',
+    offsides: 'offsides',
+    saves: 'saves',
+    passestotal: 'passes_total',
+    passesaccurate: 'passes_accurate'
+  };
 
   const result = {
     home: {},
     away: {}
   };
 
-  const aliases = {
-    shots: "shots",
-    total: "shots",
-    shotstotal: "shots",
-    totalshots: "shots",
-
-    shotsontarget: "shots_on_target",
-    shotsongoal: "shots_on_target",
-    totalshotsontarget: "shots_on_target",
-    ontarget: "shots_on_target",
-
-    shotsoffgoal: "shots_off_target",
-    shotsofftarget: "shots_off_target",
-    offtarget: "shots_off_target",
-
-    shotsblocked: "shots_blocked",
-    shotsinsidebox: "shots_inside_box",
-    shotsoutsidebox: "shots_outside_box",
-
-    corners: "corners",
-    cornerkicks: "corners",
-
-    possession: "possession",
-    ballpossession: "possession",
-
-    dangerousattacks: "dangerous_attacks",
-    attacks: "attacks",
-
-    yellowcards: "yellow_cards",
-    redcards: "red_cards",
-    fouls: "fouls",
-    offsides: "offsides",
-    saves: "saves",
-    passestotal: "passes_total",
-    passesaccurate: "passes_accurate"
-  };
-
   for (const row of rows) {
-    if (!row || typeof row !== "object") continue;
-
-    const rawName =
-      row.type || row.name || row.statistic ||
-      row.label || row.key || "";
-
-    const name = cleanText(rawName);
-    const key = aliases[name];
+    const key = aliases[
+      clean(
+        row.type ||
+        row.name ||
+        row.statistic ||
+        row.label ||
+        row.key ||
+        ''
+      )
+    ];
 
     if (!key) continue;
 
-    const home = numericValue(
-      row.home ?? row.homeValue ??
-      row.homeTeamValue ?? row.value?.home
+    const h = numberValue(
+      row.home ??
+      row.homeValue ??
+      row.homeTeamValue ??
+      row.value?.home
     );
 
-    const away = numericValue(
-      row.away ?? row.awayValue ??
-      row.awayTeamValue ?? row.value?.away
+    const a = numberValue(
+      row.away ??
+      row.awayValue ??
+      row.awayTeamValue ??
+      row.value?.away
     );
 
-    if (home !== null && away !== null) {
-      result.home[key] = home;
-      result.away[key] = away;
+    if (h !== null && a !== null) {
+      result.home[key] = h;
+      result.away[key] = a;
     }
   }
 
-  if (
-    Object.keys(result.home).length &&
-    Object.keys(result.away).length
-  ) {
-    return result;
+  for (const side of ['home', 'away']) {
+    if (
+      result[side].shots === undefined &&
+      [
+        'shots_on_target',
+        'shots_off_target',
+        'shots_blocked'
+      ].some(k => result[side][k] !== undefined)
+    ) {
+      result[side].shots =
+        (result[side].shots_on_target || 0) +
+        (result[side].shots_off_target || 0) +
+        (result[side].shots_blocked || 0);
+    }
   }
 
-  return null;
+  return (
+    Object.keys(result.home).length &&
+    Object.keys(result.away).length
+  ) ? result : null;
 }
 
 function normalizeEvents(raw) {
-  const direct = unwrap(raw);
-  if (direct.length) return direct;
+  if (!raw) return null;
 
+  const a = listFrom(raw);
+
+  if (a.length) return a;
   if (Array.isArray(raw?.data?.events)) return raw.data.events;
   if (Array.isArray(raw?.events)) return raw.events;
 
-  return null;
+  return [];
 }
 
-/* MAC ANALIZI */
-
-function calculateAnalysis(match) {
-  // Olay verisi zorunlu değil; istatistik varsa analiz yapılabilir.
-  if (!match.stats) {
+function calculateAnalysis(m) {
+  if (!m.stats) {
     return {
       available: false,
-      message: "İstatistik verisi henüz hazır değil.",
+      message: 'İstatistik verisi bekleniyor.',
       predictions: []
     };
   }
 
-  const h = match.stats.home;
-  const a = match.stats.away;
+  const h = m.stats.home || {};
+  const a = m.stats.away || {};
 
-  if (!h || !a) {
+  const has = [
+    'shots',
+    'shots_on_target',
+    'dangerous_attacks',
+    'attacks',
+    'corners'
+  ].some(k => h[k] !== undefined || a[k] !== undefined);
+
+  if (!has) {
     return {
       available: false,
-      message: "İstatistik alanları henüz tanınmadı.",
+      message: 'Tahmin için yeterli istatistik yok.',
       predictions: []
     };
   }
 
-  const hasShots =
-    h.shots !== undefined ||
-    a.shots !== undefined ||
-    h.shots_on_target !== undefined ||
-    a.shots_on_target !== undefined ||
-    h.dangerous_attacks !== undefined ||
-    a.dangerous_attacks !== undefined;
-
-  if (!hasShots) {
-    return {
-      available: false,
-      message: "Tahmin için yeterli istatistik yok.",
-      predictions: []
-    };
-  }
-
-  const minute = Number(match.minute || 0);
-  const shots =
-    Number(h.shots || 0) + Number(a.shots || 0);
-  const target =
-    Number(h.shots_on_target || 0) +
-    Number(a.shots_on_target || 0);
-  const corners =
-    Number(h.corners || 0) + Number(a.corners || 0);
-  const dangerous =
-    Number(h.dangerous_attacks || 0) +
-    Number(a.dangerous_attacks || 0);
+  const sum = k => Number(h[k] || 0) + Number(a[k] || 0);
 
   const pressure =
-    target * 5 +
-    shots * 1.5 +
-    corners * 2 +
-    dangerous * 0.25;
+    sum('shots_on_target') * 5 +
+    sum('shots') * 1.5 +
+    sum('corners') * 2 +
+    sum('dangerous_attacks') * 0.35 +
+    sum('attacks') * 0.05;
 
-  const remaining = Math.max(0, 90 - minute);
-  const raw = 15 + pressure * Math.max(0.2, remaining / 90);
+  const minute = Number(m.minute || 0);
+  const remain = Math.max(0, 90 - minute);
 
-  const probability = Math.max(
+  const p = Math.max(
     5,
-    Math.min(95, Math.round(raw))
+    Math.min(
+      95,
+      Math.round(12 + pressure * Math.max(0.2, remain / 90))
+    )
   );
 
-  const yes = probability >= 50;
+  const predictions = [{
+    type: 'remaining_match_goal',
+    probability: p,
+    prediction: p >= 50 ? 'OLUR' : 'OLMAZ',
+    color: p >= 50 ? 'green' : 'red'
+  }];
+
+  const st = String(m.status || '').toUpperCase();
+
+  if (
+    minute <= 45 &&
+    ![
+      'HT',
+      'HALF_TIME',
+      'DEVRE_ARASI',
+      '2H',
+      'SECOND_HALF'
+    ].includes(st)
+  ) {
+    const firstRemain = Math.max(0, 45 - minute);
+
+    const fp = Math.max(
+      5,
+      Math.min(
+        95,
+        Math.round(
+          10 + pressure * Math.max(0.2, firstRemain / 45)
+        )
+      )
+    );
+
+    predictions.push({
+      type: 'first_half_goal',
+      probability: fp,
+      prediction: fp >= 50 ? 'OLUR' : 'OLMAZ',
+      color: fp >= 50 ? 'green' : 'red'
+    });
+  }
 
   return {
     available: true,
-    method: "basic_statistical_heuristic",
-    warning: "Bu değer doğrulanmış bir tahmin modeli değildir.",
-    minute,
-    remaining_goal_probability: probability,
-    remaining_goal: yes,
-    remaining_goal_text: yes ? "OLUR" : "OLMAZ",
-    color: yes ? "green" : "red",
-    predictions: [
-      {
-        type: "remaining_match_goal",
-        probability,
-        prediction: yes ? "OLUR" : "OLMAZ",
-        color: yes ? "green" : "red"
-      }
-    ],
-    updated_at: new Date().toISOString()
+    method: 'statistics_heuristic',
+    warning: 'Bu yüzdeler istatistiklerden üretilen deneysel tahminlerdir; garanti veya doğrulanmış başarı oranı değildir.',
+    predictions
   };
 }
 
-/* GOAL API CANLI MAC VERILERI */
+async function enrichMatch(m) {
+  if (!m.goalapi_id) return m;
 
-async function getGoalEnrichment(match) {
-  if (!match.goalapi_id) return null;
+  try {
+    const [statsRaw, eventsRaw] = await Promise.all([
+      goalGet(
+        `/fixtures/${encodeURIComponent(m.goalapi_id)}/statistics`
+      ).catch(e => {
+        console.log('GOAL API ISTATISTIK HATA:', e.message);
+        return null;
+      }),
 
-  const id = encodeURIComponent(match.goalapi_id);
+      goalGet(
+        `/fixtures/${encodeURIComponent(m.goalapi_id)}/events`
+      ).catch(e => {
+        console.log('GOAL API OLAY HATA:', e.message);
+        return null;
+      })
+    ]);
 
-  // İstatistik ve olay istekleri birbirinden bağımsız.
-  const results = await Promise.allSettled([
-    goalGet("/fixtures/" + id + "/statistics"),
-    goalGet("/fixtures/" + id + "/events")
-  ]);
+    const stats = normalizeStats(statsRaw);
+    const events = normalizeEvents(eventsRaw);
 
-  const statsRaw =
-    results[0].status === "fulfilled"
-      ? results[0].value
-      : null;
+    const updated = {
+      ...m,
+      stats: stats || m.stats,
+      events: eventsRaw ? events : m.events,
+      enriched_at: new Date().toISOString()
+    };
 
-  const eventsRaw =
-    results[1].status === "fulfilled"
-      ? results[1].value
-      : null;
+    updated.analysis = calculateAnalysis(updated);
 
-  if (results[0].status === "rejected") {
-    console.log("GOAL API ISTATISTIK HATASI:", results[0].reason.message);
-  }
-
-  if (results[1].status === "rejected") {
-    console.log("GOAL API OLAY HATASI:", results[1].reason.message);
-  }
-
-  const stats = statsRaw ? normalizeStats(statsRaw) : null;
-  const events = eventsRaw ? normalizeEvents(eventsRaw) : null;
-
-  console.log("GOAL API ISTATISTIK:", match.goalapi_id, {
-    statistics_keys: Object.keys(statsRaw || {}),
-    statistics_recognized: Boolean(stats),
-    events_count: events ? events.length : null
-  });
-
-  if (!stats && statsRaw) {
     console.log(
-      "GOAL API ISTATISTIK YAPISI TANINMADI:",
-      JSON.stringify(statsRaw).slice(0, 1500)
+      'GOAL API ISTATISTIK TANINDI:',
+      Boolean(updated.stats),
+      'OLAY:',
+      Array.isArray(updated.events) ? updated.events.length : null,
+      'MAC:',
+      m.goalapi_id
     );
-  }
 
-  return { stats, events };
+    return updated;
+  } catch (e) {
+    console.log('MAC ZENGINLESTIRME HATA:', e.message);
+    return m;
+  }
 }
 
-async function enrichOneLiveMatch() {
-  if (enriching) return;
+async function refreshMatches() {
+  if (refreshing) return;
 
-  const live = matches.filter(m =>
-    m.is_live && !m.is_finished
-  );
+  refreshing = true;
 
-  if (!live.length) return;
+  try {
+    let goal = [];
+    let sport = [];
+
+    try {
+      goal = await fetchGoalFixtures();
+      sourceErrors.goalapi = null;
+    } catch (e) {
+      sourceErrors.goalapi = e.message;
+      console.error('GOAL FIXTURE HATA:', e.message);
+    }
+
+    try {
+      sport = await fetchSportFixtures();
+      sourceErrors.sportapi = null;
+    } catch (e) {
+      sourceErrors.sportapi = e.message;
+      console.error('SPORT FIXTURE HATA:', e.message);
+    }
+
+    if (!goal.length && !sport.length) {
+      throw new Error('İki veri kaynağından da maç alınamadı.');
+    }
+
+    const merged = mergeMatches(sport, goal);
+
+    const oldGoal = new Map(
+      matches
+        .filter(x => x.goalapi_id)
+        .map(x => [String(x.goalapi_id), x])
+    );
+
+    const oldSport = new Map(
+      matches
+        .filter(x => x.sportapi_id)
+        .map(x => [String(x.sportapi_id), x])
+    );
+
+    matches = merged.map(m => {
+      const old =
+        (m.goalapi_id && oldGoal.get(String(m.goalapi_id))) ||
+        (m.sportapi_id && oldSport.get(String(m.sportapi_id)));
+
+      const x = old
+        ? {
+            ...m,
+            stats: old.stats || null,
+            events: old.events || null,
+            enriched_at: old.enriched_at || null
+          }
+        : m;
+
+      x.analysis = calculateAnalysis(x);
+
+      return x;
+    });
+
+    lastUpdate = new Date().toISOString();
+    lastError = null;
+
+    console.log(
+      'MACLAR YENILENDI. GOAL:',
+      goal.length,
+      'SPORT:',
+      sport.length,
+      'TOPLAM:',
+      matches.length,
+      'CANLI:',
+      matches.filter(x => x.is_live && !x.is_finished).length
+    );
+  } catch (e) {
+    lastError = e.message;
+    console.error('YENILEME HATASI:', e.message);
+  } finally {
+    refreshing = false;
+  }
+}
+
+async function enrichBatch() {
+  if (enriching || !matches.length) return;
 
   enriching = true;
 
   try {
-    const match = live[enrichIndex % live.length];
-    enrichIndex++;
+    const active = matches.filter(m =>
+      m.goalapi_id &&
+      !m.is_finished &&
+      (m.is_live || !m.stats)
+    );
 
-    console.log("CANLI MAC ANALIZ BASLIYOR:", match.id);
+    if (!active.length) return;
 
-    // İstatistik ve olaylarda öncelik Goal API'de.
-    // SportAPI yalnızca maç listesi için kullanılır.
-    if (!match.goalapi_id) {
-      match.analysis = {
-        available: false,
-        message: "Bu maç için Goal API eşleşmesi bekleniyor.",
-        predictions: []
-      };
-      return;
+    const batch = [];
+
+    for (
+      let i = 0;
+      i < Math.min(ENRICH_BATCH_SIZE, active.length);
+      i++
+    ) {
+      batch.push(active[(enrichIndex + i) % active.length]);
     }
 
-    let result = null;
+    enrichIndex = (enrichIndex + batch.length) % active.length;
 
-    try {
-      result = await getGoalEnrichment(match);
-    } catch (e) {
-      console.log("GOAL API ANALIZ HATASI:", e.message);
-    }
+    for (const m of batch) {
+      const updated = await enrichMatch(m);
 
-    if (result) {
-      if (result.stats) match.stats = result.stats;
-      if (result.events) match.events = result.events;
-
-      match.analysis = calculateAnalysis(match);
-      match.enriched_at = new Date().toISOString();
-
-      console.log(
-        "ANALIZ SONUCU:",
-        JSON.stringify(match.analysis)
+      const idx = matches.findIndex(
+        x => x.goalapi_id === m.goalapi_id
       );
-    } else {
-      match.analysis = {
-        available: false,
-        message: "Canlı analiz verisi bekleniyor.",
-        predictions: []
-      };
+
+      if (idx >= 0) {
+        matches[idx] = updated;
+      }
     }
   } finally {
     enriching = false;
   }
 }
 
-/* API ENDPOINTLERI */
-
-app.get("/", (req, res) => {
-  res.json({
+function publicStatus() {
+  return {
     success: true,
-    message: "Goal Radar aktif",
-    total: matches.length
-  });
-});
-
-app.get("/health", (req, res) => {
-  res.json({
-    success: true,
-    api_key: Boolean(SPORTAPI_KEY),
+    api_key: Boolean(SPORTAPI_KEY || GOAL_API_KEY),
     sportapi_key: Boolean(SPORTAPI_KEY),
     goalapi_key: Boolean(GOAL_API_KEY),
     last_update: lastUpdate,
     errors: sourceErrors,
-    error: lastError
-  });
-});
+    error: lastError,
+    total: matches.length,
+    live: matches.filter(m => m.is_live && !m.is_finished).length
+  };
+}
 
-app.get("/health/sportmonks", (req, res) => {
+app.get('/', (_req, res) => {
   res.json({
     success: true,
-    message: "Goal Radar backend aktif",
-    last_update: lastUpdate
+    app: 'Goal Radar Backend',
+    status: 'active',
+    endpoints: [
+      '/health',
+      '/health/sportmonks',
+      '/api/status',
+      '/api/matches',
+      '/api/matches/today',
+      '/api/matches/live',
+      '/api/matches/upcoming',
+      '/api/analysis',
+      '/api/analysis/:id'
+    ]
   });
 });
 
-app.get("/api/status", (req, res) => {
+app.get('/health', (_req, res) => res.json(publicStatus()));
+
+app.get('/health/sportmonks', (_req, res) => res.json(publicStatus()));
+
+app.get('/api/status', (_req, res) => res.json(publicStatus()));
+
+app.get('/api/matches', (_req, res) => {
   res.json({
     success: true,
     total: matches.length,
-    total_live: matches.filter(m =>
-      m.is_live && !m.is_finished
-    ).length,
     last_update: lastUpdate,
-    errors: sourceErrors
-  });
-});
-
-app.get("/api/matches", (req, res) => {
-  res.json({
-    success: true,
-    total: matches.length,
     data: matches
   });
 });
 
-app.get("/api/matches/today", (req, res) => {
+app.get('/api/matches/today', (_req, res) => {
+  const d = dateInZone();
+
+  const data = matches.filter(m =>
+    !m.date || String(m.date).slice(0, 10) === d
+  );
+
   res.json({
     success: true,
-    total: matches.length,
-    data: matches
+    total: data.length,
+    last_update: lastUpdate,
+    data
   });
 });
 
-app.get("/api/matches/live", (req, res) => {
+app.get('/api/matches/live', (_req, res) => {
   const data = matches.filter(m =>
     m.is_live && !m.is_finished
   );
@@ -812,12 +879,12 @@ app.get("/api/matches/live", (req, res) => {
   res.json({
     success: true,
     total: data.length,
-    total_live: data.length,
+    last_update: lastUpdate,
     data
   });
 });
 
-app.get("/api/matches/upcoming", (req, res) => {
+app.get('/api/matches/upcoming', (_req, res) => {
   const data = matches.filter(m =>
     !m.is_live && !m.is_finished
   );
@@ -825,38 +892,25 @@ app.get("/api/matches/upcoming", (req, res) => {
   res.json({
     success: true,
     total: data.length,
+    last_update: lastUpdate,
     data
   });
 });
 
-app.get("/api/analysis", (req, res) => {
+app.get('/api/analysis', (_req, res) => {
+  const data = matches.filter(m =>
+    m.analysis?.available
+  );
+
   res.json({
     success: true,
-    total: matches.length,
-    data: matches.map(m => ({
-      ...m,
-      analysis: m.analysis || { available: false }
-    }))
+    total: data.length,
+    data
   });
 });
 
-app.get("/api/analysis/:id", (req, res) => {
+app.get('/api/analysis/:id', (req, res) => {
   const id = String(req.params.id);
 
-  const match = matches.find(m =>
-    String(m.id) === id ||
-    String(m.sportapi_id) === id ||
-    String(m.goalapi_id) === id
-  );
-
-  if (!match) {
-    return res.status(404).json({
-      success: false,
-      message: "Maç bulunamadı"
-    });
-  }
-
-  res.json({
-    success: true,
-    data: match,
-    analys
+  const m = matches.find(x =>
+    String(x.id) =
