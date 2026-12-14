@@ -766,3 +766,340 @@ app.get('/api/status', (req, res) => {
     live: matches.filter(m => m.is_live && !m.is_finished).length,
     last_update: lastUpdate,
  
+    const firstHalfYes = firstHalfProbability >= 50;
+
+    predictions.unshift({
+      type: "first_half_goal",
+      probability: firstHalfProbability,
+      prediction: firstHalfYes ? "OLUR" : "OLMAZ",
+      color: firstHalfYes ? "green" : "red"
+    });
+  }
+
+  return {
+    available: true,
+    minute,
+    predictions,
+    stats: match.stats,
+    events: match.events,
+    message: "Tahmin istatistiklere göre hesaplandı."
+  };
+}
+
+async function enrichMatch(match) {
+  if (!match.goalapi_id || !match.is_live) return match;
+
+  try {
+    const [statsRaw, eventsRaw] = await Promise.all([
+      goalGet(`/fixtures/${match.goalapi_id}/statistics`),
+      goalGet(`/fixtures/${match.goalapi_id}/events`)
+    ]);
+
+    const stats = normalizeStats(statsRaw);
+    const events = normalizeEvents(eventsRaw);
+
+    const updated = {
+      ...match,
+      stats,
+      events,
+      enriched_at: new Date().toISOString()
+    };
+
+    updated.analysis = calculateAnalysis(updated);
+
+    console.log(
+      "GOAL API İSTATİSTİK:",
+      match.home_team,
+      match.away_team,
+      "statistics_recognized:",
+      Boolean(stats),
+      "events_count:",
+      Array.isArray(events) ? events.length : 0
+    );
+
+    return updated;
+  } catch (error) {
+    console.error(
+      "MAÇ ANALİZ HATASI:",
+      match.goalapi_id,
+      error.message
+    );
+
+    return match;
+  }
+}
+
+async function refreshMatches() {
+  if (refreshing) return;
+
+  refreshing = true;
+
+  try {
+    let goalList = [];
+    let sportList = [];
+
+    try {
+      const goalRaw = await getGoalFixtures();
+      goalList = goalRaw
+        .map(normalizeGoalMatch)
+        .filter(m => m.id && m.home_team && m.away_team);
+
+      sourceErrors.goalapi = null;
+      console.log("GOAL API MAÇ SAYISI:", goalList.length);
+    } catch (error) {
+      sourceErrors.goalapi = error.message;
+      console.error("GOAL API HATASI:", error.message);
+    }
+
+    try {
+      const sportRaw = await sportGet(`/fixtures/date/${today()}`);
+      sportList = unwrap(sportRaw)
+        .map(normalizeSportMatch)
+        .filter(m => m.id && m.home_team && m.away_team);
+
+      sourceErrors.sportapi = null;
+      console.log("SPORTAPI MAÇ SAYISI:", sportList.length);
+    } catch (error) {
+      sourceErrors.sportapi = error.message;
+      console.error("SPORTAPI HATASI:", error.message);
+    }
+
+    if (!goalList.length && !sportList.length) {
+      throw new Error("İki veri kaynağından da maç alınamadı.");
+    }
+
+    const merged = mergeMatches(sportList, goalList);
+
+    const activeMatches = merged.filter(m => !m.is_finished);
+
+    matches = preservePreviousData(activeMatches);
+    lastUpdate = new Date().toISOString();
+    lastError = null;
+
+    console.log(
+      "GOAL RADAR MAÇLAR YENİLENDİ:",
+      matches.length
+    );
+
+    return matches;
+  } catch (error) {
+    lastError = error.message;
+    console.error("YENİLEME HATASI:", error.message);
+    return matches;
+  } finally {
+    refreshing = false;
+  }
+}
+
+async function enrichLiveMatches() {
+  if (enriching) return;
+
+  enriching = true;
+
+  try {
+    const liveMatches = matches.filter(
+      m => m.is_live && m.goalapi_id && !m.is_finished
+    );
+
+    if (!liveMatches.length) return;
+
+    const batch = [];
+
+    for (let i = 0; i < Math.min(ENRICH_BATCH_SIZE, liveMatches.length); i++) {
+      const index = enrichIndex % liveMatches.length;
+      batch.push(liveMatches[index]);
+      enrichIndex++;
+    }
+
+    for (const match of batch) {
+      const updated = await enrichMatch(match);
+      const position = matches.findIndex(
+        m => m.goalapi_id === updated.goalapi_id
+      );
+
+      if (position !== -1) {
+        matches[position] = updated;
+      }
+    }
+  } finally {
+    enriching = false;
+  }
+}
+
+app.get("/", (req, res) => {
+  res.json({
+    success: true,
+    app: "Goal Radar",
+    status: "active",
+    message: "Goal Radar sunucusu çalışıyor."
+  });
+});
+
+app.get("/health", (req, res) => {
+  res.json({
+    success: true,
+    status: "healthy",
+    lastUpdate,
+    totalMatches: matches.length
+  });
+});
+
+app.get("/health/sportmonks", (req, res) => {
+  res.json({
+    success: true,
+    goalApiKey: Boolean(GOAL_API_KEY),
+    sportApiKey: Boolean(SPORTAPI_KEY),
+    lastUpdate,
+    lastError
+  });
+});
+
+app.get("/api/status", (req, res) => {
+  res.json({
+    success: true,
+    matches: matches.length,
+    live: matches.filter(m => m.is_live).length,
+    lastUpdate,
+    lastError,
+    sourceErrors
+  });
+});
+
+app.get("/api/matches", (req, res) => {
+  res.json({
+    success: true,
+    total: matches.length,
+    data: matches
+  });
+});
+
+app.get("/api/matches/today", (req, res) => {
+  res.json({
+    success: true,
+    total: matches.length,
+    data: matches
+  });
+});
+
+app.get("/api/matches/live", (req, res) => {
+  const live = matches.filter(m => m.is_live && !m.is_finished);
+
+  res.json({
+    success: true,
+    total: live.length,
+    data: live
+  });
+});
+
+app.get("/api/matches/upcoming", (req, res) => {
+  const upcoming = matches.filter(
+    m => !m.is_live && !m.is_finished
+  );
+
+  res.json({
+    success: true,
+    total: upcoming.length,
+    data: upcoming
+  });
+});
+
+app.get("/api/analysis", (req, res) => {
+  const data = matches.map(m => ({
+    ...m,
+    analysis: calculateAnalysis(m)
+  }));
+
+  res.json({
+    success: true,
+    total: data.length,
+    data
+  });
+});
+
+app.get("/api/analysis/:id", (req, res) => {
+  const match = matches.find(
+    m => String(m.id) === String(req.params.id) ||
+         String(m.goalapi_id) === String(req.params.id) ||
+         String(m.sportapi_id) === String(req.params.id)
+  );
+
+  if (!match) {
+    return res.status(404).json({
+      success: false,
+      message: "Maç bulunamadı."
+    });
+  }
+
+  res.json({
+    success: true,
+    data: {
+      ...match,
+      analysis: calculateAnalysis(match)
+    }
+  });
+});
+
+app.post("/api/refresh", async (req, res) => {
+  await refreshMatches();
+
+  res.json({
+    success: !lastError,
+    total: matches.length,
+    lastUpdate,
+    error: lastError
+  });
+});
+
+app.get("/dashboard", (req, res) => {
+  res.send(`
+    <!doctype html>
+    <html lang="tr">
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      <title>Goal Radar</title>
+      <style>
+        body{font-family:Arial;background:#101820;color:white;padding:24px}
+        h1{color:#37d67a}
+        pre{white-space:pre-wrap;background:#202b35;padding:16px;border-radius:8px}
+      </style>
+    </head>
+    <body>
+      <h1>Goal Radar aktif</h1>
+      <p>Canlı maçlar kontrol ediliyor.</p>
+      <pre id="data">Yükleniyor...</pre>
+      <script>
+        fetch('/api/status')
+          .then(r=>r.json())
+          .then(d=>document.getElementById('data').textContent=
+            JSON.stringify(d,null,2))
+          .catch(e=>document.getElementById('data').textContent=e.message);
+      </script>
+    </body>
+    </html>
+  `);
+});
+
+app.use((err, req, res, next) => {
+  console.error("SUNUCU HATASI:", err);
+  res.status(500).json({
+    success: false,
+    message: "Sunucu hatası."
+  });
+});
+
+async function startServer() {
+  app.listen(PORT, () => {
+    console.log("GOAL RADAR AKTİF. PORT:", PORT);
+  });
+
+  await refreshMatches();
+
+  setInterval(refreshMatches, REFRESH_INTERVAL);
+  setInterval(enrichLiveMatches, ENRICH_INTERVAL);
+}
+
+startServer().catch(error => {
+  console.error("BAŞLATMA HATASI:", error);
+  process.exitCode = 1;
+});
