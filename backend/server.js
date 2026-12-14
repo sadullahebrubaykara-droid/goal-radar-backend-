@@ -888,4 +888,4 @@ function calculateAnalysis(match) {
       )
     );
 
-    const firstHalfYes = firstHalfP
+    const firstHalfYes = firstHalfProbability >= 50;
