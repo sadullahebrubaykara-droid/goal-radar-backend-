@@ -880,19 +880,20 @@ function calculateAnalysis(match) {
   ) {
     const firstHalfRemaining = Math.max(0, 45 - minute);
 
-    firstHalfProbability = Math.max(
-      5,
-      Math.min(
-        95,
-        Math.round(10 + pressure * Math.max(0.2, firstHalfRemaining / 45))
-      )
-    );
+   firstHalfProbability = Math.max(
+  5,
+  Math.min(
+    95,
+    Math.round(10 + pressure * Math.max(0.2, firstHalfRemaining / 45))
+  )
+);
 
-    const firstHalfYes = firstHalfProbability >= 50;
-    predictions.push({
+const firstHalfYes = firstHalfProbability >= 50;
+
+predictions.push({
   type: "first_half_goal",
   probability: firstHalfProbability,
   prediction: firstHalfYes ? "OLUR" : "OLMAZ",
   color: firstHalfYes ? "green" : "red"
 });
-  }
+} 
