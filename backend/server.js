@@ -476,6 +476,7 @@ async function pitchGet(path) {
   });
 }
 
+
 async function loadPitchMatches() {
   const dates = new Set();
   const today = new Date();
@@ -488,8 +489,22 @@ async function loadPitchMatches() {
 
   const results = await Promise.all(
     Array.from(dates).map(async date => {
-      const payload = await pitchGet(`/v1/date/${date}`);
-      return extractArray(payload);
+      const payload = await pitchGet(
+        `/v1/date/${date}?status=all`
+      );
+
+      const matches =
+        payload?.data?.matches ??
+        payload?.matches ??
+        payload?.data;
+
+      if (!Array.isArray(matches)) {
+        throw new Error(
+          `PitchAPI beklenmeyen yanıt formatı: ${date}`
+        );
+      }
+
+      return matches;
     })
   );
 
@@ -498,6 +513,7 @@ async function loadPitchMatches() {
     .map(item => normalizeMatch(item, 'pitchapi'))
     .filter(Boolean);
 }
+
 
 async function loadGoalMatches() {
   if (!GOAL_API_KEY || !GOALAPI_BASE) {
