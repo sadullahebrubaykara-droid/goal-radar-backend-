@@ -118,6 +118,86 @@ async function getTeamHistory(teamId) {
   }
 }
 
+function calculateHistoryMetrics(history) {
+  const games = Array.isArray(history?.matches)
+    ? history.matches
+    : [];
+
+  let firstHalfGoals = 0;
+  let firstHalfKnown = 0;
+  let firstHalfWithGoal = 0;
+
+  let fullTimeGoals = 0;
+  let fullTimeKnown = 0;
+  let fullTimeWithGoal = 0;
+
+  for (const game of games) {
+    const htHome = numberOrNull(firstDefined(
+      game.homeTeamHalftimeScore,
+      game.home_team_halftime_score,
+      game.halftime?.home
+    ));
+
+    const htAway = numberOrNull(firstDefined(
+      game.awayTeamHalftimeScore,
+      game.away_team_halftime_score,
+      game.halftime?.away
+    ));
+
+    if (htHome !== null && htAway !== null) {
+      const total = htHome + htAway;
+      firstHalfGoals += total;
+      firstHalfKnown++;
+      if (total > 0) firstHalfWithGoal++;
+    }
+
+    const ftHome = numberOrNull(firstDefined(
+      game.homeTeamFtScore,
+      game.home_team_ft_score,
+      game.homeTeamScore,
+      game.home_score
+    ));
+
+    const ftAway = numberOrNull(firstDefined(
+      game.awayTeamFtScore,
+      game.away_team_ft_score,
+      game.awayTeamScore,
+      game.away_score
+    ));
+
+    if (ftHome !== null && ftAway !== null) {
+      const total = ftHome + ftAway;
+      fullTimeGoals += total;
+      fullTimeKnown++;
+      if (total > 0) fullTimeWithGoal++;
+    }
+  }
+
+  return {
+    sampleSize: games.length,
+    firstHalf: {
+      sampleSize: firstHalfKnown,
+      matchesWithGoal: firstHalfWithGoal,
+      averageGoals: firstHalfKnown
+        ? firstHalfGoals / firstHalfKnown
+        : null,
+      goalRate: firstHalfKnown
+        ? firstHalfWithGoal / firstHalfKnown
+        : null
+    },
+    fullTime: {
+      sampleSize: fullTimeKnown,
+      matchesWithGoal: fullTimeWithGoal,
+      averageGoals: fullTimeKnown
+        ? fullTimeGoals / fullTimeKnown
+        : null,
+      goalRate: fullTimeKnown
+        ? fullTimeWithGoal / fullTimeKnown
+        : null
+    }
+  };
+}
+
 async function enrichTeamHistory(list) {
   const live = list.filter(m =>
     m.status === "LIVE" && m.providerIds?.goalApi
@@ -153,6 +233,12 @@ async function enrichTeamHistory(list) {
         available: false, matches: [], stats: null
       }
     };
+    
+m.teamHistoryMetrics = {
+  home: calculateHistoryMetrics(m.teamHistory.home),
+  away: calculateHistoryMetrics(m.teamHistory.away)
+};
+    
   }
 }
   
@@ -459,6 +545,7 @@ function buildAnalysisPayload(list) {
       awayTeam: m.awayTeam,
       status: m.status,
       analysis: m.analysis
+      teamHistoryMetrics: m.teamHistoryMetrics || null
     }))
   };
 }
