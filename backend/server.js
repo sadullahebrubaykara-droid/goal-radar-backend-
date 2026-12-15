@@ -50,6 +50,112 @@ let sourceState = {
 let refreshInProgress = false;
 const detailCache = new Map();
 
+// Takım geçmişi: 6 saatlik önbellek
+const teamHistoryCache = new Map();
+const TEAM_HISTORY_TTL_MS = 6 * 60 * 60 * 1000;
+const TEAM_HISTORY_ERROR_TTL_MS = 5 * 60 * 1000;
+const MAX_HISTORY_TEAMS_PER_REFRESH = 8;
+
+async function getTeamHistory(teamId) {
+  if (!teamId || !GOAL_API_KEY) {
+    return { available: false, matches: [], stats: null };
+  }
+
+  const id = String(teamId);
+  const cached = teamHistoryCache.get(id);
+
+  if (cached && Date.now() - cached.at < cached.ttl) {
+    return cached.value;
+  }
+
+  try {
+    const payload = await requestJson(
+      `${GOAL_BASE}/teams/${encodeURIComponent(id)}/results?limit=10&offset=0`,
+      { Authorization: `Bearer ${GOAL_API_KEY}` }
+    );
+
+    const historyMatches = asArray(payload).slice(0, 10);
+    const stats = firstDefined(
+      payload?.stats,
+      payload?.statistics,
+      payload?.data?.stats,
+      null
+    );
+
+    const result = {
+      available: historyMatches.length > 0,
+      teamId: id,
+      count: historyMatches.length,
+      stats,
+      matches: historyMatches,
+      fetchedAt: new Date().toISOString()
+    };
+
+    teamHistoryCache.set(id, {
+      at: Date.now(),
+      ttl: TEAM_HISTORY_TTL_MS,
+      value: result
+    });
+
+    return result;
+  } catch (error) {
+    const result = {
+      available: false,
+      teamId: id,
+      matches: [],
+      stats: null,
+      error: error.message
+    };
+
+    teamHistoryCache.set(id, {
+      at: Date.now(),
+      ttl: TEAM_HISTORY_ERROR_TTL_MS,
+      value: result
+    });
+
+    console.error("TAKIM GEÇMİŞİ:", id, error.message);
+    return result;
+  }
+}
+
+async function enrichTeamHistory(list) {
+  const live = list.filter(m =>
+    m.status === "LIVE" && m.providerIds?.goalApi
+  );
+
+  const teamIds = new Set();
+
+  for (const m of live) {
+    if (m.homeTeamId) teamIds.add(String(m.homeTeamId));
+    if (m.awayTeamId) teamIds.add(String(m.awayTeamId));
+  }
+
+  const selectedIds = [...teamIds].slice(
+    0,
+    MAX_HISTORY_TEAMS_PER_REFRESH
+  );
+
+  const histories = new Map();
+
+  for (const id of selectedIds) {
+    histories.set(id, await getTeamHistory(id));
+  }
+
+  for (const m of live) {
+    const homeId = String(m.homeTeamId || "");
+    const awayId = String(m.awayTeamId || "");
+
+    m.teamHistory = {
+      home: histories.get(homeId) || {
+        available: false, matches: [], stats: null
+      },
+      away: histories.get(awayId) || {
+        available: false, matches: [], stats: null
+      }
+    };
+  }
+}
+  
 function dateInZone(date = new Date()) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit"
