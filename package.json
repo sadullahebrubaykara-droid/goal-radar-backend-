@@ -1,20 +1,14 @@
 {
   "name": "goal-radar-backend",
   "version": "2.0.0",
-  "private": true,
-  "description": "Goal Radar live football analysis backend",
-  "main": "backend/server.js",
+  "type": "module",
   "scripts": {
-    "start": "node backend/server.js",
-    "check": "node --check backend/server.js"
-  },
-  "engines": {
-    "node": ">=20 <23"
+    "start": "node server.js"
   },
   "dependencies": {
+    "@goalapi/sdk": "latest",
     "cors": "^2.8.5",
-    "dotenv": "^16.4.5",
-    "express": "^4.21.2",
-    "pg": "^8.13.1"
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2"
   }
 }
