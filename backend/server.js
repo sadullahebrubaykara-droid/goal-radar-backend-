@@ -457,12 +457,11 @@ async function saveFinished(m) {
   await pool.query(`
     UPDATE match_snapshots
     SET fulltime_goal_after =
-      (($1 + $2) > (home_score + away_score))
+      (($1::integer + $2::integer) > (home_score + away_score))
     WHERE match_id = $3
       AND fulltime_goal_after IS NULL
   `, [m.homeScore, m.awayScore, m.id]);
 }
-
 async function refreshMatches() {
   if (refreshing) return;
   refreshing = true;
