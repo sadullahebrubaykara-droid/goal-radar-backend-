@@ -506,14 +506,15 @@ function normalizeEvents(raw) {
 }
 
 function calculateAnalysis(match) {
-  if (!match.stats) {
-    return {
-      available: false,
-      message: 'Tahmin için yeterli istatistik yok.',
-      predictions: []
-    };
-  }
-
+  return {
+    available: false,
+    message: 'Geçmiş maç verileri doğrulanana kadar tahmin üretilmiyor.',
+    predictions: [],
+    first_half_probability: null,
+    remaining_probability: null
+  };
+}
+async function enrichOne(match) {
   const h = match.stats.home || {};
   const a = match.stats.away || {};
 
