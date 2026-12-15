@@ -431,6 +431,7 @@ async function refreshMatches() {
     // Goal API is primary; SportAPI fills missing fixtures and missing basic fields.
     const next = mergeFixtures(goalAll, sportAll);
     await enrichLiveMatches(next);
+    await enrichTeamHistory(next);
     matches = next.filter(m => !["FT", "AET", "PENS", "POSTPONED", "CANCELLED", "CANCELED", "ABANDONED"].includes(m.status));
     lastRefreshAt = new Date().toISOString();
     lastRefreshError = null;
