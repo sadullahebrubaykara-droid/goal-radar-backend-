@@ -544,8 +544,8 @@ function buildAnalysisPayload(list) {
       homeTeam: m.homeTeam,
       awayTeam: m.awayTeam,
       status: m.status,
-      analysis: m.analysis
-      teamHistoryMetrics: m.teamHistoryMetrics || null
+      analysis: m.analysis,
+teamHistoryMetrics: m.teamHistoryMetrics || null
     }))
   };
 }
