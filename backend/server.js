@@ -199,15 +199,18 @@ function calculateHistoryMetrics(history) {
 }
 
 async function enrichTeamHistory(list) {
-  const live = list.filter(m =>
-    m.status === "LIVE" && m.providerIds?.goalApi
+  const eligible = list.filter(m =>
+    ["LIVE", "SCHEDULED"].includes(m.status) &&
+    m.providerIds?.goalApi &&
+    m.homeTeamId &&
+    m.awayTeamId
   );
 
   const teamIds = new Set();
 
-  for (const m of live) {
-    if (m.homeTeamId) teamIds.add(String(m.homeTeamId));
-    if (m.awayTeamId) teamIds.add(String(m.awayTeamId));
+  for (const m of eligible) {
+    teamIds.add(String(m.homeTeamId));
+    teamIds.add(String(m.awayTeamId));
   }
 
   const selectedIds = [...teamIds].slice(
@@ -221,9 +224,9 @@ async function enrichTeamHistory(list) {
     histories.set(id, await getTeamHistory(id));
   }
 
-  for (const m of live) {
-    const homeId = String(m.homeTeamId || "");
-    const awayId = String(m.awayTeamId || "");
+  for (const m of eligible) {
+    const homeId = String(m.homeTeamId);
+    const awayId = String(m.awayTeamId);
 
     m.teamHistory = {
       home: histories.get(homeId) || {
@@ -233,12 +236,11 @@ async function enrichTeamHistory(list) {
         available: false, matches: [], stats: null
       }
     };
-    
-m.teamHistoryMetrics = {
-  home: calculateHistoryMetrics(m.teamHistory.home),
-  away: calculateHistoryMetrics(m.teamHistory.away)
-};
-    
+
+    m.teamHistoryMetrics = {
+      home: calculateHistoryMetrics(m.teamHistory.home),
+      away: calculateHistoryMetrics(m.teamHistory.away)
+    };
   }
 }
   
