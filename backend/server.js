@@ -449,7 +449,33 @@ app.use((err, _req, res, _next) => {
   console.error("EXPRESS HATASI:", err);
   res.status(500).json({ success: false, error: "Sunucu hatası" });
 });
+app.get("/api/test/team-results/:teamId", async (req, res) => {
+  try {
+    const teamId = req.params.teamId;
 
+    const response = await fetch(
+      `${GOAL_BASE}/teams/${encodeURIComponent(teamId)}/results?limit=10`,
+      {
+        headers: {
+          Authorization: `Bearer ${GOAL_API_KEY}`
+        }
+      }
+    );
+
+    const data = await response.json();
+
+    res.status(response.status).json({
+      success: response.ok,
+      teamId,
+      result: data
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
 app.listen(PORT, () => {
   console.log(`GOAL RADAR BACKEND AKTİF: ${PORT}`);
   console.log("GOAL API KEY:", Boolean(GOAL_API_KEY));
