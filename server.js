@@ -1,703 +1,1340 @@
+
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import pg from "pg";
 
 dotenv.config();
 
 const { Pool } = pg;
-
 const app = express();
+
 app.use(cors());
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({ limit: "2mb" }));
 
-const PORT = process.env.PORT || 10000;
-const PITCH_KEY = process.env.PITCHAPI_API_KEY;
-const GOAL_KEY = process.env.GOAL_API_KEY;
+const PORT = Number(process.env.PORT || 10000);
+const PITCH_KEY = process.env.PITCHAPI_API_KEY || "";
+const GOAL_KEY = process.env.GOAL_API_KEY || "";
 const PITCH_BASE = "https://api.pitchapi.dev/v1";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = path.join(__dirname, "data");
-const STORE_FILE = path.join(DATA_DIR, "goal-radar-store.json");
-
-fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const pool = process.env.DATABASE_URL
   ? new Pool({
       connectionString: process.env.DATABASE_URL,
-      ssl: process.env.DATABASE_URL.includes("render.com")
-        ? { rejectUnauthorized: false }
-        : undefined
+      ssl: process.env.DATABASE_URL.includes("localhost")
+        ? false
+        : { rejectUnauthorized: false },
+      max: 5,
+      idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 10000
     })
   : null;
 
-function loadStore() {
-  try {
-    return JSON.parse(fs.readFileSync(STORE_FILE, "utf8"));
-  } catch {
-    return {
-      predictions: {},
-      history: [],
-      updatedAt: null
-    };
+const state = {
+  matches: new Map(),
+  liveSnapshots: new Map(),
+  source: {
+    pitchapi: "not_checked",
+    goalapi: GOAL_KEY ? "configured_unverified" : "missing"
+  },
+  lastFixtureUpdate: null,
+  lastLiveUpdate: null,
+  lastError: null,
+  quotaWaitUntil: 0,
+  liveQueue: [],
+  liveBusy: false,
+  liveCalls: [],
+  calibration: {
+    firstHalf: [],
+    remaining: []
   }
-}
-
-const store = loadStore();
-
-function saveStore() {
-  fs.writeFileSync(
-    STORE_FILE,
-    JSON.stringify(store, null, 2)
-  );
-}
-
-let matches = [];
-let lastUpdate = null;
-
-let sourceStatus = {
-  primary: "not_checked",
-  fallback: "not_checked",
-  database: pool ? "configured" : "not_configured"
 };
 
-const liveCache = new Map();
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-const POLL_INTERVAL = 15000;
-const MAX_LIVE_PER_CYCLE = 10;
-
-const sleep = ms =>
-  new Promise(resolve => setTimeout(resolve, ms));
-
-function utcDate() {
-  return new Date().toISOString().slice(0, 10);
+function utcDate(offset = 0) {
+  const d = new Date();
+  d.setUTCDate(d.getUTCDate() + offset);
+  return d.toISOString().slice(0, 10);
 }
 
-async function pitchRequest(endpoint) {
-  if (!PITCH_KEY) {
-    throw new Error("PITCHAPI_API_KEY eksik");
-  }
+function unwrap(payload) {
+  if (payload && payload.data !== undefined) return payload.data;
+  return payload;
+}
 
-  const response = await fetch(
-    `${PITCH_BASE}${endpoint}`,
-    {
-      headers: {
-        "X-API-KEY": PITCH_KEY
-      },
-      signal: AbortSignal.timeout(18000)
+async function requestJson(url, headers = {}, timeout = 15000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+
+  try {
+    const response = await fetch(url, {
+      method: "GET",
+      headers,
+      signal: controller.signal
+    });
+
+    if (response.status === 429) {
+      const retry = Number(response.headers.get("retry-after") || 30);
+      state.quotaWaitUntil = Date.now() + Math.max(10, retry) * 1000;
+      throw new Error(`RATE_LIMITED:${retry}`);
     }
-  );
 
-  const body = await response.json().catch(() => ({}));
-
-  if (!response.ok) {
-    throw new Error(
-      body?.error?.message ||
-      `PitchAPI HTTP ${response.status}`
-    );
-  }
-
-  if (body.error) {
-    throw new Error(body.error.message || "PitchAPI hatası");
-  }
-
-  return body.data ?? body;
-}
-
-function normalizePitch(match) {
-  return {
-    id: String(match.id),
-    source: "pitchapi",
-    league:
-      match.league?.name ||
-      match.competition?.name ||
-      "Bilinmeyen lig",
-    country:
-      match.league?.country ||
-      match.competition?.country ||
-      "",
-    home:
-      match.home_team?.name ||
-      match.homeTeam?.name ||
-      match.home?.name ||
-      "Ev sahibi",
-    away:
-      match.away_team?.name ||
-      match.awayTeam?.name ||
-      match.away?.name ||
-      "Deplasman",
-    homeScore: Number(
-      match.score_home ??
-      match.home_score ??
-      match.homeScore ??
-      0
-    ),
-    awayScore: Number(
-      match.score_away ??
-      match.away_score ??
-      match.awayScore ??
-      0
-    ),
-    minute: Number(
-      match.minute ??
-      match.clock?.minute ??
-      0
-    ),
-    status: String(match.status || "unknown").toLowerCase(),
-    kickoff: match.time_utc || match.kickoff || null,
-    raw: match
-  };
-}
-function normalizeGoal(match) {
-  return {
-    id: String(match.id ?? match.fixture?.id),
-    source: "goalapi",
-    league: match.league?.name || "Bilinmeyen lig",
-    country: match.league?.country || "",
-    home: match.homeTeam?.name || match.home?.name || "Ev sahibi",
-    away: match.awayTeam?.name || match.away?.name || "Deplasman",
-    homeScore: Number(match.homeScore ?? match.goals?.home ?? 0),
-    awayScore: Number(match.awayScore ?? match.goals?.away ?? 0),
-    minute: Number(match.minute ?? match.elapsed ?? 0),
-    status: String(match.status || "unknown").toLowerCase(),
-    kickoff: match.date || null,
-    raw: match
-  };
-}
-
-function isLive(match) {
-  return [
-    "started", "live", "in_play", "1h", "2h", "ht",
-    "first_half", "second_half", "extra_time", "penalty"
-  ].some(status => match.status.includes(status));
-}
-
-function isFinished(match) {
-  return [
-    "finished", "ft", "full_time", "ended",
-    "after_extra_time"
-  ].some(status => match.status.includes(status));
-}
-
-function numberFrom(value) {
-  if (typeof value === "number") return value;
-
-  if (typeof value === "string") {
-    const number = Number.parseFloat(value.replace("%", ""));
-    return Number.isFinite(number) ? number : 0;
-  }
-
-  if (value && typeof value === "object") {
-    return numberFrom(value.value ?? value.total ?? value.home);
-  }
-
-  return 0;
-}
-
-function collectStats(obj, output = {}) {
-  if (!obj || typeof obj !== "object") return output;
-
-  if (Array.isArray(obj)) {
-    for (const item of obj) collectStats(item, output);
-    return output;
-  }
-
-  for (const [key, value] of Object.entries(obj)) {
-    const normalizedKey = key.toLowerCase().replace(/[^a-z0-9]/g, "");
-
-    if (typeof value === "object" && value !== null) {
-      collectStats(value, output);
-    } else {
-      output[normalizedKey] = numberFrom(value);
+    if (!response.ok) {
+      const body = await response.text().catch(() => "");
+      throw new Error(`HTTP_${response.status}:${body.slice(0, 300)}`);
     }
-  }
 
-  return output;
+    return await response.json();
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
-function findStat(stats, names) {
-  for (const name of names) {
-    const key = name.toLowerCase().replace(/[^a-z0-9]/g, "");
+async function pitchGet(path) {
+  if (!PITCH_KEY) throw new Error("PITCHAPI_API_KEY eksik");
 
-    if (Number.isFinite(stats[key])) {
-      return stats[key];
+  const url = `${PITCH_BASE}${path}`;
+  return unwrap(await requestJson(url, {
+    "X-API-KEY": PITCH_KEY,
+    "Accept": "application/json"
+  }));
+}
+
+function firstNumber(object, aliases) {
+  if (!object || typeof object !== "object") return null;
+
+  const wanted = new Set(aliases.map(x =>
+    x.toLowerCase().replace(/[^a-z0-9]/g, "")
+  ));
+
+  const stack = [object];
+  let visited = 0;
+
+  while (stack.length && visited < 5000) {
+    const item = stack.pop();
+    visited++;
+
+    if (!item || typeof item !== "object") continue;
+
+    for (const [key, value] of Object.entries(item)) {
+      const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+      if (wanted.has(normalized)) {
+        const number = Number(value);
+        if (Number.isFinite(number)) return number;
+      }
+
+      if (value && typeof value === "object") stack.push(value);
     }
   }
 
   return null;
 }
 
+function normalizeMatch(raw) {
+  const home = raw.home_team || raw.homeTeam || raw.home || {};
+  const away = raw.away_team || raw.awayTeam || raw.away || {};
+
+  const status = String(raw.status || raw.state || "unknown").toLowerCase();
+  const minute = Number(
+    raw.minute ?? raw.clock?.minute ?? raw.elapsed ?? 0
+  );
+
+  const homeScore = Number(
+    raw.score_home ?? raw.home_score ?? raw.score?.home ?? 0
+  );
+
+  const awayScore = Number(
+    raw.score_away ?? raw.away_score ?? raw.score?.away ?? 0
+  );
+
+  return {
+    id: String(raw.id || raw.match_id || ""),
+    source: "pitchapi",
+    home: home.name || raw.home_name || "Ev sahibi",
+    away: away.name || raw.away_name || "Deplasman",
+    league: raw.league?.name || raw.competition?.name || raw.league_name || "",
+    status,
+    minute: Number.isFinite(minute) ? minute : 0,
+    homeScore: Number.isFinite(homeScore) ? homeScore : 0,
+    awayScore: Number.isFinite(awayScore) ? awayScore : 0,
+    kickoff: raw.time_utc || raw.kickoff || raw.date || null,
+    raw
+  };
+}
+
+function isFinished(match) {
+  return [
+    "finished", "ft", "full_time", "ended", "completed",
+    "after_extra_time", "after_penalties"
+  ].some(x => match.status.includes(x));
+}
+
+function isLive(match) {
+  if (isFinished(match)) return false;
+
+  return [
+    "started", "live", "in_play", "inplay", "1h", "2h",
+    "halftime", "half_time", "extra_time"
+  ].some(x => match.status.includes(x)) || match.minute > 0;
+}
+
+async function loadFixtures() {
+  const collected = new Map();
+
+  for (const offset of [0, 1, 2]) {
+    const date = utcDate(offset);
+
+    try {
+      const result = await pitchGet(
+        `/date/${date}?status=all`
+      );
+
+      const list = Array.isArray(result)
+        ? result
+        : result?.matches || result?.items || [];
+
+      for (const raw of list) {
+        const match = normalizeMatch(raw);
+        if (match.id) collected.set(match.id, match);
+      }
+    } catch (error) {
+      state.lastError = `Fikstür ${date}: ${error.message}`;
+      if (!collected.size) throw error;
+    }
+  }
+
+  if (collected.size) {
+    for (const [id, match] of collected) {
+      const previous = state.matches.get(id) || {};
+      state.matches.set(id, { ...previous, ...match });
+    }
+
+    state.lastFixtureUpdate = new Date().toISOString();
+    state.source.pitchapi = "connected";
+  }
+
+  return collected.size;
+}
+
+function addLiveQueue(match) {
+  if (!match?.id || state.liveQueue.some(x => x.id === match.id)) return;
+  state.liveQueue.push({ id: match.id, queuedAt: Date.now() });
+}
+
+function enqueueLiveMatches() {
+  for (const match of state.matches.values()) {
+    if (isLive(match)) addLiveQueue(match);
+  }
+}
+
+async function takeLiveRateSlot() {
+  while (true) {
+    const now = Date.now();
+
+    if (now < state.quotaWaitUntil) {
+      await sleep(state.quotaWaitUntil - now);
+      continue;
+    }
+
+    state.liveCalls = state.liveCalls.filter(t => now - t < 60000);
+
+    if (state.liveCalls.length < 50) {
+      state.liveCalls.push(now);
+      return;
+    }
+
+    await sleep(Math.max(1000, 60000 - (now - state.liveCalls[0])));
+  }
+}
+
+async function fetchLiveSnapshot(matchId) {
+  await takeLiveRateSlot();
+
+  const snapshot = await pitchGet(
+    `/matches/${encodeURIComponent(matchId)}/live`
+  );
+
+  return snapshot || {};
+}
+// ===============================
+// 2. ANALİZ, TAHMİN VE KALİBRASYON
+// ===============================
+
+function toNumber(value) {
+  if (value === null || value === undefined || value === "") {
+    return null;
+  }
+
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function firstNumber(obj, aliases) {
+  if (!obj || typeof obj !== "object") return null;
+
+  const wanted = aliases.map(x => x.toLowerCase());
+
+  function walk(value) {
+    if (!value || typeof value !== "object") return null;
+
+    for (const [key, item] of Object.entries(value)) {
+      if (wanted.includes(key.toLowerCase())) {
+        const n = toNumber(
+          typeof item === "object"
+            ? item.value ?? item.total ?? item.count
+            : item
+        );
+
+        if (n !== null) return n;
+      }
+    }
+
+    for (const item of Object.values(value)) {
+      if (item && typeof item === "object") {
+        const found = walk(item);
+        if (found !== null) return found;
+      }
+    }
+
+    return null;
+  }
+
+  return walk(obj);
+}
+
+function extractStats(snapshot) {
+  const source = snapshot?.data ?? snapshot?.match ?? snapshot;
+
+  return {
+    homeShots: firstNumber(source, [
+      "home_shots",
+      "shots_home",
+      "homeShots",
+      "shots"
+    ]),
+
+    awayShots: firstNumber(source, [
+      "away_shots",
+      "shots_away",
+      "awayShots"
+    ]),
+
+    homeShotsOnTarget: firstNumber(source, [
+      "home_shots_on_target",
+      "shots_on_target_home",
+      "homeShotsOnTarget"
+    ]),
+
+    awayShotsOnTarget: firstNumber(source, [
+      "away_shots_on_target",
+      "shots_on_target_away",
+      "awayShotsOnTarget"
+    ]),
+
+    homeCorners: firstNumber(source, [
+      "home_corners",
+      "corners_home",
+      "homeCorners"
+    ]),
+
+    awayCorners: firstNumber(source, [
+      "away_corners",
+      "corners_away",
+      "awayCorners"
+    ]),
+
+    homeDangerousAttacks: firstNumber(source, [
+      "home_dangerous_attacks",
+      "dangerous_attacks_home",
+      "homeDangerousAttacks"
+    ]),
+
+    awayDangerousAttacks: firstNumber(source, [
+      "away_dangerous_attacks",
+      "dangerous_attacks_away",
+      "awayDangerousAttacks"
+    ]),
+
+    homePossession: firstNumber(source, [
+      "home_possession",
+      "possession_home",
+      "homePossession"
+    ]),
+
+    awayPossession: firstNumber(source, [
+      "away_possession",
+      "possession_away",
+      "awayPossession"
+    ]),
+
+    homeXg: firstNumber(source, [
+      "home_xg",
+      "xg_home",
+      "home_expected_goals"
+    ]),
+
+    awayXg: firstNumber(source, [
+      "away_xg",
+      "xg_away",
+      "away_expected_goals"
+    ]),
+
+    redCards: firstNumber(source, [
+      "red_cards",
+      "redCards"
+    ]),
+
+    yellowCards: firstNumber(source, [
+      "yellow_cards",
+      "yellowCards"
+    ])
+  };
+}
+
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
 }
 
-function calibrationFactor() {
-  const completed = store.history.slice(-300);
-
-  if (completed.length < 30) return 1;
-
-  let predicted = 0;
-  let actual = 0;
-
-  for (const item of completed) {
-    predicted += item.probability / 100;
-    actual += item.outcome;
-  }
-
-  const meanPredicted = predicted / completed.length;
-  const meanActual = actual / completed.length;
-
-  if (meanPredicted <= 0 || meanActual <= 0) return 1;
-
-  return clamp(meanActual / meanPredicted, 0.75, 1.25);
+function logistic(value) {
+  return 1 / (1 + Math.exp(-value));
 }
 
-function calculateProbability(match, liveData, target) {
-  const stats = collectStats(liveData || match.raw || {});
-  const minute = clamp(match.minute || 0, 0, 130);
-  const score = match.homeScore + match.awayScore;
+function rawPrediction(match, stats, kind) {
+  const minute = Number(match.minute || 0);
+  const homeGoals = Number(match.homeScore || 0);
+  const awayGoals = Number(match.awayScore || 0);
 
-  const shots = findStat(stats, [
-    "totalshots", "shots", "attempts"
-  ]);
+  const totalGoals = homeGoals + awayGoals;
 
-  const shotsOnTarget = findStat(stats, [
-    "shotsontarget", "ontarget", "shotsongoal"
-  ]);
+  const remainingMinutes =
+    kind === "firstHalf"
+      ? Math.max(0, 45 - minute)
+      : Math.max(0, 90 - minute);
 
-  const corners = findStat(stats, [
-    "corners", "cornerkicks"
-  ]);
+  if (remainingMinutes <= 0) return null;
 
-  const xg = findStat(stats, [
-    "xg", "expectedgoals", "totalxg"
-  ]);
+  const shots =
+    (stats.homeShots || 0) +
+    (stats.awayShots || 0);
 
-  const dangerous = findStat(stats, [
-    "dangerousattacks"
-  ]);
+  const shotsOnTarget =
+    (stats.homeShotsOnTarget || 0) +
+    (stats.awayShotsOnTarget || 0);
 
-  const redCards = findStat(stats, [
-    "redcards", "redcard"
-  ]);
+  const corners =
+    (stats.homeCorners || 0) +
+    (stats.awayCorners || 0);
 
-  const availableStats = [
-    shots,
-    shotsOnTarget,
-    corners,
-    xg,
-    dangerous
-  ].filter(value => value !== null).length;
+  const dangerous =
+    (stats.homeDangerousAttacks || 0) +
+    (stats.awayDangerousAttacks || 0);
 
-  const remaining = target === "first_half"
-    ? Math.max(0, 45 - minute)
-    : Math.max(0, 95 - minute);
+  const xg =
+    (stats.homeXg || 0) +
+    (stats.awayXg || 0);
 
-  if (target === "first_half" && minute >= 45) {
-    return {
-      yes: 0,
-      no: 100,
-      confidence: "settled"
-    };
+  const hasStats =
+    shots > 0 ||
+    shotsOnTarget > 0 ||
+    corners > 0 ||
+    dangerous > 0 ||
+    xg > 0;
+
+  if (!hasStats) return null;
+
+  const timeFactor = remainingMinutes / 45;
+
+  const attackSignal =
+    shots * 0.035 +
+    shotsOnTarget * 0.12 +
+    corners * 0.055 +
+    dangerous * 0.008 +
+    xg * 0.85;
+
+  const scorePenalty = totalGoals * 0.10;
+
+  const redCardEffect =
+    Number(stats.redCards || 0) * 0.08;
+
+  const base =
+    -1.35 +
+    attackSignal +
+    timeFactor * 0.75 -
+    scorePenalty +
+    redCardEffect;
+
+  return clamp(logistic(base), 0.02, 0.98);
+}
+
+function loadCalibration(rows) {
+  const result = {
+    firstHalf: [],
+    remaining: []
+  };
+
+  for (const row of rows || []) {
+    const kind =
+      row.kind === "first_half"
+        ? "firstHalf"
+        : row.kind === "remaining"
+          ? "remaining"
+          : null;
+
+    if (!kind) continue;
+
+    const probability = Number(row.probability);
+    const outcome = Number(row.outcome);
+
+    if (
+      !Number.isFinite(probability) ||
+      !Number.isFinite(outcome) ||
+      (outcome !== 0 && outcome !== 1)
+    ) {
+      continue;
+    }
+
+    result[kind].push({
+      probability: clamp(probability, 0, 1),
+      outcome
+    });
   }
+
+  return result;
+}
+
+function calibrateProbability(raw, samples) {
+  if (raw === null || raw === undefined) return null;
+
+  const valid = (samples || []).filter(
+    x =>
+      Number.isFinite(x.probability) &&
+      (x.outcome === 0 || x.outcome === 1)
+  );
+
+  if (valid.length < 30) {
+    return clamp(raw, 0.01, 0.99);
+  }
+
+  const binSize = 0.10;
+  const binStart = Math.floor(raw / binSize) * binSize;
+
+  const bin = valid.filter(
+    x =>
+      x.probability >= binStart &&
+      x.probability < binStart + binSize
+  );
+
+  if (bin.length < 10) {
+    return clamp(raw, 0.01, 0.99);
+  }
+
+  const observed =
+    bin.reduce((sum, x) => sum + x.outcome, 0) /
+    bin.length;
+
+  const weight = Math.min(0.75, bin.length / 40);
+
+  return clamp(
+    raw * (1 - weight) + observed * weight,
+    0.01,
+    0.99
+  );
+}
+
+function buildPrediction(match, stats, calibration) {
+  const firstHalfRaw = rawPrediction(
+    match,
+    stats,
+    "firstHalf"
+  );
+
+  const remainingRaw = rawPrediction(
+    match,
+    stats,
+    "remaining"
+  );
+
+  const firstHalf = calibrateProbability(
+    firstHalfRaw,
+    calibration.firstHalf
+  );
+
+  const remaining = calibrateProbability(
+    remainingRaw,
+    calibration.remaining
+  );
+
+  return {
+    firstHalf: firstHalf === null
+      ? null
+      : {
+          olur: Math.round(firstHalf * 100),
+          olmaz: Math.round((1 - firstHalf) * 100)
+        },
+
+    remaining: remaining === null
+      ? null
+      : {
+          olur: Math.round(remaining * 100),
+          olmaz: Math.round((1 - remaining) * 100)
+        }
+  };
+}
+
+async function loadCalibrationData() {
+  if (!pool) return {
+    firstHalf: [],
+    remaining: []
+  };
+
+  const result = await pool.query(`
+    SELECT kind, probability, outcome
+    FROM prediction_outcomes
+    ORDER BY created_at DESC
+    LIMIT 5000
+  `);
+
+  return loadCalibration(result.rows);
+}
+
+async function saveMatch(match, prediction, stats) {
+  if (!pool) return;
+
+  await pool.query(
+    `
+    INSERT INTO matches (
+      match_id,
+      home_team,
+      away_team,
+      status,
+      minute,
+      home_score,
+      away_score,
+      updated_at
+    )
+    VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())
+    ON CONFLICT (match_id)
+    DO UPDATE SET
+      status = EXCLUDED.status,
+      minute = EXCLUDED.minute,
+      home_score = EXCLUDED.home_score,
+      away_score = EXCLUDED.away_score,
+      updated_at = NOW()
+    `,
+    [
+      String(match.id),
+      match.homeTeam,
+      match.awayTeam,
+      match.status,
+      Number(match.minute || 0),
+      Number(match.homeScore || 0),
+      Number(match.awayScore || 0)
+    ]
+  );
+
+  await pool.query(
+    `
+    INSERT INTO prediction_snapshots (
+      match_id,
+      minute,
+      home_score,
+      away_score,
+      first_half_probability,
+      remaining_probability,
+      stats,
+      created_at
+    )
+    VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())
+    `,
+    [
+      String(match.id),
+      Number(match.minute || 0),
+      Number(match.homeScore || 0),
+      Number(match.awayScore || 0),
+      prediction.firstHalf?.olur ?? null,
+      prediction.remaining?.olur ?? null,
+      JSON.stringify(stats)
+    ]
+  );
+}
+
+async function processLiveMatch(match) {
+  const snapshot = await fetchLiveSnapshot(match.id);
+
+  if (!snapshot) return;
+
+  const stats = extractStats(snapshot);
+
+  const record = {
+    ...match,
+    raw: snapshot,
+    events:
+      snapshot.events ||
+      snapshot.timeline ||
+      snapshot.data?.events ||
+      snapshot.data?.timeline ||
+      []
+  };
+
+  const calibration = await loadCalibrationData();
+
+  const prediction = buildPrediction(
+    record,
+    stats,
+    calibration
+  );
+
+  record.stats = stats;
+  record.prediction = prediction;
+  record.lastUpdated = new Date().toISOString();
+
+  state.liveSnapshots.set(String(match.id), record);
+
+  await saveMatch(record, prediction, stats);
+}
+
+async function getFirstHalfOutcome(match, row) {
+  const snapshot = state.liveSnapshots.get(String(match.id));
+
+  if (!snapshot) return null;
+
+  const events = snapshot.events;
+
+  if (!Array.isArray(events) || events.length === 0) {
+    return null;
+  }
+
+  const predictionMinute = Number(row.minute || 0);
+
+  const goalEvents = events.filter(event => {
+    const type = String(
+      event.type ||
+      event.event ||
+      event.name ||
+      ""
+    ).toLowerCase();
+
+    const minute = Number(
+      event.minute ??
+      event.time?.minute ??
+      event.elapsed ??
+      0
+    );
+
+    const isGoal =
+      type.includes("goal") ||
+      type.includes("score");
+
+    return (
+      isGoal &&
+      minute > predictionMinute &&
+      minute <= 45
+    );
+  });
+
+  const feedComplete =
+    snapshot.eventsComplete === true ||
+    snapshot.raw?.events_complete === true ||
+    snapshot.raw?.data?.events_complete === true;
+
+  if (goalEvents.length > 0) return 1;
+
+  if (!feedComplete) return null;
+
+  return 0;
+}
+
+async function getRemainingOutcome(match, row) {
+  const finalHome = Number(match.homeScore);
+  const finalAway = Number(match.awayScore);
+
+  const startHome = Number(row.home_score);
+  const startAway = Number(row.away_score);
 
   if (
-    target === "remaining" &&
-    (minute >= 95 || isFinished(match))
+    !Number.isFinite(finalHome) ||
+    !Number.isFinite(finalAway) ||
+    !Number.isFinite(startHome) ||
+    !Number.isFinite(startAway)
   ) {
+    return null;
+  }
+
+  return (
+    finalHome + finalAway >
+    startHome + startAway
+  ) ? 1 : 0;
+}
+
+async function settleFinishedMatches() {
+  if (!pool) return;
+
+  const finished = [...state.matches.values()].filter(
+    match => isFinished(match.status)
+  );
+
+  for (const match of finished) {
+    const result = await pool.query(
+      `
+      SELECT *
+      FROM prediction_snapshots
+      WHERE match_id = $1
+      ORDER BY minute ASC, created_at ASC
+      `,
+      [String(match.id)]
+    );
+
+    const rows = result.rows;
+
+    if (!rows.length) continue;
+
+    const firstHalfRow = rows.find(
+      row => Number(row.minute) < 45
+    );
+
+    if (firstHalfRow) {
+      const firstOutcome = await getFirstHalfOutcome(
+        match,
+        firstHalfRow
+      );
+
+      if (firstOutcome !== null) {
+        await pool.query(
+          `
+          INSERT INTO prediction_outcomes (
+            match_id,
+            kind,
+            probability,
+            outcome,
+            created_at
+          )
+          VALUES ($1,'first_half',$2,$3,NOW())
+          ON CONFLICT (match_id, kind)
+          DO NOTHING
+          `,
+          [
+            String(match.id),
+            Number(firstHalfRow.first_half_probability) / 100,
+            firstOutcome
+          ]
+        );
+      }
+    }
+
+    const remainingRow = rows[rows.length - 1];
+
+    const remainingOutcome = await getRemainingOutcome(
+      match,
+      remainingRow
+    );
+
+    if (remainingOutcome !== null) {
+      await pool.query(
+        `
+        INSERT INTO prediction_outcomes (
+          match_id,
+          kind,
+          probability,
+          outcome,
+          created_at
+        )
+        VALUES ($1,'remaining',$2,$3,NOW())
+        ON CONFLICT (match_id, kind)
+        DO NOTHING
+        `,
+        [
+          String(match.id),
+          Number(remainingRow.remaining_probability) / 100,
+          remainingOutcome
+        ]
+      );
+    }
+  }
+}
+
+// ==========================================
+// 3. VERİTABANI, API, PERFORMANS VE SUNUCU
+// ==========================================
+
+async function initDatabase() {
+  if (!pool) {
+    console.warn(
+      "DATABASE_URL bulunamadı. Veriler geçici bellekte tutulacak; kalıcı kalibrasyon çalışmayacak."
+    );
+    return;
+  }
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS matches (
+      match_id TEXT PRIMARY KEY,
+      home_team TEXT,
+      away_team TEXT,
+      status TEXT,
+      minute INTEGER DEFAULT 0,
+      home_score INTEGER DEFAULT 0,
+      away_score INTEGER DEFAULT 0,
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS prediction_snapshots (
+      id BIGSERIAL PRIMARY KEY,
+      match_id TEXT NOT NULL,
+      minute INTEGER DEFAULT 0,
+      home_score INTEGER DEFAULT 0,
+      away_score INTEGER DEFAULT 0,
+      first_half_probability NUMERIC,
+      remaining_probability NUMERIC,
+      stats JSONB,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_snapshots_match
+      ON prediction_snapshots(match_id);
+
+    CREATE INDEX IF NOT EXISTS idx_snapshots_created
+      ON prediction_snapshots(created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS prediction_outcomes (
+      id BIGSERIAL PRIMARY KEY,
+      match_id TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      probability NUMERIC NOT NULL,
+      outcome INTEGER NOT NULL CHECK (outcome IN (0, 1)),
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      UNIQUE(match_id, kind)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_outcomes_kind
+      ON prediction_outcomes(kind);
+  `);
+
+  console.log("Veritabanı tabloları hazır.");
+}
+
+// ------------------------------------------
+// MAÇLARI TEK YERDE TOPLAMA
+// ------------------------------------------
+
+function getPublicMatches() {
+  const output = [];
+
+  for (const match of state.matches.values()) {
+    if (isFinished(match.status)) continue;
+
+    const live = state.liveSnapshots.get(String(match.id));
+
+    output.push({
+      ...match,
+      ...(live || {}),
+      id: String(match.id),
+      homeTeam: match.homeTeam,
+      awayTeam: match.awayTeam,
+      status: match.status,
+      minute: live?.minute ?? match.minute ?? 0,
+      homeScore: live?.homeScore ?? match.homeScore ?? 0,
+      awayScore: live?.awayScore ?? match.awayScore ?? 0,
+      stats: live?.stats ?? null,
+      prediction: live?.prediction ?? null
+    });
+  }
+
+  return output;
+}
+
+// ------------------------------------------
+// PERFORMANS VE DOĞRULUK ÖLÇÜMÜ
+// ------------------------------------------
+
+async function getPerformance() {
+  if (!pool) {
     return {
-      yes: 0,
-      no: 100,
-      confidence: "settled"
+      available: false,
+      message: "Kalıcı performans verisi için DATABASE_URL gerekli."
     };
   }
 
-  const timeFactor = remaining / 90;
+  const result = await pool.query(`
+    SELECT kind, probability, outcome
+    FROM prediction_outcomes
+    ORDER BY created_at DESC
+    LIMIT 5000
+  `);
 
-  let intensity = 0.95;
-
-  if (shots !== null) {
-    intensity += Math.min(shots, 30) * 0.035;
-  }
-
-  if (shotsOnTarget !== null) {
-    intensity += Math.min(shotsOnTarget, 15) * 0.09;
-  }
-
-  if (corners !== null) {
-    intensity += Math.min(corners, 20) * 0.018;
-  }
-
-  if (xg !== null) {
-    intensity += Math.min(xg, 5) * 0.42;
-  }
-
-  if (dangerous !== null) {
-    intensity += Math.min(dangerous, 100) * 0.004;
-  }
-
-  if (redCards !== null) {
-    intensity += Math.min(redCards, 3) * 0.13;
-  }
-
-  if (score > 0) {
-    intensity *= 0.96;
-  }
-
-  const lambda = Math.max(0.01, intensity * timeFactor);
-
-  let probability = 100 * (1 - Math.exp(-lambda));
-
-  probability *= calibrationFactor();
-  probability = clamp(probability, 1, 99);
-
-  const yes = Math.round(probability);
-
-  return {
-    yes,
-    no: 100 - yes,
-    confidence:
-      availableStats >= 4 ? "high" :
-      availableStats >= 2 ? "medium" : "low",
-    dataFields: availableStats,
-    calculatedAt: new Date().toISOString()
+  const groups = {
+    first_half: [],
+    remaining: []
   };
-}
 
-function makePrediction(match, liveData) {
-  return {
-    firstHalfGoal: calculateProbability(
-      match,
-      liveData,
-      "first_half"
-    ),
-    remainingGoal: calculateProbability(
-      match,
-      liveData,
-      "remaining"
-    )
-  };
-}
+  for (const row of result.rows) {
+    if (!groups[row.kind]) continue;
 
-async function fetchPitchFixtures() {
-  const data = await pitchRequest(`/date/${utcDate()}?status=all`);
+    const probability = Number(row.probability);
+    const outcome = Number(row.outcome);
 
-  const list = Array.isArray(data)
-    ? data
-    : data.matches || [];
+    if (
+      !Number.isFinite(probability) ||
+      (outcome !== 0 && outcome !== 1)
+    ) continue;
 
-  return list.map(normalizePitch);
-}
-
-async function fetchGoalFixtures() {
-  if (!GOAL_KEY) {
-    throw new Error("GOAL_API_KEY tanımlı değil");
+    groups[row.kind].push({
+      probability,
+      outcome
+    });
   }
 
-  const response = await fetch(
-    `https://api.goalapi.com/fixtures?date=${utcDate()}`,
-    {
-      headers: {
-        "x-api-key": GOAL_KEY
-      },
-      signal: AbortSignal.timeout(15000)
-    }
-  );
-
-  if (!response.ok) {
-    throw new Error(`Goal API HTTP ${response.status}`);
-  }
-
-  const result = await response.json();
-  const list = result.data || result.response || [];
-
-  return list.map(normalizeGoal);
-}
-
-function mergeMatches(primary, fallback) {
-  const map = new Map();
-
-  for (const match of primary) {
-    map.set(match.id, match);
-  }
-
-  for (const match of fallback) {
-    if (!map.has(match.id)) {
-      map.set(match.id, match);
-    }
-  }
-
-  return [...map.values()];
-}
-
-async function refreshFixtures() {
-  let primary = [];
-  let fallback = [];
-
-  try {
-    primary = await fetchPitchFixtures();
-    sourceStatus.primary = "ok";
-  } catch (error) {
-    sourceStatus.primary = error.message;
-  }
-
-  if (primary.length === 0) {
-    try {
-      fallback = await fetchGoalFixtures();
-      sourceStatus.fallback = "ok";
-    } catch (error) {
-      sourceStatus.fallback = error.message;
-    }
-  }
-
-  if (primary.length || fallback.length) {
-    matches = mergeMatches(primary, fallback);
-  }
-
-  lastUpdate = new Date().toISOString();
-
-  return matches;
-}
-
-async function fetchLiveSnapshot(match) {
-  if (match.source !== "pitchapi") {
-    return match.raw;
-  }
-
-  return pitchRequest(
-    `/matches/${encodeURIComponent(match.id)}/live`
-  );
-}
-
-async function updateLiveMatches() {
-  const live = matches.filter(isLive);
-
-  if (!live.length) return;
-
-  const batchSize = Math.min(10, live.length);
-
-  for (let i = 0; i < batchSize; i++) {
-    const match = live[i];
-
-    try {
-      const snapshot = await fetchLiveSnapshot(match);
-
-      liveCache.set(match.id, snapshot);
-
-      const prediction = makePrediction(match, snapshot);
-
-      store.predictions[match.id] = {
-        matchId: match.id,
-        home: match.home,
-        away: match.away,
-        score: `${match.homeScore}-${match.awayScore}`,
-        minute: match.minute,
-        ...prediction,
-        updatedAt: new Date().toISOString()
+  function calculate(rows) {
+    if (!rows.length) {
+      return {
+        sampleCount: 0,
+        accuracy: null,
+        brierScore: null
       };
-    } catch (error) {
-      console.error(
-        "Canlı maç güncelleme hatası:",
-        match.id,
-        error.message
+    }
+
+    let correct = 0;
+    let brierTotal = 0;
+
+    for (const row of rows) {
+      const predicted = row.probability >= 0.5 ? 1 : 0;
+
+      if (predicted === row.outcome) correct++;
+
+      brierTotal += Math.pow(
+        row.probability - row.outcome,
+        2
       );
     }
 
-    await sleep(150);
+    return {
+      sampleCount: rows.length,
+      accuracy: Number(
+        (correct / rows.length * 100).toFixed(2)
+      ),
+      brierScore: Number(
+        (brierTotal / rows.length).toFixed(4)
+      )
+    };
   }
 
-  saveStore();
-    }
-function settleFinishedMatches() {
-  for (const match of matches.filter(isFinished)) {
-    const saved = store.predictions[match.id];
-
-    if (!saved || saved.settled) continue;
-
-    const oldScore = saved.score.split("-").map(Number);
-    const newScore = [
-      match.homeScore,
-      match.awayScore
-    ];
-
-    const goalHappened =
-      newScore[0] + newScore[1] >
-      oldScore[0] + oldScore[1];
-
-    for (const key of ["firstHalfGoal", "remainingGoal"]) {
-      const prediction = saved[key];
-
-      if (!prediction || prediction.confidence === "settled") {
-        continue;
-      }
-
-      store.history.push({
-        matchId: match.id,
-        type: key,
-        probability: prediction.yes,
-        outcome: goalHappened ? 1 : 0,
-        settledAt: new Date().toISOString()
-      });
-    }
-
-    saved.settled = true;
-  }
-
-  saveStore();
+  return {
+    available: true,
+    firstHalf: calculate(groups.first_half),
+    remaining: calculate(groups.remaining),
+    updatedAt: new Date().toISOString()
+  };
 }
 
-app.get("/", (req, res) => {
+// ------------------------------------------
+// SAĞLIK KONTROLÜ
+// ------------------------------------------
+
+app.get("/health", async (req, res) => {
+  let database = false;
+
+  if (pool) {
+    try {
+      await pool.query("SELECT 1");
+      database = true;
+    } catch {
+      database = false;
+    }
+  }
+
   res.json({
-    name: "Goal Radar",
-    status: "active",
-    lastUpdate,
-    matches: matches.length,
-    live: matches.filter(isLive).length
+    ok: true,
+    service: "Goal Radar",
+    provider: "PitchAPI",
+    pitchApiConfigured: Boolean(process.env.PITCHAPI_API_KEY),
+    goalApiConfigured: Boolean(process.env.GOAL_API_KEY),
+    database,
+    matches: state.matches.size,
+    liveMatches: getPublicMatches().filter(
+      match => isLive(match.status)
+    ).length,
+    time: new Date().toISOString()
   });
 });
 
-app.get("/health", (req, res) => {
+app.get("/health/sportmonks", async (req, res) => {
   res.json({
-    status: "ok",
-    pitchapi: sourceStatus.primary,
-    goalapi: sourceStatus.fallback,
-    database: sourceStatus.database,
-    lastUpdate
+    ok: true,
+    service: "Goal Radar",
+    provider: "PitchAPI",
+    message: "Backend çalışıyor. Bu adres eski uygulama uyumluluğu için korunuyor."
   });
 });
 
-app.get("/health/sportmonks", (req, res) => {
-  res.json({
-    status: "ok",
-    provider: "PitchAPI primary / Goal API fallback"
-  });
-});
+// ------------------------------------------
+// MAÇ LİSTESİ
+// ------------------------------------------
 
 app.get("/api/matches", (req, res) => {
-  const includeFinished = req.query.finished === "true";
-
-  const result = includeFinished
-    ? matches
-    : matches.filter(match => !isFinished(match));
+  const matches = getPublicMatches();
 
   res.json({
     success: true,
-    total: result.length,
-    total_live: result.filter(isLive).length,
-    updatedAt: lastUpdate,
-    matches: result.map(({ raw, ...match }) => match)
+    total: matches.length,
+    live: matches.filter(
+      match => isLive(match.status)
+    ).length,
+    matches
   });
 });
 
 app.get("/api/matches/today", (req, res) => {
-  const result = matches.filter(match => !isFinished(match));
+  const matches = getPublicMatches();
 
   res.json({
     success: true,
-    total: result.length,
-    matches: result.map(({ raw, ...match }) => match)
+    total: matches.length,
+    matches
   });
 });
+
+// ------------------------------------------
+// CANLI ANALİZ
+// ------------------------------------------
 
 app.get("/api/analysis", (req, res) => {
-  const data = matches
-    .filter(isLive)
-    .map(match => {
-      const saved = store.predictions[match.id];
+  const matches = getPublicMatches();
 
-      return {
-        id: match.id,
-        home: match.home,
-        away: match.away,
-        minute: match.minute,
-        score: `${match.homeScore}-${match.awayScore}`,
-        prediction:
-          saved ||
-          makePrediction(match, liveCache.get(match.id))
-      };
-    });
-
-  res.json({
-    success: true,
-    total: data.length,
-    calibrationSamples: store.history.length,
-    matches: data
-  });
-});
-
-app.get("/api/analysis/:id", (req, res) => {
-  const prediction = store.predictions[req.params.id];
-
-  if (!prediction) {
-    return res.status(404).json({
-      success: false,
-      error: "Bu maç için henüz tahmin yok"
-    });
-  }
-
-  res.json({
-    success: true,
-    prediction
-  });
-});
-
-app.get("/api/calibration", (req, res) => {
-  const history = store.history;
-  const count = history.length;
-
-  const brier = count
-    ? history.reduce((sum, item) => {
-        const error =
-          item.probability / 100 - item.outcome;
-
-        return sum + error * error;
-      }, 0) / count
-    : null;
-
-  const accuracy = count
-    ? history.filter(item =>
-        (item.probability >= 50) ===
-        (item.outcome === 1)
-      ).length / count * 100
-    : null;
-
-  res.json({
-    success: true,
-    samples: count,
-    accuracy:
-      accuracy === null
-        ? null
-        : Number(accuracy.toFixed(2)),
-    brierScore:
-      brier === null
-        ? null
-        : Number(brier.toFixed(4)),
-    calibrationReady: count >= 30
-  });
-});
-
-async function scheduler() {
-  try {
-    await refreshFixtures();
-    await updateLiveMatches();
-    settleFinishedMatches();
-  } catch (error) {
-    console.error(
-      "Zamanlayıcı hatası:",
-      error.message
-    );
-  }
-
-  setTimeout(scheduler, POLL_INTERVAL);
-}
-
-app.listen(PORT, () => {
-  console.log(
-    `Goal Radar ${PORT} portunda çalışıyor.`
+  const analyzed = matches.filter(
+    match => match.prediction
   );
 
-  scheduler();
+  res.json({
+    success: true,
+    totalMatches: matches.length,
+    analyzedMatches: analyzed.length,
+    liveMatches: matches.filter(
+      match => isLive(match.status)
+    ).length,
+    matches: analyzed
+  });
 });
+
+// ------------------------------------------
+// SONUÇLAR VE PERFORMANS
+// ------------------------------------------
+
+app.get("/api/results", async (req, res) => {
+  if (!pool) {
+    return res.json({
+      success: false,
+      results: [],
+      message: "Veritabanı bağlantısı yok."
+    });
+  }
+
+  try {
+    const result = await pool.query(`
+      SELECT *
+      FROM prediction_outcomes
+      ORDER BY created_at DESC
+      LIMIT 200
+    `);
+
+    res.json({
+      success: true,
+      total: result.rows.length,
+      results: result.rows
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+app.get("/api/performance", async (req, res) => {
+  try {
+    const performance = await getPerformance();
+
+    res.json({
+      success: true,
+      performance
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+// ------------------------------------------
+// BASİT DURUM PANELİ
+// ------------------------------------------
+
+app.get("/dashboard", (req, res) => {
+  const matches = getPublicMatches();
+
+  const live = matches.filter(
+    match => isLive(match.status)
+  );
+
+  res.type("html").send(`
+    <!DOCTYPE html>
+    <html lang="tr">
+    <head>
+      <meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>Goal Radar</title>
+      <style>
+        body {
+          font-family: Arial, sans-serif;
+          background: #101827;
+          color: white;
+          padding: 20px;
+        }
+        .card {
+          background: #1d293b;
+          padding: 15px;
+          margin: 12px 0;
+          border-radius: 10px;
+        }
+        .green { color: #39d98a; }
+        .red { color: #ff6262; }
+      </style>
+    </head>
+    <body>
+      <h1>Goal Radar</h1>
+      <p>Toplam maç: ${matches.length}</p>
+      <p>Canlı maç: ${live.length}</p>
+      ${live.map(match => `
+        <div class="card">
+          <h3>${escapeHtml(match.homeTeam)} - ${escapeHtml(match.awayTeam)}</h3>
+          <p>${Number(match.homeScore || 0)} - ${Number(match.awayScore || 0)}</p>
+          <p>${Number(match.minute || 0)}'</p>
+          <p class="green">
+            İlk yarı OLUR:
+            ${match.prediction?.firstHalf?.olur ?? "Veri bekleniyor"}%
+          </p>
+          <p class="red">
+            İlk yarı OLMAZ:
+            ${match.prediction?.firstHalf?.olmaz ?? "Veri bekleniyor"}%
+          </p>
+          <p class="green">
+            Kalan maç OLUR:
+            ${match.prediction?.remaining?.olur ?? "Veri bekleniyor"}%
+          </p>
+          <p class="red">
+            Kalan maç OLMAZ:
+            ${match.prediction?.remaining?.olmaz ?? "Veri bekleniyor"}%
+          </p>
+        </div>
+      `).join("")}
+    </body>
+    </html>
+  `);
+});
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(
+    /[&<>"']/g,
+    char => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;"
+    })[char]
+  );
+}
+
+// ------------------------------------------
+// OTOMATİK GÜNCELLEME
+// ------------------------------------------
+
+let fixtureRefreshRunning = false;
+let settlementRunning = false;
+
+async function safeFixtureRefresh() {
+  if (fixtureRefreshRunning) return;
+
+  fixtureRefreshRunning = true;
+
+  try {
+    await loadFixtures();
+  } catch (error) {
+    console.error(
+      "Maç listesi güncellenemedi:",
+      error.message
+    );
+  } finally {
+    fixtureRefreshRunning = false;
+  }
+}
+
+async function safeSettlement() {
+  if (settlementRunning) return;
+
+  settlementRunning = true;
+
+  try {
+    await settleFinishedMatches();
+  } catch (error) {
+    console.error(
+      "Sonuç değerlendirme hatası:",
+      error.message
+    );
+  } finally {
+    settlementRunning = false;
+  }
+}
+
+function scheduler() {
+  safeFixtureRefresh();
+
+  setInterval(
+    safeFixtureRefresh,
+    5 * 60 * 1000
+  );
+
+  setInterval(() => {
+    try {
+      enqueueLiveMatches();
+    } catch (error) {
+      console.error(
+        "Canlı maç kuyruğu hatası:",
+        error.message
+      );
+    }
+  }, 10 * 1000);
+
+  setInterval(
+    safeSettlement,
+    60 * 1000
+  );
+}
+
+// ------------------------------------------
+// SUNUCUYU BAŞLAT
+// ------------------------------------------
+
+async function startServer() {
+  try {
+    await initDatabase();
+
+    const PORT = Number(process.env.PORT || 10000);
+
+    app.listen(PORT, "0.0.0.0", () => {
+      console.log(
+        `Goal Radar ${PORT} portunda çalışıyor.`
+      );
+
+      scheduler();
+    });
+  } catch (error) {
+    console.error(
+      "Sunucu başlatılamadı:",
+      error
+    );
+
+    process.exit(1);
+  }
+}
+
+startServer();
