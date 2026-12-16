@@ -1464,7 +1464,25 @@ app.get("/api/matches/today", (req, res) => {
     matches: result.map(publicMatch)
   });
 });
-
+app.get("/api/sources", (req, res) => {
+  res.json({
+    success: true,
+    sources: {
+      pitchapi: {
+        configured: Boolean(CONFIG.pitchApi.key),
+        ...sourceHealth.pitchapi
+      },
+      goalapi: {
+        configured: Boolean(CONFIG.goalApi.key && CONFIG.goalApi.baseUrl),
+        ...sourceHealth.goalapi
+      },
+      sportapi: {
+        configured: Boolean(CONFIG.sportApi.key && CONFIG.sportApi.baseUrl),
+        ...sourceHealth.sportapi
+      }
+    }
+  });
+});
 app.get("/api/analysis", (req, res) => {
   const result = getSortedMatches();
 
