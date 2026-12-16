@@ -3,11 +3,11 @@
   "version": "3.0.0",
   "private": true,
   "type": "commonjs",
-  "main": "backend/server.js",
-  "scripts": {
-    "start": "node backend/server.js",
-    "check": "node --check backend/server.js"
-  },
+  "main": "server.js",
+"scripts": {
+  "start": "node server.js",
+  "check": "node --check server.js"
+},
   "engines": {
     "node": ">=20"
   },
