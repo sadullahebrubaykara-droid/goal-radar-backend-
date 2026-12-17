@@ -734,11 +734,14 @@ function predictRemainingMatch(stats, m) {
       ? Math.max(0, stats.shotsOnTarget) * 0.30
       : Math.max(0, stats.shots) * 0.10;
 
-  const elapsed = Math.max(
-    1,
-    Math.min(95, Number(m.minute || 0) + Number(m.addedMinute || 0))
-  );
-  const remaining = Math.max(0, 95 - elapsed);
+  const minute = Math.max(0, Number(m.minute || 0));
+  const added = Math.max(0, Number(m.addedMinute || 0));
+  const elapsed = minute + added;
+  // Maç 90+ uzatmadayken canlı statüsü sürdüğü müddetçe
+  // tahmini kısa bir ek pencere açık tut; FT statüsü geldiğinde
+  // finishMatch tahmini kapatır.
+  const expectedEnd = minute >= 90 ? 90 + added + 2 : 95;
+  const remaining = Math.max(0, expectedEnd - elapsed);
 
   if (remaining <= 0) {
     return {
@@ -788,10 +791,12 @@ function predict(stats, m, half) {
       : Math.max(0, stats.shots) * 0.10;
 
   const elapsed = half === 1
-    ? Math.max(1, Math.min(47, m.minute + m.addedMinute))
-    : Math.max(1, Math.min(50, m.minute - 45 + m.addedMinute));
+    ? Math.max(1, m.minute + m.addedMinute)
+    : Math.max(1, m.minute - 45 + m.addedMinute);
 
-  const halfLength = half === 1 ? 47 : 50;
+  const halfLength = half === 1
+    ? (m.minute >= 45 ? 45 + m.addedMinute + 2 : 47)
+    : (m.minute >= 90 ? 45 + m.addedMinute + 2 : 50);
   const remaining = Math.max(0, halfLength - elapsed);
 
   if (remaining <= 0) {
