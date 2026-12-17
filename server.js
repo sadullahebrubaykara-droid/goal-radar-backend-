@@ -62,6 +62,7 @@ const halfTimeScores = new Map();
 const halfTimeStats = new Map();
 const lastPeriod = new Map();
 const sportApiStatsCache = new Map();
+const pitchApiStatsCache = new Map();
 let sportApiStatsDay = new Date().toISOString().slice(0, 10);
 let sportApiStatsCalls = 0;
 
@@ -1439,9 +1440,7 @@ async function analyze(m, live) {
   let sportStats = null;
   const provider = m.provider || 'pitchapi';
   if (!m.backupOnly && provider === 'pitchapi') {
-    const pitchId = m.providerMatchIds?.pitchapi || m.providerMatchId || m.id;
-    try { stats = await pitchGet(`/matches/${enc(pitchId)}/stats`); }
-    catch (error) { state.apiError = error.message; }
+    stats = await fetchPitchApiStats(m);
   }
   // SportAPI uses its own fixture ID and a separate /stats endpoint.
   if (SPORTAPI_KEY && (provider === 'sportapi' || m.providerMatchIds?.sportapi)) {
@@ -1612,6 +1611,21 @@ async function backupRequest(url, headers, label) {
     throw error;
   }
   return body;
+}
+
+async function fetchPitchApiStats(match) {
+  const providerId = String(match.providerMatchIds?.pitchapi || match.providerMatchId || match.id);
+  if (!providerId) return null;
+  const cached = pitchApiStatsCache.get(providerId);
+  if (cached && Date.now() - cached.at < 30 * 1000) return cached.data;
+  try {
+    const data = await pitchGet('/matches/' + enc(providerId) + '/stats');
+    pitchApiStatsCache.set(providerId, { at: Date.now(), data });
+    return data;
+  } catch (error) {
+    state.apiError = error.message;
+    return cached?.data || null;
+  }
 }
 
 async function fetchSportApiStats(match) {
