@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const {
   saveSnapshot,
   resolvePredictions,
+  totalGoals,
   predictionHistory,
   lastSnapshot,
   predictRemainingMatch,
@@ -81,6 +82,38 @@ test('aynı maç için farklı tahmin türleri ayrı geçmiş kayıtları oluşt
     predictionHistory.map(row => row.predictionType),
     ['first_half', 'remaining_match']
   );
+});
+
+test('golden sonra yeni tahmin başlangıç skoru esas alınır', async () => {
+  resetHistory();
+  saveSnapshot(match('goal-reset-1', 0, 0, 35), 'remaining_match', {
+    available: true,
+    olur: 60
+  }, true);
+
+  // Gerçek yenileme döngülerinde bu iki kayıt ayrı zamanlarda oluşur.
+  await new Promise(resolve => setTimeout(resolve, 5));
+
+  saveSnapshot(match('goal-reset-1', 1, 0, 36), 'remaining_match', {
+    available: true,
+    olur: 48
+  }, true);
+
+  assert.deepEqual(
+    predictionHistory.map(row => row.goalsSoFar),
+    [0, 1]
+  );
+
+  resolvePredictions('goal-reset-1', 'remaining_match', 1);
+
+  assert.equal(predictionHistory[0].outcome, true);
+  assert.equal(predictionHistory[1].outcome, false);
+});
+
+test('geçersiz skor toplam gol sayısı olarak kabul edilmez', () => {
+  assert.equal(totalGoals({ homeScore: 'bilinmiyor', awayScore: 1 }), null);
+  assert.equal(totalGoals({ homeScore: '', awayScore: 1 }), null);
+  assert.equal(totalGoals({ homeScore: '2', awayScore: 1 }), 3);
 });
 
 test('maçın kalanına ait tahmin istatistik yoksa kullanılamaz olarak döner', () => {
