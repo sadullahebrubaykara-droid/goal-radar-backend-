@@ -34,6 +34,23 @@ function match(id, homeScore = 0, awayScore = 0, minute = 30) {
   };
 }
 
+test('PitchAPI season results produce a points table and last-five form', () => {
+  const { buildPitchApiTable } = require('../server');
+  const fixtures = [
+    { id: 'r1', home_team: { id: 'a', name: 'Team A' }, away_team: { id: 'b', name: 'Team B' }, score_home: 2, score_away: 0, status: 'finished', time_utc: '2026-12-01T18:00:00Z' },
+    { id: 'r2', home_team: { id: 'b', name: 'Team B' }, away_team: { id: 'c', name: 'Team C' }, score_home: 1, score_away: 1, status: 'finished', time_utc: '2026-12-05T18:00:00Z' },
+    { id: 'r3', home_team: { id: 'a', name: 'Team A' }, away_team: { id: 'c', name: 'Team C' }, score_home: 0, score_away: 1, status: 'finished', time_utc: '2026-12-10T18:00:00Z' }
+  ];
+  const table = buildPitchApiTable(fixtures);
+  assert.equal(table[0].team.name, 'Team C');
+  assert.equal(table[0].points, 4);
+  assert.equal(table[1].team.name, 'Team A');
+  assert.equal(table[1].points, 3);
+  assert.equal(table[1].formGuide, 'WL');
+  assert.equal(table[2].team.name, 'Team B');
+  assert.equal(table[2].points, 1);
+});
+
 test('GOAL API fullTime home-away statistics payload is normalized into team splits', () => {
   const { normalizeGoalApiStats, summarizeMatchStats } = require('../server');
   const m = match('goal-pair-payload');
