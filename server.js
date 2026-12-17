@@ -3240,6 +3240,7 @@ async function buildMatchDetails(match) {
     standings,
     form,
     standingsSource,
+    providerTeamIds: match.providerTeamIds || {},
     updatedAt: now()
   };
   matchDetailsCache.set(match.id, { at: Date.now(), data });
