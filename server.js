@@ -1416,7 +1416,7 @@ app.get('/api/notifications', (req, res) => {
     success: true,
     total: notificationEvents.length,
     events: notificationEvents.slice(-limit).reverse(),
-    delivery: 'FCM sending is not configured'
+    delivery: env.FIREBASE_SERVICE_ACCOUNT_JSON ? 'FCM HTTP v1 enabled' : 'service_account_required'
   });
 });
 
