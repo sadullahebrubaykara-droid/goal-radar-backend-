@@ -1100,17 +1100,40 @@ function calibratePrediction(pred, predictionType) {
 }
 
 function calibrationSummary() {
+  const marketTypes = [
+    'first_half_total', 'first_half_home', 'first_half_away',
+    'second_half_total', 'second_half_home', 'second_half_away'
+  ];
   const rows = predictionHistory.filter(row =>
     row.outcome !== null &&
-    ['first_half_total', 'second_half_total'].includes(row.predictionType)
+    marketTypes.includes(row.predictionType) &&
+    Number.isFinite(Number(row.probability))
   );
   const byMatch = new Map();
+  const byMarket = {};
+  for (const type of marketTypes) {
+    const marketRows = rows.filter(row => row.predictionType === type);
+    const correct = marketRows.filter(row =>
+      (Number(row.probability) >= 50) === Boolean(row.outcome)
+    ).length;
+    const brier = marketRows.length
+      ? marketRows.reduce((sum, row) =>
+          sum + ((Number(row.probability) / 100) - (row.outcome ? 1 : 0)) ** 2, 0
+        ) / marketRows.length
+      : null;
+    byMarket[type] = {
+      resolved: marketRows.length,
+      correct,
+      accuracy: marketRows.length
+        ? Math.round(correct / marketRows.length * 1000) / 10
+        : null,
+      brier
+    };
+  }
   for (const row of rows) {
     if (!byMatch.has(row.matchId)) byMatch.set(row.matchId, []);
     byMatch.get(row.matchId).push(row);
   }
-  // Maç başına tek değerlendirme: o maçın mevcut ilk/ikinci yarı ana gol
-  // tahminlerinin tamamı doğruysa maç bir kez başarılı sayılır.
   const evaluated = [...byMatch.values()].filter(group => group.length > 0);
   const correctMatches = evaluated.filter(group =>
     group.every(row => (Number(row.probability) >= 50) === Boolean(row.outcome))
@@ -1123,18 +1146,18 @@ function calibrationSummary() {
 
   return {
     enabled: true,
-    targetAccuracy: 100,
+    targetAccuracy: 90,
+    targetAccuracyIsGuarantee: false,
     evaluatedMatches: evaluated.length,
     correctMatches,
     measuredAccuracy: evaluated.length
       ? Math.round(correctMatches / evaluated.length * 1000) / 10
       : null,
     resolvedMarkets: rows.length,
+    byMarket,
     brier,
     minimumSamplesPerBand: 20,
-    note: evaluated.length < 30
-      ? 'Maç başına tek başarı sayımı yapılır. Güvenilir oran için daha fazla tamamlanmış maç gerekir.'
-      : 'Doğruluk, her maç için bir kez hesaplanır; geleceğe garanti vermez.'
+    note: '90% hedef değerdir, garanti değildir. Her pazar ayrı kalibre edilir; yeterli örnek oluşmadan model olasılıkları zorla değiştirilmez.'
   };
 }
 
