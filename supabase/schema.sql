@@ -52,3 +52,21 @@ alter table public.goal_radar_notification_devices enable row level security;
 
 -- RLS politikası eklemiyoruz: istemci erişimi kapalı kalır.
 -- Backend'in service_role anahtarı RLS'yi güvenli biçimde aşar.
+
+
+-- Kullanıcı destek talepleri
+create table if not exists public.goal_radar_support_tickets (
+  id uuid primary key,
+  name text not null,
+  email text not null,
+  subject text not null,
+  message text not null,
+  match_id text,
+  status text not null default 'open' check (status in ('open', 'in_progress', 'closed')),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists goal_radar_support_tickets_created_idx
+  on public.goal_radar_support_tickets (created_at desc);
+
+alter table public.goal_radar_support_tickets enable row level security;
