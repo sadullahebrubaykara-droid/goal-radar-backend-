@@ -1558,16 +1558,15 @@ async function analyze(m, live) {
   // a genuine gap in the same provider-matched fixture.
   let sources = [live, stats, sportStats];
   const existingStats = summarizeMatchStats(sources, m);
-  const hasPairedCoreStats = [
-    ['xgHome', 'xgAway'],
-    ['shotsOnTargetHome', 'shotsOnTargetAway'],
-    ['shotsHome', 'shotsAway']
-  ].some(([homeKey, awayKey]) =>
-    existingStats[homeKey] != null && existingStats[awayKey] != null
-  );
+  const hasPairedXg =
+    existingStats.xgHome != null && existingStats.xgAway != null;
+  const hasPairedShotPressure =
+    (existingStats.shotsOnTargetHome != null && existingStats.shotsOnTargetAway != null) ||
+    (existingStats.shotsHome != null && existingStats.shotsAway != null);
+  const needsGoalSupplement = !hasPairedXg || !hasPairedShotPressure;
   if (GOAL_API_KEY &&
       (provider === 'goal' || m.providerMatchIds?.goal) &&
-      !hasPairedCoreStats) {
+      needsGoalSupplement) {
     goalStats = await fetchGoalApiStats(m);
     if (goalStats) sources = [...sources, goalStats];
   }
