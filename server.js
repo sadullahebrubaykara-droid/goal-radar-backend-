@@ -2131,13 +2131,37 @@ app.post('/api/ai/chat', async (req, res) => {
 
     const data = await response.json().catch(() => null);
     if (!response.ok) {
-      console.error('OpenAI Responses API hatası:', response.status,
-        data?.error?.message || 'Ayrıntı yok');
-      return res.status(response.status === 429 ? 503 : 502).json({
+      const providerCode = String(data?.error?.code || '');
+      const providerType = String(data?.error?.type || '');
+      const requestId = response.headers.get('x-request-id') || null;
+
+      console.error('OpenAI Responses API hatası:', JSON.stringify({
+        status: response.status,
+        code: providerCode,
+        type: providerType,
+        requestId,
+        message: data?.error?.message || 'Ayrıntı yok'
+      }));
+
+      if (response.status === 429 &&
+          (providerCode === 'insufficient_quota' ||
+           providerType === 'insufficient_quota')) {
+        return res.status(503).json({
+          success: false,
+          error: 'Yapay zekâ sağlayıcı hesabının kullanım kotası veya faturalandırması yetersiz. Sunucu API hesabının kotası kontrol edilmeli.'
+        });
+      }
+
+      if (response.status === 429) {
+        return res.status(429).json({
+          success: false,
+          error: 'Yapay zekâ servisine kısa sürede çok fazla istek gönderildi. Biraz bekleyip tekrar dene.'
+        });
+      }
+
+      return res.status(502).json({
         success: false,
-        error: response.status === 429
-          ? 'Yapay zekâ kullanım limiti dolu. Biraz sonra tekrar dene.'
-          : 'Yapay zekâ şu anda yanıt veremiyor.'
+        error: 'Yapay zekâ şu anda yanıt veremiyor.'
       });
     }
 
