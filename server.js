@@ -1645,18 +1645,24 @@ async function refreshLive() {
       .sort((a, b) => Number(isLive(b)) - Number(isLive(a)));
 
     for (const previous of candidates) {
-      const cutoff = Date.now() - 60000;
-      while (liveRequestTimestamps.length &&
-        liveRequestTimestamps[0] < cutoff) {
-        liveRequestTimestamps.shift();
+      const alreadyLive = isLive(previous);
+      if (alreadyLive) {
+        const cutoff = Date.now() - 60000;
+        while (liveRequestTimestamps.length &&
+          liveRequestTimestamps[0] < cutoff) {
+          liveRequestTimestamps.shift();
+        }
+        if (liveRequestTimestamps.length >= 45) break;
+        liveRequestTimestamps.push(Date.now());
       }
-      if (liveRequestTimestamps.length >= 45) break;
-      liveRequestTimestamps.push(Date.now());
 
       try {
-        const live = await pitchGet(
-          `/matches/${enc(previous.id)}/live`
-        );
+        // Upcoming/recent fixtures use the general match endpoint for status
+        // discovery. Only confirmed live matches consume the 60/min live quota.
+        const endpoint = alreadyLive
+          ? `/matches/${enc(previous.id)}/live`
+          : `/matches/${enc(previous.id)}`;
+        const live = await pitchGet(endpoint);
 
         const status = norm(pick(
           live?.status,
