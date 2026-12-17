@@ -942,7 +942,7 @@ async function analyze(m, live) {
       scoreChanged || periodChanged
     );
 
-    if (scoreChanged || periodChanged) {
+    if (scoreChanged || periodChanged || previousHalf == null) {
       pushBounded(notificationEvents, {
         type: 'prediction_update',
         matchId: m.id,
@@ -954,7 +954,9 @@ async function analyze(m, live) {
 
       const title = scoreChanged
         ? 'Gol oldu — tahmin yenilendi'
-        : 'Yeni dönem tahmini';
+        : previousHalf == null
+          ? 'Yeni canlı maç tahmini'
+          : 'Yeni dönem tahmini';
       const body = m.home + ' ' + m.homeScore + '-' + m.awayScore + ' ' +
         m.away + ' • ' + m.minute + '’ • Kalan sürede gol: %' +
         activePrediction.olur;
