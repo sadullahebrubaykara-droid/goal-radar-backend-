@@ -528,9 +528,9 @@ function combineMatchStats(sources) {
     // Prefer explicit first/second-half totals. If the provider only
     // supplies match-level statistics, use those rather than hiding
     // a usable remaining-match estimate.
-    combined[key] = a == null && b == null
-      ? (overall[key] ?? null)
-      : (a || 0) + (b || 0);
+    combined[key] = a != null && b != null
+      ? a + b
+      : (overall[key] ?? (a ?? b ?? null));
   }
 
   return combined;
