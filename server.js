@@ -3344,7 +3344,20 @@ async function fetchPitchApiStandings(match) {
   if (!season) {
     try {
       const league = unwrap(await pitchGet('/leagues/' + enc(leagueId)));
-      const value = pick(league?.current_season, league?.currentSeason, league?.season, null);
+      const seasons = Array.isArray(league?.seasons) ? league.seasons : [];
+      const currentSeason = seasons.find(item =>
+        item?.is_current === true || item?.isCurrent === true || item?.current === true
+      ) || seasons[0];
+      const value = pick(
+        league?.current_season,
+        league?.currentSeason,
+        league?.season,
+        currentSeason?.season,
+        currentSeason?.name,
+        currentSeason?.label,
+        currentSeason?.year,
+        null
+      );
       season = value && typeof value === 'object'
         ? pick(value.name, value.label, value.year, null)
         : value;
