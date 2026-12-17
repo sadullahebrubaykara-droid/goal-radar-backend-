@@ -10,6 +10,7 @@ const {
   lastSnapshot,
   predictRemainingMatch,
   currentHalf,
+  hasReliableHalfTimeBoundary,
   combineMatchStats,
   halfStats
 } = require('../server');
@@ -85,6 +86,13 @@ test('aynı maç için farklı tahmin türleri ayrı geçmiş kayıtları oluşt
 test('maçın kalanına ait tahmin istatistik yoksa kullanılamaz olarak döner', () => {
   const prediction = predictRemainingMatch({}, match('no-stats'));
   assert.equal(prediction.available, false);
+});
+
+test('ilk yarı skoru yalnızca gerçek devre arası gözlemlenince sonuçlandırılır', () => {
+  assert.equal(hasReliableHalfTimeBoundary(0, 1), true);
+  assert.equal(hasReliableHalfTimeBoundary(2, 0), true);
+  assert.equal(hasReliableHalfTimeBoundary(2, 1), false);
+  assert.equal(hasReliableHalfTimeBoundary(2, null), false);
 });
 
 test('devre durumları doğru sınıflandırılır', () => {
