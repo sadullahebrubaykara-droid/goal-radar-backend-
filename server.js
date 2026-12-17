@@ -1711,6 +1711,10 @@ module.exports = {
   predict,
   predictRemainingMatch,
   combineMatchStats,
+  saveSnapshot,
+  resolvePredictions,
+  predictionHistory,
+  lastSnapshot,
   refreshFixtures,
   refreshLive
 };
