@@ -445,6 +445,36 @@ function extractStats(node, out, side = '', depth = 0) {
   }
 }
 
+
+function summarizeMatchStats(sources) {
+  const result = {};
+
+  for (const source of sources) {
+    if (!source) continue;
+
+    const found = {};
+    extractStats(source, found);
+
+    for (const stat of Object.keys(STAT_NAMES)) {
+      if (result[stat] != null) continue;
+
+      const home = found[stat + 'Home'];
+      const away = found[stat + 'Away'];
+      const total = home != null || away != null
+        ? (home || 0) + (away || 0)
+        : found[stat];
+
+      if (total != null) {
+        result[stat] = total;
+        if (home != null) result[stat + 'Home'] = home;
+        if (away != null) result[stat + 'Away'] = away;
+      }
+    }
+  }
+
+  return result;
+}
+
 function halfStats(sources, half) {
   const out = {
     shots: null,
@@ -784,6 +814,7 @@ async function analyze(m, live) {
     firstHalf,
     secondHalf,
     remainingMatch,
+    statistics: summarizeMatchStats(sources),
     updatedAt: now(),
     dataFreshness: live?.stale === true
       ? 'provider_stale'
@@ -1398,11 +1429,7 @@ app.get('/api/matches/:matchId/statistics', (req, res) => {
     firstHalf: analysis?.firstHalf || null,
     secondHalf: analysis?.secondHalf || null,
     remainingMatch: analysis?.remainingMatch || null,
-    statistics: {
-      firstHalf: analysis?.firstHalf || null,
-      secondHalf: analysis?.secondHalf || null,
-      remainingMatch: analysis?.remainingMatch || null
-    },
+    statistics: analysis?.statistics || {},
     updatedAt: analysis?.updatedAt || null
   });
 });
