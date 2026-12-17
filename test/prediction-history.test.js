@@ -39,7 +39,7 @@ test('maçın kalanına ait tahmin maç sonu toplam skoruyla çözülür', () =>
   saveSnapshot(match('remaining-1'), 'remaining_match', {
     available: true,
     olur: 64.2
-  }, true);
+  }, 0);
 
   resolvePredictions('remaining-1', 'remaining_match', 1);
 
