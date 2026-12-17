@@ -1857,6 +1857,22 @@ app.get('/health', (req, res) => {
     uptime: Math.round(process.uptime()),
     match_count: list.length,
     live_count: liveList.length,
+    live_discovery: {
+      candidate_count: [...matches.values()].filter(isCandidate).length,
+      scheduled_candidates: [...matches.values()].filter(m => isCandidate(m) && !isLive(m)).length,
+      live_candidates: [...matches.values()].filter(isLive).length,
+      recently_checked: [...matches.values()].filter(m => m.lastProviderCheckAt && Date.now() - Date.parse(m.lastProviderCheckAt) < 5 * 60 * 1000).length,
+      sample: [...matches.values()].filter(isCandidate).slice(0, 12).map(m => ({
+        id: m.id,
+        home: m.home,
+        away: m.away,
+        status: m.status,
+        live: m.live,
+        minute: m.minute,
+        kickoff: m.kickoff,
+        lastProviderCheckAt: m.lastProviderCheckAt || null
+      }))
+    },
     analyzed_count: analyses.size,
     usable_prediction_count: usable.length,
     prediction_history_count: predictionHistory.length,
