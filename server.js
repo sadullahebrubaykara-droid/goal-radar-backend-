@@ -18,7 +18,9 @@ const SUPABASE_SERVICE_ROLE_KEY = String(
 
 
 const FIXTURE_MS = 180000;
-const LIVE_MS = 75000;
+// Canlı skor/gol kontrolü: her turdan sonra en fazla 15 sn bekle.
+// Çok sayıda canlı maçta PitchAPI istek limiti nedeniyle tur daha uzun sürebilir.
+const LIVE_MS = 15000;
 const PREMATCH_MS = 900000;
 const REQUEST_GAP_MS = 1100;
 const HISTORY_LIMIT = 5000;
