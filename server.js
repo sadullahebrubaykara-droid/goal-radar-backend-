@@ -653,29 +653,30 @@ function pushBounded(list, item, limit = HISTORY_LIMIT) {
   }
 }
 
-function saveSnapshot(m, half, pred, force = false) {
+function saveSnapshot(m, predictionType, pred, force = false) {
   if (!pred?.available) return;
 
-  const key = `${m.id}:${half}`;
+  const half = predictionType === 'first_half'
+    ? 1
+    : predictionType === 'second_half'
+      ? 2
+      : 3;
+  const key = `${m.id}:${predictionType}`;
   const goals = totalGoals(m);
 
   if (goals == null) return;
 
   const previous = lastSnapshot.get(key);
-
-  if (
-    !force &&
-    previous &&
-    Date.now() - previous < 120000
-  ) return;
+  if (!force && previous && Date.now() - previous < 120000) return;
 
   const row = {
-    id: `${m.id}:${half}:${Date.now()}`,
+    id: `${m.id}:${predictionType}:${Date.now()}`,
     matchId: m.id,
     home: m.home,
     away: m.away,
     league: m.league,
     half,
+    predictionType,
     minute: m.minute,
     addedMinute: m.addedMinute,
     score: `${m.homeScore}-${m.awayScore}`,
@@ -689,15 +690,17 @@ function saveSnapshot(m, half, pred, force = false) {
   lastSnapshot.set(key, Date.now());
 }
 
-function resolveHalf(matchId, half, finalGoals) {
+function resolvePredictions(matchId, predictionType, finalTotalGoals) {
   for (const row of predictionHistory) {
     if (
       row.matchId !== matchId ||
-      row.half !== half ||
+      row.predictionType !== predictionType ||
       row.outcome !== null
     ) continue;
 
-    row.outcome = finalGoals > row.goalsSoFar;
+    // Her tahmin, tahmin anındaki toplam skor ile ilgili dönemin
+    // sonundaki toplam skoru karşılaştırır.
+    row.outcome = finalTotalGoals > row.goalsSoFar;
     row.resolvedAt = now();
   }
 }
@@ -720,10 +723,11 @@ function finishMatch(m) {
     const halfGoals = halfTimeGoals.get(m.id);
 
     if (halfGoals != null) {
-      resolveHalf(m.id, 2, goals - halfGoals);
+      resolvePredictions(m.id, 'first_half', halfGoals);
     }
 
-    resolveHalf(m.id, 1, halfGoals ?? goals);
+    resolvePredictions(m.id, 'second_half', goals);
+    resolvePredictions(m.id, 'remaining_match', goals);
   }
 
   const result = {
@@ -899,7 +903,7 @@ async function analyze(m, live) {
       halfTimeGoals.set(m.id, goals);
     }
 
-    resolveHalf(m.id, 1, halfTimeGoals.get(m.id));
+    resolvePredictions(m.id, 'first_half', halfTimeGoals.get(m.id));
   }
 
   const analysis = {
@@ -937,8 +941,17 @@ async function analyze(m, live) {
   if (activePrediction?.available) {
     saveSnapshot(
       m,
-      half,
+      half === 1 ? 'first_half' : 'second_half',
       activePrediction,
+      scoreChanged || periodChanged
+    );
+  }
+
+  if (remainingMatch?.available) {
+    saveSnapshot(
+      m,
+      'remaining_match',
+      remainingMatch,
       scoreChanged || periodChanged
     );
   }
