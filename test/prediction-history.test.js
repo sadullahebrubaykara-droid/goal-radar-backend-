@@ -72,6 +72,55 @@ test('ilk yarı gol tahmini devre arasındaki toplam skorla çözülür', () => 
   assert.equal(predictionHistory[0].outcome, true);
 });
 
+test('ev sahibi ve deplasman gol olasılıkları ayrı hesaplanır, birbirini tamamlamaz', () => {
+  const prediction = require('../server').predictHalfMarkets({
+    xg: 2,
+    xgHome: 1.8,
+    xgAway: 0.2
+  }, match('team-probabilities', 0, 0, 30), 1);
+
+  assert.equal(prediction.home.available, true);
+  assert.equal(prediction.away.available, true);
+  assert.notEqual(prediction.home.olur, prediction.away.olur);
+  assert.notEqual(
+    Math.round((prediction.home.olur + prediction.away.olur) * 10) / 10,
+    100
+  );
+  assert.equal(prediction.home.conditionalOnGoal, undefined);
+  assert.equal(prediction.home.olmaz, Math.round((100 - prediction.home.olur) * 10) / 10);
+});
+
+test('takım istatistiği yoksa ev/deplasman gol tahmini uydurulmaz', () => {
+  const prediction = require('../server').predictHalfMarkets({
+    xg: 1.2
+  }, match('team-stats-missing', 0, 0, 30), 1);
+
+  assert.equal(prediction.home.available, false);
+  assert.equal(prediction.away.available, false);
+});
+
+test('GOAL API takım istatistikleri ev/deplasman olarak ayrıştırılır', () => {
+  const { normalizeGoalApiStats, summarizeMatchStats } = require('../server');
+  const normalized = normalizeGoalApiStats({
+    statistics: [
+      { team: { name: 'Ev Sahibi' }, statistics: [
+        { type: 'Total Shots', value: 8 },
+        { type: 'Shots on Goal', value: 3 }
+      ]},
+      { team: { name: 'Deplasman' }, statistics: [
+        { type: 'Total Shots', value: 4 },
+        { type: 'Shots on Goal', value: 1 }
+      ]}
+    ]
+  }, match('goal-api-stats', 0, 0, 30));
+
+  const summary = summarizeMatchStats([normalized]);
+  assert.equal(summary.shotsHome, 8);
+  assert.equal(summary.shotsAway, 4);
+  assert.equal(summary.shotsOnTargetHome, 3);
+  assert.equal(summary.shotsOnTargetAway, 1);
+});
+
 test('aynı maçın ilk ve ikinci yarı pazarları ayrı kayıt oluşturur', () => {
   resetHistory();
   const m = match('types-1');
