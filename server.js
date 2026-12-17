@@ -434,9 +434,9 @@ function normalizeMatch(raw) {
   const id = pick(raw.id, raw.match_id, raw.fixture_id);
   if (id == null) return null;
 
-  const home = pick(raw.home_team, raw.home, raw.homeTeam, {});
-  const away = pick(raw.away_team, raw.away, raw.awayTeam, {});
-  const league = pick(raw.league, raw.competition, {});
+  const home = pick(raw.home_team, raw.home, raw.homeTeam, raw.homeTeamName, {});
+  const away = pick(raw.away_team, raw.away, raw.awayTeam, raw.awayTeamName, {});
+  const league = pick(raw.league, raw.competition, raw.leagueName, raw.competition_name, {});
   const competition = pick(raw.competition, raw.tournament, {});
   const country = pick(
     raw.country,
@@ -481,6 +481,7 @@ function normalizeMatch(raw) {
     raw.score_home,
     raw.home_score,
     raw.homeScore,
+    raw.homeTeamScore,
     raw.scores?.home
   );
 
@@ -488,6 +489,7 @@ function normalizeMatch(raw) {
     raw.score_away,
     raw.away_score,
     raw.awayScore,
+    raw.awayTeamScore,
     raw.scores?.away
   );
 
@@ -499,6 +501,7 @@ function normalizeMatch(raw) {
     id: String(id),
     league: teamName(league) ||
       raw.league_name ||
+      raw.leagueName ||
       raw.competition_name ||
       '',
     country: countryName,
@@ -511,7 +514,7 @@ function normalizeMatch(raw) {
     awayImage: away?.image_url || away?.image || raw.away_image || null,
     homeScore: homeScore == null ? null : Number(homeScore),
     awayScore: awayScore == null ? null : Number(awayScore),
-    status: norm(pick(raw.status, clock.period, raw.period, 'scheduled')),
+    status: norm(pick(raw.status, raw.matchStatus, clock.period, raw.period, raw.matchPeriod, 'scheduled')),
     live: raw.live === true,
     minute: Math.max(0, parsed.minute),
     addedMinute: Math.max(
@@ -573,7 +576,9 @@ function currentHalf(m, live) {
   const rawPeriod = pick(
     clock.period,
     live?.period,
+    live?.matchPeriod,
     live?.status,
+    live?.matchStatus,
     m.status
   );
 
@@ -2588,8 +2593,10 @@ app.get('/health/sportmonks', (req, res) => {
   res.json({
     success: true,
     status: state.apiError ? 'degraded' : 'healthy',
-    provider: 'PitchAPI',
+    provider: 'multi_provider',
     pitchapi_configured: Boolean(API_KEY),
+    goal_api_status: providerStatus.goal,
+    sportapi_status: providerStatus.sportapi,
     match_count: list.length,
     live_count: liveList.length,
     analyzed_count: analyses.size,
