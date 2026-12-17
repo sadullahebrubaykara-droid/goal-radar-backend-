@@ -1548,26 +1548,31 @@ async function analyze(m, live) {
   if (!m.backupOnly && provider === 'pitchapi') {
     stats = await fetchPitchApiStats(m);
   }
-  // Backup statistics may fill gaps for a PitchAPI-primary fixture, but
-  // provider IDs are kept separate so stats can never be attached by name alone.
-  if (SPORTAPI_KEY && (provider === 'sportapi' || m.providerMatchIds?.sportapi)) {
+
+  let sources = [live, stats];
+  const hasPairedCoreStats = summary => {
+    const hasXg = summary.xgHome != null && summary.xgAway != null;
+    const hasShotPressure =
+      (summary.shotsOnTargetHome != null && summary.shotsOnTargetAway != null) ||
+      (summary.shotsHome != null && summary.shotsAway != null);
+    return hasXg && hasShotPressure;
+  };
+
+  // Provider order: PitchAPI first, then SportAPI, then GOAL API.
+  // A backup is queried only if the sources already collected do not contain
+  // paired xG and shot-pressure data for both teams.
+  let currentStats = summarizeMatchStats(sources, m);
+  if (SPORTAPI_KEY &&
+      (provider === 'sportapi' || m.providerMatchIds?.sportapi) &&
+      !hasPairedCoreStats(currentStats)) {
     sportStats = await fetchSportApiStats(m);
+    if (sportStats) sources = [...sources, sportStats];
+    currentStats = summarizeMatchStats(sources, m);
   }
 
-  // Avoid spending GOAL API quota when the primary live/stat source already
-  // has paired home/away xG, shots-on-target, or shots. Fetch it only to fill
-  // a genuine gap in the same provider-matched fixture.
-  let sources = [live, stats, sportStats];
-  const existingStats = summarizeMatchStats(sources, m);
-  const hasPairedXg =
-    existingStats.xgHome != null && existingStats.xgAway != null;
-  const hasPairedShotPressure =
-    (existingStats.shotsOnTargetHome != null && existingStats.shotsOnTargetAway != null) ||
-    (existingStats.shotsHome != null && existingStats.shotsAway != null);
-  const needsGoalSupplement = !hasPairedXg || !hasPairedShotPressure;
   if (GOAL_API_KEY &&
       (provider === 'goal' || m.providerMatchIds?.goal) &&
-      needsGoalSupplement) {
+      !hasPairedCoreStats(currentStats)) {
     goalStats = await fetchGoalApiStats(m);
     if (goalStats) sources = [...sources, goalStats];
   }
