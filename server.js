@@ -67,6 +67,7 @@ const goalApiStatsCache = new Map();
 const matchDetailsCache = new Map();
 const goalLeagueLookupCache = new Map();
 const goalLeagueDetailsCache = new Map();
+let goalLeaguesCache = { at: 0, rows: [] };
 let goalApiStatsDay = new Date().toISOString().slice(0, 10);
 let goalApiStatsCalls = 0;
 let sportApiStatsDay = new Date().toISOString().slice(0, 10);
@@ -3098,6 +3099,38 @@ app.get('/api/matches/live', (req, res) => {
 });
 
 // Tek maçın analizi
+async function fetchGoalLeagues() {
+  if (goalLeaguesCache.rows.length &&
+      Date.now() - goalLeaguesCache.at < 24 * 60 * 60 * 1000) {
+    return goalLeaguesCache.rows;
+  }
+
+  const rows = [];
+  const seen = new Set();
+  let offset = 0;
+  for (let page = 0; page < 10; page++) {
+    const body = await backupRequest(
+      'https://api.goal-api.com/v1/leagues?limit=100&offset=' + offset,
+      { Authorization: 'Bearer ' + GOAL_API_KEY },
+      'GOAL API league catalogue'
+    );
+    const pageRows = unwrapList(body);
+    if (!pageRows.length) break;
+    for (const row of pageRows) {
+      const id = String(row.id || row.league_id || '');
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      rows.push(row);
+    }
+    const pagination = body?.pagination || body?.data?.pagination || {};
+    if (pagination.hasMore !== true || rows.length >= 1000) break;
+    offset += pageRows.length;
+  }
+
+  goalLeaguesCache = { at: Date.now(), rows };
+  return rows;
+}
+
 async function resolveGoalLeagueId(match) {
   const known = match.providerLeagueIds?.goal;
   if (known) return String(known);
@@ -3105,15 +3138,10 @@ async function resolveGoalLeagueId(match) {
 
   const cacheKey = (match.country + '|' + match.league).toLocaleLowerCase('tr-TR');
   const cached = goalLeagueLookupCache.get(cacheKey);
-  if (cached && Date.now() - cached.at < 24 * 60 * 60 * 1000) return cached.id;
+  if (cached && Date.now() - cached.at < (cached.id ? 24 : 6) * 60 * 60 * 1000) return cached.id;
 
   try {
-    const body = await backupRequest(
-      'https://api.goal-api.com/v1/leagues',
-      { Authorization: 'Bearer ' + GOAL_API_KEY },
-      'GOAL API league lookup'
-    );
-    const rows = unwrapList(body);
+    const rows = await fetchGoalLeagues();
     const targetName = norm(match.league);
     const targetCountry = norm(match.country);
     const exact = rows.find(row =>
