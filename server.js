@@ -1811,6 +1811,16 @@ app.get('/api/performance', (req, res) => {
   });
 });
 
+// Yapay zekâ servis durumunu Android uygulamasına bildirir.
+app.get('/api/ai/health', (req, res) => {
+  res.json({
+    success: true,
+    endpoint: '/api/ai/chat',
+    configured: Boolean(String(env.OPENAI_API_KEY || '').trim()),
+    model: String(env.OPENAI_MODEL || 'gpt-6.1-terra').trim()
+  });
+});
+
 app.post('/api/ai/chat', async (req, res) => {
   const aiNow = Date.now();
   const aiWindow = aiRequestWindows.get(req.ip) || [];
