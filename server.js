@@ -957,9 +957,13 @@ async function analyze(m, live) {
         : previousHalf == null
           ? 'Yeni canlı maç tahmini'
           : 'Yeni dönem tahmini';
+      const periodLabel = half === 1 ? 'İlk yarı' : 'İkinci yarı';
+      const remainingText = remainingMatch?.available
+        ? ' • Maçın kalanı: %' + remainingMatch.olur
+        : '';
       const body = m.home + ' ' + m.homeScore + '-' + m.awayScore + ' ' +
-        m.away + ' • ' + m.minute + '’ • Kalan sürede gol: %' +
-        activePrediction.olur;
+        m.away + ' • ' + m.minute + '’ • ' + periodLabel + ': %' +
+        activePrediction.olur + remainingText;
       sendPushNotification(title, body, {
         type: scoreChanged ? 'goal_prediction_update' : 'prediction_update',
         matchId: m.id,
