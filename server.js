@@ -19,6 +19,7 @@ const SUPABASE_SERVICE_ROLE_KEY = String(
 
 const FIXTURE_MS = 180000;
 const LIVE_MS = 75000;
+const PREMATCH_MS = 900000;
 const REQUEST_GAP_MS = 1100;
 const HISTORY_LIMIT = 5000;
 
@@ -39,6 +40,7 @@ const LIVE = [
 const matches = new Map();
 const analyses = new Map();
 const completed = new Map();
+const preMatchAnalyses = new Map();
 const predictionHistory = [];
 const resultHistory = [];
 const notificationEvents = [];
@@ -1307,6 +1309,71 @@ async function refreshFixtures() {
   state.lastFixtureError = null;
 }
 
+async function refreshPreMatch() {
+  const horizon = Date.now() + 24 * 60 * 60 * 1000;
+  const candidates = [...matches.values()].filter(m => {
+    const start = startOf(m);
+    return !isOver(m) && !isLive(m) && start != null &&
+      start >= Date.now() - 10 * 60 * 1000 && start <= horizon;
+  });
+
+  for (const match of candidates) {
+    const cached = preMatchAnalyses.get(match.id);
+    const cachedAt = Date.parse(cached?.updatedAt || '');
+    const cacheWindow = cached?.available ? 6 * 60 * 60 * 1000 : 30 * 60 * 1000;
+    if (Number.isFinite(cachedAt) && Date.now() - cachedAt < cacheWindow) continue;
+
+    try {
+      const raw = await pitchGet('/matches/' + enc(match.id) + '/h2h');
+      const recent = Array.isArray(raw?.recent_matches)
+        ? raw.recent_matches.filter(item =>
+            item?.finished === true &&
+            item.score_home != null &&
+            item.score_away != null
+          )
+        : [];
+
+      const goals = recent.map(item =>
+        Number(item.score_home) + Number(item.score_away)
+      ).filter(Number.isFinite);
+      const count = goals.length;
+      const over15 = goals.filter(value => value >= 2).length;
+      const over25 = goals.filter(value => value >= 3).length;
+      const bothScored = recent.filter(item =>
+        Number(item.score_home) > 0 && Number(item.score_away) > 0
+      ).length;
+      const total = Number(raw?.total_matches || count);
+      const homeWins = Number(raw?.home_wins || 0);
+      const draws = Number(raw?.draws || 0);
+      const awayWins = Number(raw?.away_wins || 0);
+
+      preMatchAnalyses.set(match.id, {
+        available: count > 0,
+        sampleSize: count,
+        totalMeetings: total,
+        homeWins,
+        draws,
+        awayWins,
+        averageGoals: count
+          ? Math.round(goals.reduce((sum, value) => sum + value, 0) / count * 100) / 100
+          : null,
+        over15Percent: count ? Math.round(over15 / count * 1000) / 10 : null,
+        over25Percent: count ? Math.round(over25 / count * 1000) / 10 : null,
+        bothTeamsScoredPercent: count ? Math.round(bothScored / count * 1000) / 10 : null,
+        calibrated: false,
+        updatedAt: now()
+      });
+    } catch (error) {
+      preMatchAnalyses.set(match.id, {
+        available: false,
+        reason: 'Geçmiş karşılaşma verisi alınamadı: ' + error.message,
+        updatedAt: now()
+      });
+      if (error.status === 429) break;
+    }
+  }
+}
+
 async function refreshLive() {
   if (refreshBusy) return;
 
@@ -1477,7 +1544,8 @@ app.use((req, res, next) => {
 function matchView(m) {
   return {
     ...m,
-    analysis: analyses.get(m.id) || null
+    analysis: analyses.get(m.id) || null,
+    preMatchAnalysis: preMatchAnalyses.get(m.id) || null
   };
 }
 
@@ -1835,6 +1903,7 @@ app.get('/api/analysis/:matchId', (req, res) => {
     statistics: analysis?.statistics || null,
     firstHalfPrediction: analysis?.firstHalf || null,
     remainingMatchPrediction: analysis?.remainingMatch || null,
+    preMatchAnalysis: preMatchAnalyses.get(id) || null,
     updatedAt: analysis?.updatedAt || null
   });
 });
@@ -1971,6 +2040,7 @@ async function start() {
   await restorePersistentState();
   await runLoop(refreshFixtures, FIXTURE_MS, 'fixtures');
   await runLoop(refreshLive, LIVE_MS, 'live');
+  await runLoop(refreshPreMatch, PREMATCH_MS, 'prematch');
 }
 
 if (require.main === module) {
@@ -1989,5 +2059,6 @@ module.exports = {
   predictionHistory,
   lastSnapshot,
   refreshFixtures,
-  refreshLive
+  refreshLive,
+  refreshPreMatch
 };
