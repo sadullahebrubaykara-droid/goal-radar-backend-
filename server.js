@@ -1231,9 +1231,18 @@ function saveSnapshot(m, predictionType, pred, baseline = null) {
   if (!pred?.available) return;
   const half = predictionType.startsWith('first_half') ? 1
     : predictionType.startsWith('second_half') ? 2 : 3;
-  const key = `${m.id}:${predictionType}`;
   const goals = baseline == null ? totalGoals(m) : baseline;
-  if (goals == null || lastSnapshot.has(key)) return;
+  if (goals == null) return;
+
+  // Record a fresh forecast every five match-minutes and immediately after
+  // any score change. This gives calibration a sequence of real forecasts,
+  // rather than permanently retaining only the first forecast per half.
+  const minute = Math.max(0, Number(m.minute || 0));
+  const added = Math.max(0, Number(m.addedMinute || 0));
+  const minuteBucket = Math.floor((minute + added / 10) / 5);
+  const score = `${m.homeScore}-${m.awayScore}`;
+  const key = `${m.id}:${predictionType}:${minuteBucket}:${score}`;
+  if (lastSnapshot.has(key)) return;
 
   const row = {
     id: `${m.id}:${predictionType}:${crypto.randomUUID()}`,
@@ -1243,9 +1252,9 @@ function saveSnapshot(m, predictionType, pred, baseline = null) {
     league: m.league,
     half,
     predictionType,
-    minute: m.minute,
-    addedMinute: m.addedMinute,
-    score: `${m.homeScore}-${m.awayScore}`,
+    minute,
+    addedMinute: added,
+    score,
     goalsSoFar: goals,
     probability: pred.olur,
     outcome: null,
