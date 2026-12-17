@@ -1429,7 +1429,7 @@ async function load(){
     document.getElementById('list').innerHTML=(d.matches||[]).map(m=>{
       const a=m.analysis||{};
       const id='m'+esc(m.id);
-      return '<details id="'+id+'"><summary>'+esc(m.home)+' '+esc(m.homeScore)+' - '+esc(m.awayScore)+' '+esc(m.away)+' ('+esc(m.minute)+'’'+(m.addedMinute?'+'+esc(m.addedMinute):'')+')</summary><p>'+esc(m.league)+'</p>'+prediction('İlk yarı',a.firstHalf)+prediction('Maçın kalanında',a.secondHalf)+'<p class="muted">'+esc(a.modelNotice||'')+'</p></details>';
+      return '<details id="'+id+'"><summary>'+esc(m.home)+' '+esc(m.homeScore)+' - '+esc(m.awayScore)+' '+esc(m.away)+' ('+esc(m.minute)+'’'+(m.addedMinute?'+'+esc(m.addedMinute):'')+')</summary><p>'+esc(m.league)+'</p>'+prediction('İlk yarı',a.firstHalf)+prediction('Maçın kalanında',a.remainingMatch||a.secondHalf)+'<p class="muted">'+esc(a.modelNotice||'')+'</p></details>';
     }).join('')||'<p>Şu an canlı maç yok.</p>';
     opened.forEach(id=>{
       const el=document.getElementById(id);
