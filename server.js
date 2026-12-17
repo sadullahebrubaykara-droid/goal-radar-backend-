@@ -48,6 +48,7 @@ const notificationTokens = new Map();
 const lastScore = new Map();
 const lastSnapshot = new Map();
 const halfTimeGoals = new Map();
+const halfTimeScores = new Map();
 const lastPeriod = new Map();
 
 const state = {
@@ -816,9 +817,9 @@ function summarizeMatchStats(sources) {
 
 function halfStats(sources, half) {
   const out = {
-    shots: null,
-    shotsOnTarget: null,
-    xg: null
+    shots: null, shotsHome: null, shotsAway: null,
+    shotsOnTarget: null, shotsOnTargetHome: null, shotsOnTargetAway: null,
+    xg: null, xgHome: null, xgAway: null
   };
 
   for (const source of sources) {
@@ -833,15 +834,14 @@ function halfStats(sources, half) {
     const found = {};
     extractStats(node, found);
 
-    for (const stat of Object.keys(out)) {
+    for (const stat of ['shots', 'shotsOnTarget', 'xg']) {
       const home = found[stat + 'Home'];
       const away = found[stat + 'Away'];
-
-      const value =
-        home != null || away != null
-          ? (home || 0) + (away || 0)
-          : found[stat];
-
+      if (home != null) out[stat + 'Home'] = home;
+      if (away != null) out[stat + 'Away'] = away;
+      const value = home != null || away != null
+        ? (home || 0) + (away || 0)
+        : found[stat];
       if (value != null) out[stat] = value;
     }
   }
@@ -986,6 +986,46 @@ function predict(stats, m, half) {
   };
 }
 
+function poissonGoalProbability(xg, elapsed, remaining) {
+  if (remaining <= 0) return 0;
+  const rate = (Math.max(0, xg) + 0.18) / (Math.max(1, elapsed) + 12);
+  return Math.max(0.01, Math.min(0.99, 1 - Math.exp(-rate * remaining)));
+}
+
+function predictHalfMarkets(stats, m, half) {
+  const elapsed = half === 1
+    ? Math.max(1, Math.min(45, Number(m.minute || 0)) + Number(m.addedMinute || 0))
+    : Math.max(1, Math.min(45, Number(m.minute || 0) - 45) + Number(m.addedMinute || 0));
+  const remaining = Math.max(0, 47 - elapsed);
+  const unavailable = reason => ({ available: false, reason });
+  if (remaining <= 0) {
+    const closed = unavailable('Bu yarının süresi tamamlandı.');
+    return { total: closed, home: closed, away: closed };
+  }
+  const teamXg = side => {
+    const xg = stats['xg' + side];
+    const target = stats['shotsOnTarget' + side];
+    const shots = stats['shots' + side];
+    if (xg != null) return Math.max(0, xg);
+    if (target != null) return Math.max(0, target) * 0.30;
+    if (shots != null) return Math.max(0, shots) * 0.10;
+    return null;
+  };
+  const totalXg = stats.xg != null ? Math.max(0, stats.xg)
+    : stats.shotsOnTarget != null ? Math.max(0, stats.shotsOnTarget) * 0.30
+    : stats.shots != null ? Math.max(0, stats.shots) * 0.10 : null;
+  const make = (xg, label) => {
+    const olur = Math.round(poissonGoalProbability(xg, elapsed, remaining) * 1000) / 10;
+    return { available: true, half, olur, olmaz: Math.round((100 - olur) * 10) / 10,
+      remainingMinutes: remaining, method: label, provisional: true, calibrated: false };
+  };
+  return {
+    total: totalXg == null ? unavailable('Bu devre için gerçek şut/xG verisi yok.') : make(totalXg, 'Devre toplam xG/şut'),
+    home: teamXg('Home') == null ? unavailable('Ev sahibi takımın devreye özel şut/xG verisi yok.') : make(teamXg('Home'), 'Ev sahibi devre xG/şut'),
+    away: teamXg('Away') == null ? unavailable('Deplasman takımının devreye özel şut/xG verisi yok.') : make(teamXg('Away'), 'Deplasman devre xG/şut')
+  };
+}
+
 function calibratePrediction(pred, predictionType) {
   if (!pred?.available) return pred;
 
@@ -1059,21 +1099,13 @@ function pushBounded(list, item, limit = HISTORY_LIMIT) {
   }
 }
 
-function saveSnapshot(m, predictionType, pred, force = false) {
+function saveSnapshot(m, predictionType, pred, baseline = null) {
   if (!pred?.available) return;
-
-  const half = predictionType === 'first_half'
-    ? 1
-    : predictionType === 'second_half'
-      ? 2
-      : 3;
+  const half = predictionType.startsWith('first_half') ? 1
+    : predictionType.startsWith('second_half') ? 2 : 3;
   const key = `${m.id}:${predictionType}`;
-  const goals = totalGoals(m);
-
-  if (goals == null) return;
-
-  const previous = lastSnapshot.get(key);
-  if (!force && previous && Date.now() - previous < 120000) return;
+  const goals = baseline == null ? totalGoals(m) : baseline;
+  if (goals == null || lastSnapshot.has(key)) return;
 
   const row = {
     id: `${m.id}:${predictionType}:${crypto.randomUUID()}`,
@@ -1139,14 +1171,15 @@ function finishMatch(m) {
   });
 
   if (goals != null) {
-    const halfGoals = halfTimeGoals.get(m.id);
-
-    if (halfGoals != null) {
-      resolvePredictions(m.id, 'first_half', halfGoals);
+    const ht = halfTimeScores.get(m.id);
+    if (ht) {
+      resolvePredictions(m.id, 'first_half_total', ht.total);
+      resolvePredictions(m.id, 'first_half_home', ht.home);
+      resolvePredictions(m.id, 'first_half_away', ht.away);
+      resolvePredictions(m.id, 'second_half_total', goals - ht.total);
+      resolvePredictions(m.id, 'second_half_home', Number(m.homeScore) - ht.home);
+      resolvePredictions(m.id, 'second_half_away', Number(m.awayScore) - ht.away);
     }
-
-    resolvePredictions(m.id, 'second_half', goals);
-    resolvePredictions(m.id, 'remaining_match', goals);
   }
 
   const result = {
@@ -1169,6 +1202,7 @@ function finishMatch(m) {
   lastScore.delete(m.id);
   lastPeriod.delete(m.id);
   halfTimeGoals.delete(m.id);
+  halfTimeScores.delete(m.id);
   for (const key of lastSnapshot.keys()) {
     if (key.startsWith(m.id + ':')) lastSnapshot.delete(key);
   }
@@ -1278,31 +1312,26 @@ async function analyze(m, live) {
     reason
   });
 
-  const firstHalf = half === 1
-    ? predict(halfStats(sources, 1), m, 1)
-    : unavailable(
-      half === 0
-        ? 'Devre arası; ilk yarı tamamlandı.'
-        : 'İlk yarı sona erdi.'
-    );
+  const closedMarket = reason => ({
+    total: unavailable(reason), home: unavailable(reason), away: unavailable(reason)
+  });
+  const firstMarkets = half === 1
+    ? predictHalfMarkets(halfStats(sources, 1), m, 1)
+    : closedMarket('İlk yarı tahmin dönemi kapandı.');
+  const secondMarkets = half === 2
+    ? predictHalfMarkets(halfStats(sources, 2), m, 2)
+    : closedMarket(half === 0 ? 'İkinci yarı başlamadı.' : 'İkinci yarı verisi bekleniyor.');
 
-  const secondHalf = half === 2
-    ? predict(halfStats(sources, 2), m, 2)
-    : unavailable(
-      half === 0
-        ? 'İkinci yarının başlaması bekleniyor.'
-        : half < 0
-          ? 'Normal süre sona erdi.'
-          : 'İkinci yarı henüz başlamadı.'
-    );
-
-  const remainingMatch = half >= 0
-    ? predictRemainingMatch(combineMatchStats(sources), m)
-    : unavailable('Normal maç süresi sona erdi.');
-
-  const calibratedFirstHalf = calibratePrediction(firstHalf, 'first_half');
-  const calibratedSecondHalf = calibratePrediction(secondHalf, 'second_half');
-  const calibratedRemainingMatch = calibratePrediction(remainingMatch, 'remaining_match');
+  const calibratedFirstHalf = {
+    total: calibratePrediction(firstMarkets.total, 'first_half_total'),
+    home: calibratePrediction(firstMarkets.home, 'first_half_home'),
+    away: calibratePrediction(firstMarkets.away, 'first_half_away')
+  };
+  const calibratedSecondHalf = {
+    total: calibratePrediction(secondMarkets.total, 'second_half_total'),
+    home: calibratePrediction(secondMarkets.home, 'second_half_home'),
+    away: calibratePrediction(secondMarkets.away, 'second_half_away')
+  };
 
   const goals = totalGoals(m);
   const previousGoals = lastScore.get(m.id);
@@ -1333,9 +1362,16 @@ async function analyze(m, live) {
   if (goals != null && halftimeBoundaryObserved) {
     if (!halfTimeGoals.has(m.id)) {
       halfTimeGoals.set(m.id, goals);
+      halfTimeScores.set(m.id, {
+        total: goals,
+        home: Number(m.homeScore || 0),
+        away: Number(m.awayScore || 0)
+      });
     }
-
-    resolvePredictions(m.id, 'first_half', halfTimeGoals.get(m.id));
+    const ht = halfTimeScores.get(m.id);
+    resolvePredictions(m.id, 'first_half_total', ht.total);
+    resolvePredictions(m.id, 'first_half_home', ht.home);
+    resolvePredictions(m.id, 'first_half_away', ht.away);
   }
 
   const analysis = {
@@ -1343,7 +1379,7 @@ async function analyze(m, live) {
     currentHalf: half,
     firstHalf: calibratedFirstHalf,
     secondHalf: calibratedSecondHalf,
-    remainingMatch: calibratedRemainingMatch,
+    remainingMatch: unavailable('Tahminler ilk ve ikinci yarı olarak ayrı hesaplanır.'),
     statistics: summarizeMatchStats(sources),
     updatedAt: now(),
     dataFreshness: live?.stale === true
@@ -1352,7 +1388,7 @@ async function analyze(m, live) {
     scoreChanged,
     periodChanged,
     modelNotice:
-      'Geçmiş tamamlanmış tahminlerle otomatik kalibrasyon uygulanır; örneklem yetersizse ham tahmin gösterilir. %80 doğruluk garanti değildir.'
+      'İlk ve ikinci yarı ile ev sahibi/deplasman gol olasılıkları ayrı hesaplanır. Kalibrasyon geçmiş sonuçlara dayanır; doğruluk garanti değildir.'
   };
 
   analyses.set(m.id, analysis);
@@ -1363,38 +1399,20 @@ async function analyze(m, live) {
 
   lastPeriod.set(m.id, half);
 
-  const activePrediction =
-    half === 1
-      ? calibratedFirstHalf
-      : half === 2
-        ? calibratedSecondHalf
-        : null;
-
-  if (activePrediction?.available) {
-    saveSnapshot(
-      m,
-      half === 1 ? 'first_half' : 'second_half',
-      activePrediction,
-      scoreChanged || periodChanged
-    );
+  const ht = halfTimeScores.get(m.id);
+  if (half === 1) {
+    saveSnapshot(m, 'first_half_total', calibratedFirstHalf.total, totalGoals(m));
+    saveSnapshot(m, 'first_half_home', calibratedFirstHalf.home, Number(m.homeScore));
+    saveSnapshot(m, 'first_half_away', calibratedFirstHalf.away, Number(m.awayScore));
   }
-
-  if (calibratedRemainingMatch?.available) {
-    saveSnapshot(
-      m,
-      'remaining_match',
-      calibratedRemainingMatch,
-      scoreChanged || periodChanged
-    );
+  if (half === 2 && ht) {
+    saveSnapshot(m, 'second_half_total', calibratedSecondHalf.total, totalGoals(m) - ht.total);
+    saveSnapshot(m, 'second_half_home', calibratedSecondHalf.home, Number(m.homeScore) - ht.home);
+    saveSnapshot(m, 'second_half_away', calibratedSecondHalf.away, Number(m.awayScore) - ht.away);
   }
-
-  // Devre arasında ilk yarı tahmini kapanır; maçın kalanına ait
-  // tahmin yine geçerlidir ve bildirim olarak gösterilebilir.
-  const notificationPrediction = activePrediction?.available
-    ? activePrediction
-    : calibratedRemainingMatch?.available
-      ? calibratedRemainingMatch
-      : null;
+  const activePrediction = half === 1 ? calibratedFirstHalf.total
+    : half === 2 ? calibratedSecondHalf.total : null;
+  const notificationPrediction = activePrediction?.available ? activePrediction : null;
 
   if (
     notificationPrediction &&
@@ -2328,16 +2346,21 @@ app.get('/api/matches/:matchId/statistics', (req, res) => {
 
 // Tahmin geçmişi
 app.get('/api/predictions/history', (req, res) => {
-  const limit = Math.min(
-    500,
-    Math.max(1, Number(req.query.limit) || 100)
-  );
-
+  const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
+  const grouped = new Map();
+  for (const row of predictionHistory) {
+    if (!grouped.has(row.matchId)) grouped.set(row.matchId, {
+      matchId: row.matchId, home: row.home, away: row.away,
+      league: row.league, createdAt: row.createdAt, predictions: []
+    });
+    grouped.get(row.matchId).predictions.push(row);
+  }
+  const matches = [...grouped.values()]
+    .sort((a, b) => Date.parse(b.createdAt || 0) - Date.parse(a.createdAt || 0))
+    .slice(0, limit);
   res.json({
-    success: true,
-    persistence: persistenceMode(),
-    total: predictionHistory.length,
-    predictions: predictionHistory.slice(-limit).reverse()
+    success: true, persistence: persistenceMode(),
+    total: matches.length, matches, predictions: matches
   });
 });
 const PAGE = `<!doctype html>
