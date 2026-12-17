@@ -457,6 +457,13 @@ function isCandidate(m) {
     start <= Date.now() + 10 * 60 * 1000;
 }
 
+function hasReliableHalfTimeBoundary(half, previousHalf) {
+  // İlk yarı skoru yalnızca devre arası gerçekten gözlemlendiyse
+  // güvenilir kabul edilir. 1H -> 2H atlamasında 2H skoru,
+  // yanlışlıkla ilk yarı sonucu olarak kullanılmamalıdır.
+  return half === 0 || (half === 2 && previousHalf === 0);
+}
+
 function currentHalf(m, live) {
   const clock = live?.clock || {};
   const rawPeriod = pick(
@@ -1148,8 +1155,7 @@ async function analyze(m, live) {
   }
 
   const halftimeBoundaryObserved =
-    half === 0 ||
-    (half === 2 && (previousHalf === 0 || previousHalf === 1));
+    hasReliableHalfTimeBoundary(half, previousHalf);
 
   if (goals != null && halftimeBoundaryObserved) {
     if (!halfTimeGoals.has(m.id)) {
@@ -2224,6 +2230,7 @@ if (require.main === module) {
 module.exports = {
   normalizeMatch,
   currentHalf,
+  hasReliableHalfTimeBoundary,
   halfStats,
   predict,
   predictRemainingMatch,
