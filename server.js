@@ -1662,7 +1662,7 @@ async function refreshFixtures() {
         start != null &&
         Date.now() - start > 5 * 60 * 60 * 1000;
 
-      if (expired || (!found.has(id) && !isLive(match))) {
+      if (expired || (!found.has(id) && !isLive(match) && !match.backupOnly)) {
         matches.delete(id);
         analyses.delete(id);
       }
