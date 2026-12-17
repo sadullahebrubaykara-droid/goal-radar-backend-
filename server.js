@@ -958,7 +958,18 @@ function resolvePredictions(matchId, predictionType, finalTotalGoals) {
 function totalGoals(m) {
   if (m.homeScore == null || m.awayScore == null) return null;
 
-  return Number(m.homeScore) + Number(m.awayScore);
+  const parseScore = value => {
+    if (typeof value === 'string' && value.trim() === '') return null;
+    if (typeof value !== 'number' && typeof value !== 'string') return null;
+    const number = Number(value);
+    return Number.isFinite(number) && number >= 0 ? number : null;
+  };
+
+  const home = parseScore(m.homeScore);
+  const away = parseScore(m.awayScore);
+
+  if (home == null || away == null) return null;
+  return home + away;
 }
 
 function finishMatch(m) {
@@ -2237,6 +2248,7 @@ module.exports = {
   combineMatchStats,
   saveSnapshot,
   resolvePredictions,
+  totalGoals,
   predictionHistory,
   lastSnapshot,
   refreshFixtures,
