@@ -1909,6 +1909,8 @@ async function fetchGoalApiStats(match) {
     providerStatus.goalStats = data?.stats?.length ? 'ok' : 'not_available_for_fixture';
     return data;
   } catch (error) {
+    providerStatus.goalStats = 'error';
+    providerStatus.goalStatsError = error.message;
     console.warn('GOAL API maç istatistiği alınamadı:', providerId, error.message);
     return cached?.data || null;
   }
@@ -2554,6 +2556,7 @@ app.get('/health', (req, res) => {
       goal_api: providerStatus.goal,
       sportapi: providerStatus.sportapi,
       goal_api_stats: providerStatus.goalStats || 'not_checked',
+      goal_api_stats_error: providerStatus.goalStatsError || null,
       sportapi_stats_calls_today: sportApiStatsCalls,
       goal_api_stats_calls_today: goalApiStatsCalls
     },
