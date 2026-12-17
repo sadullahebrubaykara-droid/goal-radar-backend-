@@ -259,11 +259,12 @@ function isCandidate(m) {
   if (isOver(m)) return false;
   if (isLive(m)) return true;
 
+  // Scheduled fixtures are polled only around kickoff. Polling every
+  // upcoming match for hours wastes the free live-snapshot allowance.
   const start = startOf(m);
-
   return start !== null &&
     start >= Date.now() - 10 * 60 * 1000 &&
-    start <= Date.now() + 5 * 60 * 60 * 1000;
+    start <= Date.now() + 10 * 60 * 1000;
 }
 
 function currentHalf(m, live) {
@@ -1303,16 +1304,36 @@ app.get('/api/matches', (req, res) => {
 });
 
 app.get('/api/matches/today', (req, res) => {
-  const today = new Date().toISOString().slice(0, 10);
+  let timeZone = String(req.query.tz || 'UTC');
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone }).format(new Date());
+  } catch {
+    timeZone = 'UTC';
+  }
+
+  const localDate = value => {
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime())) return null;
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).formatToParts(date);
+    const part = type => parts.find(item => item.type === type)?.value || '';
+    return part('year') + '-' + part('month') + '-' + part('day');
+  };
+  const today = localDate(Date.now());
 
   const list = [...matches.values()].filter(
-    m => !m.kickoff ||
-      String(m.kickoff).slice(0, 10) === today
+    m => !m.kickoff || localDate(m.kickoff) === today
   );
 
   res.json({
     success: true,
     total: list.length,
+    time_zone: timeZone,
+    local_date: today,
     matches: list.map(matchView)
   });
 });
