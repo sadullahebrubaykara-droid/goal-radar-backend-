@@ -1516,6 +1516,10 @@ app.get('/api/analysis/:matchId', (req, res) => {
     success: true,
     matchId: id,
     analysis: analysis || null,
+    firstHalf: analysis?.firstHalf || null,
+    secondHalf: analysis?.secondHalf || null,
+    remainingMatch: analysis?.remainingMatch || null,
+    statistics: analysis?.statistics || null,
     firstHalfPrediction: analysis?.firstHalf || null,
     remainingMatchPrediction: analysis?.remainingMatch || null,
     updatedAt: analysis?.updatedAt || null
