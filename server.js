@@ -1800,7 +1800,8 @@ async function refreshPreMatch() {
     if (Number.isFinite(cachedAt) && Date.now() - cachedAt < cacheWindow) continue;
 
     try {
-      if (match.provider !== 'pitchapi' || match.backupOnly) continue;\n      const raw = await pitchGet('/matches/' + enc(match.providerMatchIds?.pitchapi || match.providerMatchId || match.id) + '/h2h');
+      if (match.provider !== 'pitchapi' || match.backupOnly) continue;
+      const raw = await pitchGet('/matches/' + enc(match.providerMatchIds?.pitchapi || match.providerMatchId || match.id) + '/h2h');
       const recent = Array.isArray(raw?.recent_matches)
         ? raw.recent_matches.filter(item =>
             item?.finished === true &&
