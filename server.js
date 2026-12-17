@@ -1762,7 +1762,7 @@ app.get('/api/performance', (req, res) => {
 
 app.post('/api/ai/chat', async (req, res) => {
   const apiKey = String(env.OPENAI_API_KEY || '').trim();
-  const model = String(env.OPENAI_MODEL || 'gpt-6.3-astra').trim();
+  const model = String(env.OPENAI_MODEL || 'gpt-6.1-terra').trim();
   const message = typeof req.body?.message === 'string'
     ? req.body.message.trim()
     : '';
