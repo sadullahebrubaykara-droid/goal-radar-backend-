@@ -21,3 +21,5 @@ jobs:
         run: npm ci
       - name: Check JavaScript syntax
         run: npm run check
+      - name: Run backend tests
+        run: npm test
