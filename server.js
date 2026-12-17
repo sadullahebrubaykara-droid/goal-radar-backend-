@@ -3404,7 +3404,14 @@ async function buildMatchDetails(match) {
   let lineups = null;
   let lineupSource = null;
   let playerStats = null;
+  let events = match.events || null;
   if (pitchId) {
+    try {
+      const eventBody = await pitchGet('/matches/' + enc(pitchId) + '/events');
+      events = unwrap(eventBody);
+    } catch (error) {
+      console.warn('PitchAPI maç olayları alınamadı:', match.id, error.message);
+    }
     try {
       lineups = unwrap(await pitchGet('/matches/' + enc(pitchId) + '/lineups'));
       lineupSource = 'PitchAPI';
@@ -3479,7 +3486,7 @@ async function buildMatchDetails(match) {
     lineups,
     lineupSource,
     playerStats,
-    events: match.events || null,
+    events,
     standings,
     form,
     standingsSource,
