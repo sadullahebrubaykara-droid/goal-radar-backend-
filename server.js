@@ -3267,8 +3267,7 @@ function buildPitchApiTable(fixtures) {
 
   for (const raw of Array.isArray(fixtures) ? fixtures : []) {
     const match = normalizeMatch({ ...raw, __provider: 'pitchapi' });
-    if (!match || !isOver(match) ||
-        match.homeScore == null || match.awayScore == null) continue;
+    if (!match || match.homeScore == null || match.awayScore == null) continue;
     const home = getTeam(match.providerTeamIds?.pitchapi?.home, match.home);
     const away = getTeam(match.providerTeamIds?.pitchapi?.away, match.away);
     if (!home || !away) continue;
@@ -3335,6 +3334,9 @@ async function fetchPitchApiStandings(match) {
   if (!leagueId || !API_KEY) return null;
 
   let season = match.season;
+  if (season && typeof season === 'object') {
+    season = pick(season.name, season.label, season.year, null);
+  }
   const seasonCache = pitchLeagueSeasonCache.get(leagueId);
   if (!season && seasonCache && Date.now() - seasonCache.at < 24 * 60 * 60 * 1000) {
     season = seasonCache.season;
@@ -3668,6 +3670,7 @@ if (require.main === module) {
 module.exports = {
   normalizeMatch,
   normalizeGoalApiStats,
+  buildPitchApiTable,
   localAiReply,
   predictHalfMarkets,
   summarizeMatchStats,
