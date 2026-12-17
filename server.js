@@ -34,6 +34,7 @@ const completed = new Map();
 const predictionHistory = [];
 const resultHistory = [];
 const notificationEvents = [];
+const notificationTokens = new Set();
 const lastScore = new Map();
 const lastSnapshot = new Map();
 const halfTimeGoals = new Map();
@@ -1092,7 +1093,8 @@ app.get('/health', (req, res) => {
     ),
     pitchapi_configured: Boolean(API_KEY),
     persistence: 'memory_only',
-    notifications: 'FCM_not_configured',
+    notifications: 'FCM_tokens_registered_but_sending_not_configured',
+    notification_device_count: notificationTokens.size,
     errors: {
       api: state.apiError,
       fixture: state.lastFixtureError,
@@ -1242,6 +1244,26 @@ app.get('/api/performance', (req, res) => {
   });
 });
 
+app.post('/api/notifications/register', (req, res) => {
+  const token = String(req.body?.token || '').trim();
+
+  if (!token || token.length < 40 || token.length > 4096) {
+    return res.status(400).json({
+      success: false,
+      error: 'Geçersiz Firebase cihaz tokenı.'
+    });
+  }
+
+  notificationTokens.add(token);
+
+  res.json({
+    success: true,
+    registered: true,
+    device_count: notificationTokens.size,
+    delivery: 'pending_firebase_admin_setup'
+  });
+});
+
 app.get('/api/notifications', (req, res) => {
   const limit = Math.min(
     200,
@@ -1252,7 +1274,7 @@ app.get('/api/notifications', (req, res) => {
     success: true,
     total: notificationEvents.length,
     events: notificationEvents.slice(-limit).reverse(),
-    delivery: 'FCM is not included'
+    delivery: 'FCM sending is not configured'
   });
 });
 
