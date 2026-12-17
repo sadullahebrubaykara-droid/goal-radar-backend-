@@ -66,6 +66,9 @@ const pitchApiStatsCache = new Map();
 const goalApiStatsCache = new Map();
 const matchDetailsCache = new Map();
 const goalLeagueLookupCache = new Map();
+const goalLeagueDetailsCache = new Map();
+let goalApiStatsDay = new Date().toISOString().slice(0, 10);
+let goalApiStatsCalls = 0;
 let sportApiStatsDay = new Date().toISOString().slice(0, 10);
 let sportApiStatsCalls = 0;
 
@@ -1549,11 +1552,27 @@ async function analyze(m, live) {
   if (SPORTAPI_KEY && (provider === 'sportapi' || m.providerMatchIds?.sportapi)) {
     sportStats = await fetchSportApiStats(m);
   }
-  if (GOAL_API_KEY && (provider === 'goal' || m.providerMatchIds?.goal)) {
+
+  // Avoid spending GOAL API quota when the primary live/stat source already
+  // has paired home/away xG, shots-on-target, or shots. Fetch it only to fill
+  // a genuine gap in the same provider-matched fixture.
+  let sources = [live, stats, sportStats];
+  const existingStats = summarizeMatchStats(sources, m);
+  const hasPairedCoreStats = [
+    ['xgHome', 'xgAway'],
+    ['shotsOnTargetHome', 'shotsOnTargetAway'],
+    ['shotsHome', 'shotsAway']
+  ].some(([homeKey, awayKey]) =>
+    existingStats[homeKey] != null && existingStats[awayKey] != null
+  );
+  if (GOAL_API_KEY &&
+      (provider === 'goal' || m.providerMatchIds?.goal) &&
+      !hasPairedCoreStats) {
     goalStats = await fetchGoalApiStats(m);
+    if (goalStats) sources = [...sources, goalStats];
   }
+
   const half = currentHalf(m, live);
-  const sources = [live, stats, sportStats, goalStats];
 
   const unavailable = reason => ({
     available: false,
@@ -1787,8 +1806,17 @@ async function fetchGoalApiStats(match) {
   const providerId = String(match.providerMatchIds?.goal ||
     (match.provider === 'goal' ? match.providerMatchId : '') || '');
   if (!providerId || !GOAL_API_KEY) return null;
+  const today = new Date().toISOString().slice(0, 10);
+  if (goalApiStatsDay !== today) { goalApiStatsDay = today; goalApiStatsCalls = 0; }
   const cached = goalApiStatsCache.get(providerId);
-  if (cached && Date.now() - cached.at < 60 * 1000) return cached.data;
+  if (cached && Date.now() - cached.at < 15 * 60 * 1000) return cached.data;
+  // GOAL API free allowance is reserved primarily for live fixtures and
+  // team detail requests. Stats are supplemental and capped per day.
+  if (goalApiStatsCalls >= 200) {
+    providerStatus.goalStats = 'daily_cap';
+    return cached?.data || null;
+  }
+  goalApiStatsCalls++;
   try {
     const body = await backupRequest(
       'https://api.goal-api.com/v1/fixtures/' + enc(providerId) + '/statistics',
@@ -1797,6 +1825,7 @@ async function fetchGoalApiStats(match) {
     );
     const data = normalizeGoalApiStats(unwrap(body), match);
     goalApiStatsCache.set(providerId, { at: Date.now(), data });
+    providerStatus.goalStats = data ? 'ok' : 'not_available_for_fixture';
     return data;
   } catch (error) {
     console.warn('GOAL API maç istatistiği alınamadı:', providerId, error.message);
@@ -1875,8 +1904,8 @@ function mergeBackupMatch(raw, provider) {
     const oldProvider = old.provider || 'pitchapi';
     const takeBackupLiveState = isLive(normalized) &&
       (!isLive(old) || (provider === 'goal' && !old.lastBackupLiveAt));
-    // GOAL API yalnızca fikstür/canlı skor yedeğidir; istatistik ve tahmin
-    // girdisi değildir. PitchAPI kimliği daima korunur.
+    // PitchAPI kimliği ana fikstür kimliği olarak korunur; GOAL ve
+    // SportAPI kimlikleri aynı maçın eksik istatistiklerini tamamlamak içindir.
     const merged = takeBackupLiveState ? { ...old, ...normalized } : { ...old };
     matches.set(old.id, {
       ...merged,
@@ -1907,7 +1936,7 @@ async function refreshBackupProviders() {
   const date = new Date().toISOString().slice(0, 10);
   const errors = [];
 
-  if (GOAL_API_KEY && time-providerPollAt.goal >= 60000) {
+  if (GOAL_API_KEY && time-providerPollAt.goal >= 120000) {
     providerPollAt.goal = time;
     try {
       const body = await backupRequest('https://api.goal-api.com/v1/fixtures/live',
@@ -3096,7 +3125,10 @@ async function resolveGoalLeagueId(match) {
 
 async function buildMatchDetails(match) {
   const cached = matchDetailsCache.get(match.id);
-  if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.data;
+  if (cached) {
+    const ttl = cached.data.lineups ? 30 * 60 * 1000 : 2 * 60 * 1000;
+    if (Date.now() - cached.at < ttl) return cached.data;
+  }
 
   const pitchId = String(match.providerMatchIds?.pitchapi ||
     (match.provider === 'pitchapi' ? match.providerMatchId : '') || '');
@@ -3140,14 +3172,27 @@ async function buildMatchDetails(match) {
   if (GOAL_API_KEY) {
     const leagueId = await resolveGoalLeagueId(match);
     if (leagueId) {
-      const auth = { Authorization: 'Bearer ' + GOAL_API_KEY };
-      const [tableResult, formResult] = await Promise.allSettled([
-        backupRequest('https://api.goal-api.com/v1/standings/' + enc(leagueId), auth, 'GOAL API standings'),
-        backupRequest('https://api.goal-api.com/v1/standings/' + enc(leagueId) + '/form', auth, 'GOAL API form')
-      ]);
-      if (tableResult.status === 'fulfilled') standings = unwrap(tableResult.value);
-      if (formResult.status === 'fulfilled') form = unwrap(formResult.value);
-      if (standings || form) standingsSource = 'GOAL API';
+      const leagueCache = goalLeagueDetailsCache.get(leagueId);
+      if (leagueCache && Date.now() - leagueCache.at < 6 * 60 * 60 * 1000) {
+        standings = leagueCache.data.standings;
+        form = leagueCache.data.form;
+        standingsSource = 'GOAL API (önbellek)';
+      } else {
+        const auth = { Authorization: 'Bearer ' + GOAL_API_KEY };
+        const [tableResult, formResult] = await Promise.allSettled([
+          backupRequest('https://api.goal-api.com/v1/standings/' + enc(leagueId), auth, 'GOAL API standings'),
+          backupRequest('https://api.goal-api.com/v1/standings/' + enc(leagueId) + '/form', auth, 'GOAL API form')
+        ]);
+        if (tableResult.status === 'fulfilled') standings = unwrap(tableResult.value);
+        if (formResult.status === 'fulfilled') form = unwrap(formResult.value);
+        if (standings || form) {
+          standingsSource = 'GOAL API';
+          goalLeagueDetailsCache.set(leagueId, {
+            at: Date.now(),
+            data: { standings, form }
+          });
+        }
+      }
     }
   }
 
