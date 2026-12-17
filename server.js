@@ -397,6 +397,21 @@ function normalizeMatch(raw) {
   const home = pick(raw.home_team, raw.home, raw.homeTeam, {});
   const away = pick(raw.away_team, raw.away, raw.awayTeam, {});
   const league = pick(raw.league, raw.competition, {});
+  const country = pick(raw.country, league?.country, {});
+  const countryName = teamName(country) ||
+    pick(raw.country_name, raw.countryName, league?.country_name, league?.countryName, '');
+  const countryCode = pick(
+    country?.code,
+    country?.iso2,
+    country?.countryCode,
+    raw.country_code,
+    raw.countryCode,
+    raw.country_iso2,
+    league?.country_code,
+    league?.countryCode,
+    league?.country_iso2,
+    ''
+  );
   const clock = raw.clock || {};
 
   const homeScore = pick(
@@ -423,6 +438,10 @@ function normalizeMatch(raw) {
       raw.league_name ||
       raw.competition_name ||
       '',
+    country: countryName,
+    countryCode: typeof countryCode === 'string'
+      ? countryCode
+      : String(countryCode || ''),
     home: teamName(home),
     away: teamName(away),
     homeImage: home?.image_url || home?.image || raw.home_image || null,
