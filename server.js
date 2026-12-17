@@ -222,6 +222,7 @@ async function restorePersistentState() {
           homeScore: row.home_score,
           awayScore: row.away_score,
           status: row.status,
+          statistics: row.statistics || null,
           finishedAt: row.finished_at
         };
         resultHistory.push(result);
@@ -265,6 +266,7 @@ async function persistResult(result) {
         home_score: result.homeScore,
         away_score: result.awayScore,
         status: result.status,
+        statistics: result.statistics || null,
         finished_at: result.finishedAt
       }],
       prefer: 'resolution=merge-duplicates,return=minimal'
@@ -1208,10 +1210,19 @@ function totalGoals(m) {
 }
 
 function finishMatch(m) {
+  // Aynı maç sağlayıcıdan birden fazla kez FT gelirse sonuç ve maç sonu
+  // istatistikleri ikinci kez kalibrasyon geçmişine yazılmaz.
+  if (completed.has(m.id)) return;
+
   const goals = totalGoals(m);
+  const finalAnalysis = analyses.get(m.id) || null;
+  const finalStatistics = finalAnalysis?.statistics
+    ? { ...finalAnalysis.statistics }
+    : null;
 
   completed.set(m.id, {
     ...m,
+    finalStatistics,
     finishedAt: now()
   });
 
@@ -1234,6 +1245,8 @@ function finishMatch(m) {
     homeScore: m.homeScore,
     awayScore: m.awayScore,
     status: m.status,
+    // Maçın genel istatistikleri maç sonunda tek bir final kaydıdır.
+    statistics: finalStatistics,
     finishedAt: now()
   };
 
@@ -2046,6 +2059,7 @@ app.get('/health', (req, res) => {
     usable_prediction_count: usable.length,
     prediction_history_count: predictionHistory.length,
     completed_count: completed.size,
+    completed_statistics_count: resultHistory.filter(row => row.statistics && Object.keys(row.statistics).length > 0).length,
     last_fixture_refresh: state.fixtureAt,
     last_live_refresh: state.liveAt,
     api_paused_seconds: Math.max(
