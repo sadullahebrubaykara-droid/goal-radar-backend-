@@ -1951,6 +1951,19 @@ app.get('/api/analysis', (req, res) => {
   });
 });
 
+// Canlı maçlar: parametreli /api/matches/:id rotasından ÖNCE tanımlanmalı.
+app.get('/api/matches/live', (req, res) => {
+  const list = [...matches.values()]
+    .filter(isLive)
+    .sort((a, b) => b.minute - a.minute);
+
+  res.json({
+    success: true,
+    total: list.length,
+    matches: list.map(matchView)
+  });
+});
+
 app.get('/api/matches/:id', (req, res) => {
   const m = matches.get(req.params.id);
 
