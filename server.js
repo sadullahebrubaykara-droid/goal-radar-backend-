@@ -1066,9 +1066,20 @@ function calibratePrediction(pred, predictionType) {
 }
 
 function calibrationSummary() {
-  const rows = predictionHistory.filter(row => row.outcome !== null);
-  const correct = rows.filter(row =>
-    (Number(row.probability) >= 50) === Boolean(row.outcome)
+  const rows = predictionHistory.filter(row =>
+    row.outcome !== null &&
+    ['first_half_total', 'second_half_total'].includes(row.predictionType)
+  );
+  const byMatch = new Map();
+  for (const row of rows) {
+    if (!byMatch.has(row.matchId)) byMatch.set(row.matchId, []);
+    byMatch.get(row.matchId).push(row);
+  }
+  // Maç başına tek değerlendirme: o maçın mevcut ilk/ikinci yarı ana gol
+  // tahminlerinin tamamı doğruysa maç bir kez başarılı sayılır.
+  const evaluated = [...byMatch.values()].filter(group => group.length > 0);
+  const correctMatches = evaluated.filter(group =>
+    group.every(row => (Number(row.probability) >= 50) === Boolean(row.outcome))
   ).length;
   const brier = rows.length
     ? rows.reduce((sum, row) =>
@@ -1079,15 +1090,17 @@ function calibrationSummary() {
   return {
     enabled: true,
     targetAccuracy: 80,
-    resolvedPredictions: rows.length,
-    measuredAccuracy: rows.length
-      ? Math.round(correct / rows.length * 1000) / 10
+    evaluatedMatches: evaluated.length,
+    correctMatches,
+    measuredAccuracy: evaluated.length
+      ? Math.round(correctMatches / evaluated.length * 1000) / 10
       : null,
+    resolvedMarkets: rows.length,
     brier,
     minimumSamplesPerBand: 20,
-    note: rows.length < 30
-      ? 'Güvenilir performans ölçümü için daha fazla tamamlanmış tahmin gerekiyor.'
-      : 'Ölçülen değer geçmiş tamamlanmış tahminlere aittir; geleceğe garanti vermez.'
+    note: evaluated.length < 30
+      ? 'Maç başına tek başarı sayımı yapılır. Güvenilir oran için daha fazla tamamlanmış maç gerekir.'
+      : 'Doğruluk, her maç için bir kez hesaplanır; geleceğe garanti vermez.'
   };
 }
 
@@ -1437,9 +1450,8 @@ async function analyze(m, live) {
       : half === 2
         ? 'İkinci yarı'
         : 'Maçın kalanı';
-    const remainingText = activePrediction?.available && remainingMatch?.available
-      ? ' • Maçın kalanı: %' + remainingMatch.olur
-      : '';
+    const remainingText = '';
+
     const body = m.home + ' ' + m.homeScore + '-' + m.awayScore + ' ' +
       m.away + ' • ' + m.minute + '’ • ' + periodLabel + ': %' +
       notificationPrediction.olur + remainingText;
