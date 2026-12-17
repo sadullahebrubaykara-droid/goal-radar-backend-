@@ -941,38 +941,54 @@ async function analyze(m, live) {
       activePrediction,
       scoreChanged || periodChanged
     );
+  }
 
-    if (scoreChanged || periodChanged || previousHalf == null) {
-      pushBounded(notificationEvents, {
-        type: 'prediction_update',
-        matchId: m.id,
-        half,
-        probability: activePrediction.olur,
-        minute: m.minute,
-        createdAt: now()
-      }, 1000);
+  // Devre arasında ilk yarı tahmini kapanır; maçın kalanına ait
+  // tahmin yine geçerlidir ve bildirim olarak gösterilebilir.
+  const notificationPrediction = activePrediction?.available
+    ? activePrediction
+    : remainingMatch?.available
+      ? remainingMatch
+      : null;
 
-      const title = scoreChanged
-        ? 'Gol oldu — tahmin yenilendi'
-        : previousHalf == null
-          ? 'Yeni canlı maç tahmini'
-          : 'Yeni dönem tahmini';
-      const periodLabel = half === 1 ? 'İlk yarı' : 'İkinci yarı';
-      const remainingText = remainingMatch?.available
-        ? ' • Maçın kalanı: %' + remainingMatch.olur
-        : '';
-      const body = m.home + ' ' + m.homeScore + '-' + m.awayScore + ' ' +
-        m.away + ' • ' + m.minute + '’ • ' + periodLabel + ': %' +
-        activePrediction.olur + remainingText;
-      sendPushNotification(title, body, {
-        type: scoreChanged ? 'goal_prediction_update' : 'prediction_update',
-        matchId: m.id,
-        probability: activePrediction.olur,
-        minute: m.minute
-      }).catch(error => {
-        console.warn('FCM bildirim gönderilemedi:', error.message);
-      });
-    }
+  if (
+    notificationPrediction &&
+    (scoreChanged || periodChanged || previousHalf == null)
+  ) {
+    pushBounded(notificationEvents, {
+      type: 'prediction_update',
+      matchId: m.id,
+      half,
+      probability: notificationPrediction.olur,
+      minute: m.minute,
+      createdAt: now()
+    }, 1000);
+
+    const title = scoreChanged
+      ? 'Gol oldu — tahmin yenilendi'
+      : previousHalf == null
+        ? 'Yeni canlı maç tahmini'
+        : 'Yeni dönem tahmini';
+    const periodLabel = half === 1
+      ? 'İlk yarı'
+      : half === 2
+        ? 'İkinci yarı'
+        : 'Maçın kalanı';
+    const remainingText = activePrediction?.available && remainingMatch?.available
+      ? ' • Maçın kalanı: %' + remainingMatch.olur
+      : '';
+    const body = m.home + ' ' + m.homeScore + '-' + m.awayScore + ' ' +
+      m.away + ' • ' + m.minute + '’ • ' + periodLabel + ': %' +
+      notificationPrediction.olur + remainingText;
+
+    sendPushNotification(title, body, {
+      type: scoreChanged ? 'goal_prediction_update' : 'prediction_update',
+      matchId: m.id,
+      probability: notificationPrediction.olur,
+      minute: m.minute
+    }).catch(error => {
+      console.warn('FCM bildirim gönderilemedi:', error.message);
+    });
   }
 }
 
