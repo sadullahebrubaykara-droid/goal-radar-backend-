@@ -2438,6 +2438,7 @@ app.get('/health', (req, res) => {
     status: state.apiError || liveRefreshOld
       ? 'degraded'
       : 'healthy',
+    build_sha: process.env.RENDER_GIT_COMMIT || process.env.GITHUB_SHA || null,
     uptime: Math.round(process.uptime()),
     match_count: list.length,
     live_count: liveList.length,
