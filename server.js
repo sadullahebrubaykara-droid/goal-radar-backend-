@@ -1708,7 +1708,7 @@ app.get('/api/history', (req, res) => {
 
   res.json({
     success: true,
-    persistence: supabaseConfigured() ? 'supabase' : 'memory_only; Render yeniden başlatılırsa kayıtlar silinir',
+    persistence: persistenceMode(),
     predictions: predictionHistory.slice(-limit).reverse(),
     results: resultHistory.slice(-limit).reverse()
   });
