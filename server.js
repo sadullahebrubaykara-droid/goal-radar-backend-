@@ -3408,7 +3408,7 @@ async function buildMatchDetails(match) {
   if (pitchId) {
     try {
       const eventBody = await pitchGet('/matches/' + enc(pitchId) + '/events');
-      events = unwrap(eventBody);
+      events = unwrapList(eventBody);
     } catch (error) {
       console.warn('PitchAPI maç olayları alınamadı:', match.id, error.message);
     }
