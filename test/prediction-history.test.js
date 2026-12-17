@@ -9,7 +9,8 @@ const {
   predictionHistory,
   lastSnapshot,
   predictRemainingMatch,
-  currentHalf
+  currentHalf,
+  combineMatchStats
 } = require('../server');
 
 function resetHistory() {
@@ -89,4 +90,17 @@ test('devre durumları doğru sınıflandırılır', () => {
   assert.equal(currentHalf({ minute: 20, status: 'first_half' }, null), 1);
   assert.equal(currentHalf({ minute: 45, status: 'halftime' }, null), 0);
   assert.equal(currentHalf({ minute: 70, status: 'second_half' }, null), 2);
+});
+
+test('tek devre istatistiği varsa maç toplamı eksik devre verisinin yerine kullanılır', () => {
+  const stats = combineMatchStats([{
+    first_half: {
+      shots: { name: 'shots', home: '5', away: '2' }
+    },
+    overall: {
+      shots: { name: 'shots', home: '10', away: '8' }
+    }
+  }]);
+
+  assert.equal(stats.shots, 18);
 });
