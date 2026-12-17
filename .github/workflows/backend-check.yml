@@ -29,22 +29,32 @@ jobs:
     needs: check
     runs-on: ubuntu-latest
     steps:
-      - name: Wait for Render health endpoint
+      - name: Wait for the expected Render build
+        env:
+          EXPECTED_BUILD_ID: gp-2026-12-18-live-stats-v1
         run: |
           set -e
           BASE_URL=""
           for candidate in "https://goal-radar-backend.onrender.com" "https://goal-radar-backend-ont2.onrender.com"; do
-            echo "Checking $candidate"
-            if curl --retry 4 --retry-delay 10 --retry-max-time 90 --retry-all-errors -fsS "$candidate/health" -o /tmp/health.json; then
-              BASE_URL="$candidate"
-              break
-            fi
+            echo "Checking $candidate for build $EXPECTED_BUILD_ID"
+            for attempt in $(seq 1 8); do
+              if curl --max-time 20 -fsS "$candidate/health" -o /tmp/health.json; then
+                if EXPECTED_BUILD_ID="$EXPECTED_BUILD_ID" node -e "const h=require('/tmp/health.json'); process.exit(h.success===true && h.build_id===process.env.EXPECTED_BUILD_ID ? 0 : 1)"; then
+                  BASE_URL="$candidate"
+                  break 2
+                fi
+                echo "Render is healthy but still serving an older build."
+              else
+                echo "Render is waking up or deploying."
+              fi
+              sleep 15
+            done
           done
           if [ -z "$BASE_URL" ]; then
-            echo "Neither known Render host returned a healthy endpoint."
+            echo "Neither known Render host served the expected build."
             exit 1
           fi
-          echo "Active Render host: $BASE_URL"
+          echo "Active Render host with expected build: $BASE_URL"
           cat /tmp/health.json
           node -e "const h=require('/tmp/health.json'); if(h.success!==true) process.exit(1); console.log('Render healthy:', h.status, 'matches:', h.match_count, 'live:', h.live_count, 'build:', h.build_sha || 'not exposed');"
           curl --retry 3 --retry-delay 10 --retry-max-time 60 --retry-all-errors -fsS "$BASE_URL/api/matches" -o /tmp/matches.json
