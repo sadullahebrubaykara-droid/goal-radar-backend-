@@ -1760,6 +1760,103 @@ app.get('/api/performance', (req, res) => {
   });
 });
 
+app.post('/api/ai/chat', async (req, res) => {
+  const apiKey = String(env.OPENAI_API_KEY || '').trim();
+  const model = String(env.OPENAI_MODEL || 'gpt-6.3-astra').trim();
+  const message = typeof req.body?.message === 'string'
+    ? req.body.message.trim()
+    : '';
+  const history = Array.isArray(req.body?.history) ? req.body.history : [];
+
+  if (!message) {
+    return res.status(400).json({
+      success: false,
+      error: 'Lütfen bir mesaj yaz.'
+    });
+  }
+  if (message.length > 4000 || history.length > 12) {
+    return res.status(413).json({
+      success: false,
+      error: 'Mesaj veya sohbet geçmişi izin verilen sınırı aşıyor.'
+    });
+  }
+  if (!apiKey) {
+    return res.status(503).json({
+      success: false,
+      error: 'Yapay zekâ servisi henüz yapılandırılmadı. Sunucuda OPENAI_API_KEY ayarlanmalı.'
+    });
+  }
+
+  const input = [];
+  for (const item of history) {
+    if (!item || !['user', 'assistant'].includes(item.role) ||
+        typeof item.content !== 'string' || !item.content.trim()) continue;
+    input.push({
+      role: item.role,
+      content: item.content.trim().slice(0, 4000)
+    });
+  }
+  input.push({ role: 'user', content: message });
+
+  try {
+    const response = await fetch('https://api.openai.com/v1/responses', {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer ' + apiKey,
+        'content-type': 'application/json',
+        accept: 'application/json'
+      },
+      body: JSON.stringify({
+        model,
+        instructions:
+          'Sen Gol Pusula uygulamasının Türkçe futbol yardımcısısın. ' +
+          'Maç istatistiklerini ve tahmin olasılıklarını açıklarken kesin sonuç ' +
+          'veya kazanç garantisi verme. Kullanıcı canlı maç verisi paylaşmadıysa ' +
+          'gerçek zamanlı skor veya istatistik uydurma. Kısa, anlaşılır ve dürüst cevap ver.',
+        input,
+        max_output_tokens: 700,
+        store: false
+      }),
+      signal: AbortSignal.timeout(45000)
+    });
+
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      console.error('OpenAI Responses API hatası:', response.status,
+        data?.error?.message || 'Ayrıntı yok');
+      return res.status(response.status === 429 ? 503 : 502).json({
+        success: false,
+        error: response.status === 429
+          ? 'Yapay zekâ kullanım limiti dolu. Biraz sonra tekrar dene.'
+          : 'Yapay zekâ şu anda yanıt veremiyor.'
+      });
+    }
+
+    const answer = (data?.output || [])
+      .filter(item => item.type === 'message')
+      .flatMap(item => item.content || [])
+      .filter(item => item.type === 'output_text' && typeof item.text === 'string')
+      .map(item => item.text)
+      .join('\n')
+      .trim();
+
+    if (!answer) {
+      return res.status(502).json({
+        success: false,
+        error: 'Yapay zekâ boş yanıt döndürdü. Lütfen tekrar dene.'
+      });
+    }
+
+    return res.json({ success: true, answer });
+  } catch (error) {
+    console.error('Yapay zekâ isteği başarısız:', error.message);
+    return res.status(502).json({
+      success: false,
+      error: 'Yapay zekâ sunucusuna şu anda ulaşılamıyor.'
+    });
+  }
+});
+
 app.post('/api/support', async (req, res) => {
   const name = String(req.body?.name || '').trim();
   const email = String(req.body?.email || '').trim().toLowerCase();
