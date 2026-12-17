@@ -2300,7 +2300,7 @@ app.post('/api/ai/chat', async (req, res) => {
   const message = typeof req.body?.message === 'string'
     ? req.body.message.trim()
     : '';
-  const greeting = /^(selam|merhaba|slm|hello|hi|hey|günaydın|iyi akşamlar|iyi günler)[!.\\s]*$/i;
+  const greeting = /^(selam|merhaba|slm|hello|hi|hey|günaydın|iyi akşamlar|iyi günler)[!.\s]*$/i;
   if (greeting.test(message)) {
     return res.json({
       success: true,
