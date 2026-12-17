@@ -524,6 +524,7 @@ function normalizeMatch(raw) {
         clock.added_minute,
         raw.added,
         raw.added_minute,
+        raw.matchExtra,
         parsed.added,
         0
       )) || 0
@@ -1531,8 +1532,10 @@ function mergeBackupMatch(raw, provider) {
   }
   if (old) {
     const sources = [...new Set([...(old.sources || [old.provider || 'pitchapi']), provider])];
+    const oldProvider = old.provider || 'pitchapi';
+    const providerRank = { pitchapi: 3, goal: 2, sportapi: 1 };
     const take = isLive(normalized) && (!isLive(old) ||
-      Date.parse(normalized.updatedAt) >= Date.parse(old.updatedAt));
+      (providerRank[provider] || 0) > (providerRank[oldProvider] || 0));
     matches.set(old.id, {
       ...(take ? normalized : old), id: old.id, sources,
       provider: take ? provider : (old.provider || 'pitchapi'),
