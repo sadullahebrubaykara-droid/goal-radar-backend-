@@ -23,3 +23,20 @@ jobs:
         run: npm run check
       - name: Run backend tests
         run: npm test
+
+  production-smoke:
+    if: github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait for Render health endpoint
+        env:
+          HEALTH_URL: https://goal-radar-backend.onrender.com/health
+          MATCHES_URL: https://goal-radar-backend.onrender.com/api/matches
+        run: |
+          set -e
+          curl --retry 12 --retry-delay 15 --retry-max-time 240 --retry-all-errors -fsS "$HEALTH_URL" -o /tmp/health.json
+          cat /tmp/health.json
+          node -e "const h=require('/tmp/health.json'); if(h.success!==true) process.exit(1); console.log('Render healthy:', h.status, 'matches:', h.match_count, 'live:', h.live_count, 'build:', h.build_sha || 'not exposed');"
+          curl --retry 3 --retry-delay 10 --retry-max-time 60 --retry-all-errors -fsS "$MATCHES_URL" -o /dev/null
+          echo "Render /api/matches endpoint responded successfully."
