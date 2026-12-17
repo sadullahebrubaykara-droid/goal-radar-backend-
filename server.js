@@ -1372,6 +1372,10 @@ app.get('/api/matches/:matchId/statistics', (req, res) => {
   res.json({
     success: true,
     matchId: id,
+    analysis: analysis || null,
+    firstHalf: analysis?.firstHalf || null,
+    secondHalf: analysis?.secondHalf || null,
+    remainingMatch: analysis?.remainingMatch || null,
     statistics: {
       firstHalf: analysis?.firstHalf || null,
       secondHalf: analysis?.secondHalf || null,
