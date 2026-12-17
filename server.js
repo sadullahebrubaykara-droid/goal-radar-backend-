@@ -2549,7 +2549,14 @@ app.get('/health', (req, res) => {
       Math.ceil((state.pausedUntil - Date.now()) / 1000)
     ),
     pitchapi_configured: Boolean(API_KEY),
-    providers: { pitchapi: API_KEY ? 'configured' : 'missing_key', goal_api: providerStatus.goal, sportapi: providerStatus.sportapi },
+    providers: {
+      pitchapi: API_KEY ? 'configured' : 'missing_key',
+      goal_api: providerStatus.goal,
+      sportapi: providerStatus.sportapi,
+      goal_api_stats: providerStatus.goalStats || 'not_checked',
+      sportapi_stats_calls_today: sportApiStatsCalls,
+      goal_api_stats_calls_today: goalApiStatsCalls
+    },
     persistence: persistenceMode(),
     notifications: env.FIREBASE_SERVICE_ACCOUNT_JSON
       ? 'FCM_HTTP_V1_configured'
