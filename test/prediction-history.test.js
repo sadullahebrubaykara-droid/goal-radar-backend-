@@ -34,6 +34,32 @@ function match(id, homeScore = 0, awayScore = 0, minute = 30) {
   };
 }
 
+test('GOAL API fullTime home-away statistics payload is normalized into team splits', () => {
+  const { normalizeGoalApiStats, summarizeMatchStats } = require('../server');
+  const m = match('goal-pair-payload');
+  const payload = {
+    match: {
+      fullTime: [
+        { type: 'Total Shots', home: 9, away: 4 },
+        { type: 'Shots on Target', home: 5, away: 2 },
+        { type: 'Ball Possession', home: '61%', away: '39%' },
+        { type: 'Expected Goals', home: 1.4, away: 0.5 }
+      ]
+    }
+  };
+  const normalized = normalizeGoalApiStats(payload, m, 2);
+  const summary = summarizeMatchStats([normalized], m);
+  assert.equal(summary.shotsHome, 9);
+  assert.equal(summary.shotsAway, 4);
+  assert.equal(summary.shotsOnTargetHome, 5);
+  assert.equal(summary.shotsOnTargetAway, 2);
+  assert.equal(summary.possessionHome, 61);
+  assert.equal(summary.possessionAway, 39);
+  assert.equal(summary.xgHome, 1.4);
+  assert.equal(summary.xgAway, 0.5);
+  assert.equal(normalized.periods[0].period, 'SecondHalf');
+});
+
 test('yerel AI yedek yanıtı yalnızca gerçek maç verisini kullanır', () => {
   const { localAiReply } = require('../server');
   const reply = localAiReply(
