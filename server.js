@@ -1649,20 +1649,25 @@ async function refreshLive() {
 
     for (const previous of candidates) {
       const alreadyLive = isLive(previous);
-      if (alreadyLive) {
+      const kickoff = startOf(previous);
+      const kickoffPassed = kickoff !== null && kickoff <= Date.now();
+      // Once kickoff has passed, use PitchAPI's live snapshot to discover the
+      // authoritative live/finished state. Before kickoff, use the match summary.
+      const useLiveEndpoint = alreadyLive || kickoffPassed;
+
+      if (useLiveEndpoint) {
         const cutoff = Date.now() - 60000;
         while (liveRequestTimestamps.length &&
           liveRequestTimestamps[0] < cutoff) {
           liveRequestTimestamps.shift();
         }
+        // Keep below PitchAPI Free's 60/min live-snapshot allowance.
         if (liveRequestTimestamps.length >= 45) break;
         liveRequestTimestamps.push(Date.now());
       }
 
       try {
-        // Upcoming/recent fixtures use the general match endpoint for status
-        // discovery. Only confirmed live matches consume the 60/min live quota.
-        const endpoint = alreadyLive
+        const endpoint = useLiveEndpoint
           ? `/matches/${enc(previous.id)}/live`
           : `/matches/${enc(previous.id)}`;
         const live = await pitchGet(endpoint);
