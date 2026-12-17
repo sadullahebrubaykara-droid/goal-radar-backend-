@@ -63,9 +63,15 @@ let lastRequestAt = 0;
 let refreshBusy = false;
 let firebaseAccessToken = null;
 let firebaseAccessTokenExpiresAt = 0;
+let supabaseReady = false;
 
 function supabaseConfigured() {
   return Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
+}
+
+function persistenceMode() {
+  if (supabaseReady) return 'supabase';
+  return supabaseConfigured() ? 'supabase_setup_required' : 'memory_only';
 }
 
 async function supabaseRequest(path, options = {}) {
@@ -199,6 +205,7 @@ async function restorePersistentState() {
       }
     }
 
+    supabaseReady = true;
     console.log(
       'Supabase geri yüklendi:',
       predictionHistory.length,
@@ -210,6 +217,7 @@ async function restorePersistentState() {
     );
     return true;
   } catch (error) {
+    supabaseReady = false;
     console.error('Supabase geri yükleme başarısız:', error.message);
     return false;
   }
@@ -1465,7 +1473,7 @@ app.get('/health', (req, res) => {
       Math.ceil((state.pausedUntil - Date.now()) / 1000)
     ),
     pitchapi_configured: Boolean(API_KEY),
-    persistence: supabaseConfigured() ? 'supabase' : 'memory_only',
+    persistence: persistenceMode(),
     notifications: env.FIREBASE_SERVICE_ACCOUNT_JSON
       ? 'FCM_HTTP_V1_configured'
       : 'FCM_tokens_registered_but_sending_not_configured',
@@ -1635,7 +1643,7 @@ app.get('/api/performance', (req, res) => {
     count: rows.length,
     brier,
     buckets,
-    persistence: supabaseConfigured() ? 'supabase' : 'memory_only'
+    persistence: persistenceMode()
   });
 });
 
