@@ -423,19 +423,42 @@ function normalizeMatch(raw) {
   const home = pick(raw.home_team, raw.home, raw.homeTeam, {});
   const away = pick(raw.away_team, raw.away, raw.awayTeam, {});
   const league = pick(raw.league, raw.competition, {});
-  const country = pick(raw.country, league?.country, {});
+  const competition = pick(raw.competition, raw.tournament, {});
+  const country = pick(
+    raw.country,
+    league?.country,
+    competition?.country,
+    {}
+  );
   const countryName = teamName(country) ||
-    pick(raw.country_name, raw.countryName, league?.country_name, league?.countryName, '');
+    pick(
+      raw.country_name,
+      raw.countryName,
+      raw.country_label,
+      league?.country_name,
+      league?.countryName,
+      competition?.country_name,
+      competition?.countryName,
+      ''
+    );
   const countryCode = pick(
     country?.code,
     country?.iso2,
+    country?.iso,
+    country?.alpha2,
     country?.countryCode,
+    country?.country_code,
     raw.country_code,
     raw.countryCode,
     raw.country_iso2,
+    raw.country_iso,
+    raw.country_code_iso2,
     league?.country_code,
     league?.countryCode,
     league?.country_iso2,
+    competition?.country_code,
+    competition?.countryCode,
+    competition?.country_iso2,
     ''
   );
   const clock = raw.clock || {};
@@ -572,6 +595,14 @@ function currentHalf(m, live) {
 const STAT_NAMES = {
   shots: ['totalshots', 'shotstotal', 'shots', 'totalshot'],
   shotsOnTarget: ['shotsontarget', 'shotsongoal', 'ontarget'],
+  possession: ['possession', 'ballpossession', 'possessionpercentage'],
+  corners: ['corners', 'cornerkicks', 'totalcorners'],
+  attacks: ['attacks', 'totalattacks'],
+  dangerousAttacks: ['dangerousattacks', 'dangerousattack'],
+  yellowCards: ['yellowcards', 'yellowcard'],
+  redCards: ['redcards', 'redcard'],
+  fouls: ['fouls', 'totalfouls'],
+  saves: ['saves', 'goalkeepersaves', 'keepersaves'],
   xg: ['expectedgoals', 'expectedgoalsxg', 'xg']
 };
 
