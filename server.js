@@ -1893,10 +1893,10 @@ async function fetchGoalApiStats(match) {
   const halfParam = half === 1 ? '1half' : half === 2 ? '2half' : '';
   const cacheKey = providerId + ':' + (halfParam || 'full');
   const cached = goalApiStatsCache.get(cacheKey);
-  if (cached && Date.now() - cached.at < 15 * 60 * 1000) return cached.data;
+  if (cached && Date.now() - cached.at < 30 * 60 * 1000) return cached.data;
   // GOAL API free allowance is reserved primarily for live fixtures and
   // team detail requests. Stats are supplemental and capped per day.
-  if (goalApiStatsCalls >= 200) {
+  if (goalApiStatsCalls >= 150) {
     providerStatus.goalStats = 'daily_cap';
     return cached?.data || null;
   }
@@ -1930,7 +1930,7 @@ async function fetchSportApiStats(match) {
   if (cached && Date.now() - cached.at < 15 * 60 * 1000) return cached.data;
   // SportAPI free allowance: 1,000/day and 7,000/month. Reserve requests
   // for fixture refresh and avoid rapid polling of the stats endpoint.
-  if (sportApiStatsCalls >= 850) return cached?.data || null;
+  if (sportApiStatsCalls >= 500) return cached?.data || null;
   sportApiStatsCalls++;
   try {
     const body = await backupRequest(
@@ -2023,7 +2023,7 @@ async function refreshBackupProviders() {
   const date = new Date().toISOString().slice(0, 10);
   const errors = [];
 
-  if (GOAL_API_KEY && time-providerPollAt.goal >= 120000) {
+  if (GOAL_API_KEY && time-providerPollAt.goal >= 300000) {
     providerPollAt.goal = time;
     try {
       const body = await backupRequest('https://api.goal-api.com/v1/fixtures/live',
@@ -3390,7 +3390,7 @@ async function fetchPitchApiStandings(match) {
 async function buildMatchDetails(match) {
   const cached = matchDetailsCache.get(match.id);
   if (cached) {
-    const ttl = cached.data.lineups ? 30 * 60 * 1000 : 2 * 60 * 1000;
+    const ttl = cached.data.lineups ? 30 * 60 * 1000 : 15 * 60 * 1000;
     if (Date.now() - cached.at < ttl) return cached.data;
   }
 
@@ -3437,7 +3437,7 @@ async function buildMatchDetails(match) {
     const leagueId = await resolveGoalLeagueId(match);
     if (leagueId) {
       const leagueCache = goalLeagueDetailsCache.get(leagueId);
-      if (leagueCache && Date.now() - leagueCache.at < 6 * 60 * 60 * 1000) {
+      if (leagueCache && Date.now() - leagueCache.at < 24 * 60 * 60 * 1000) {
         standings = leagueCache.data.standings;
         form = leagueCache.data.form;
         standingsSource = 'GOAL API (önbellek)';
