@@ -514,13 +514,18 @@ function halfStats(sources, half) {
 function combineMatchStats(sources) {
   const first = halfStats(sources, 1);
   const second = halfStats(sources, 2);
+  const overall = summarizeMatchStats(sources);
   const combined = {};
 
   for (const key of ['shots', 'shotsOnTarget', 'xg']) {
     const a = first[key];
     const b = second[key];
+
+    // Prefer explicit first/second-half totals. If the provider only
+    // supplies match-level statistics, use those rather than hiding
+    // a usable remaining-match estimate.
     combined[key] = a == null && b == null
-      ? null
+      ? (overall[key] ?? null)
       : (a || 0) + (b || 0);
   }
 
