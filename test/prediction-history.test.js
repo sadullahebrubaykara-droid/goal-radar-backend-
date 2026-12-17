@@ -110,6 +110,16 @@ test('golden sonra yeni tahmin başlangıç skoru esas alınır', async () => {
   assert.equal(predictionHistory[1].outcome, false);
 });
 
+test('aynı milisaniyedeki tahmin kayıtları benzersiz kimlik alır', () => {
+  resetHistory();
+  const m = match('unique-id-1');
+  saveSnapshot(m, 'remaining_match', { available: true, olur: 50 }, true);
+  saveSnapshot(m, 'remaining_match', { available: true, olur: 51 }, true);
+
+  assert.equal(predictionHistory.length, 2);
+  assert.notEqual(predictionHistory[0].id, predictionHistory[1].id);
+});
+
 test('geçersiz skor toplam gol sayısı olarak kabul edilmez', () => {
   assert.equal(totalGoals({ homeScore: 'bilinmiyor', awayScore: 1 }), null);
   assert.equal(totalGoals({ homeScore: '', awayScore: 1 }), null);
