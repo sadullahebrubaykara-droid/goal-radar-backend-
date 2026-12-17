@@ -166,15 +166,15 @@ async function restorePersistentState() {
 
   try {
     const [predictions, results, devices] = await Promise.all([
-      supabaseRequest('goal_radar_prediction_snapshots?select=*&order=created_at.asc&limit=5000'),
-      supabaseRequest('goal_radar_results?select=*&order=finished_at.asc&limit=1000'),
+      supabaseRequest('goal_radar_prediction_snapshots?select=*&order=created_at.desc&limit=5000'),
+      supabaseRequest('goal_radar_results?select=*&order=finished_at.desc&limit=1000'),
       supabaseRequest('goal_radar_notification_devices?select=token,enabled&limit=1000')
     ]);
 
     predictionHistory.splice(
       0,
       predictionHistory.length,
-      ...(Array.isArray(predictions) ? predictions.map(snapshotFromDatabase) : [])
+      ...(Array.isArray(predictions) ? predictions.map(snapshotFromDatabase).reverse() : [])
     );
 
     for (const row of predictionHistory) {
@@ -186,7 +186,7 @@ async function restorePersistentState() {
     }
 
     if (Array.isArray(results)) {
-      for (const row of results) {
+      for (const row of [...results].reverse()) {
         const result = {
           matchId: row.match_id,
           home: row.home,
