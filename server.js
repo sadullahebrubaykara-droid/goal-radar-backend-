@@ -6,6 +6,7 @@ const crypto = require('crypto');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
+const BUILD_ID = 'gp-2026-12-18-live-stats-v1';
 const API_KEY = String(env.PITCHAPI_KEY || env.PITCHAPI_API_KEY || '').trim();
 const API_BASE = 'https://api.pitchapi.dev/v1'; // PitchAPI'nin resmi v1 adresi; Render ortam değişkenindeki hatalı base URL 404 üretmesin.
 const GOAL_API_KEY = String(env.GOAL_API_KEY || '').trim();
@@ -2515,6 +2516,7 @@ app.get('/health', (req, res) => {
     status: state.apiError || liveRefreshOld
       ? 'degraded'
       : 'healthy',
+    build_id: BUILD_ID,
     build_sha: process.env.RENDER_GIT_COMMIT || process.env.GITHUB_SHA || null,
     uptime: Math.round(process.uptime()),
     match_count: list.length,
