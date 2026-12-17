@@ -203,6 +203,29 @@ test('GOAL API takım istatistikleri ev/deplasman olarak ayrıştırılır', () 
   assert.equal(keyedSummary.shotsAway, 2);
 });
 
+test('GOAL API takım istatistikleri isim farklı olsa bile sağlayıcı takım IDsiyle eşleşir', () => {
+  const { normalizeGoalApiStats, summarizeMatchStats } = require('../server');
+  const m = {
+    ...match('provider-team-id-match'),
+    providerTeamIds: {
+      goal: { home: 'goal-home-42', away: 'goal-away-84' }
+    }
+  };
+  const normalized = normalizeGoalApiStats({
+    statistics: [
+      { team: { id: 'goal-home-42', name: 'Home Club Alias' }, statistics: [
+        { type: 'Total Shots', value: 7 }
+      ]},
+      { team: { id: 'goal-away-84', name: 'Away Club Alias' }, statistics: [
+        { type: 'Total Shots', value: 3 }
+      ]}
+    ]
+  }, m);
+  const summary = summarizeMatchStats([normalized], m);
+  assert.equal(summary.shotsHome, 7);
+  assert.equal(summary.shotsAway, 3);
+});
+
 test('aynı maçın ilk ve ikinci yarı pazarları ayrı kayıt oluşturur', () => {
   resetHistory();
   const m = match('types-1');
