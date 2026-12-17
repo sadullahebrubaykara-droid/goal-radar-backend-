@@ -2146,6 +2146,37 @@ app.post('/api/ai/chat', async (req, res) => {
     ? req.body.message.trim()
     : '';
   const history = Array.isArray(req.body?.history) ? req.body.history : [];
+  const requestedMatchId = String(req.body?.matchId || '').trim();
+  const selectedMatch = requestedMatchId
+    ? matches.get(requestedMatchId)
+    : null;
+  const selectedAnalysis = requestedMatchId
+    ? analyses.get(requestedMatchId)
+    : null;
+  const matchContext = selectedMatch ? {
+    id: selectedMatch.id,
+    home: selectedMatch.home,
+    away: selectedMatch.away,
+    league: selectedMatch.league,
+    status: selectedMatch.status,
+    live: isLive(selectedMatch),
+    minute: selectedMatch.minute,
+    addedMinute: selectedMatch.addedMinute,
+    score: {
+      home: selectedMatch.homeScore,
+      away: selectedMatch.awayScore
+    },
+    providerStale: selectedMatch.providerStale === true,
+    updatedAt: selectedMatch.updatedAt,
+    analysis: selectedAnalysis ? {
+      currentHalf: selectedAnalysis.currentHalf,
+      firstHalf: selectedAnalysis.firstHalf,
+      secondHalf: selectedAnalysis.secondHalf,
+      statistics: selectedAnalysis.statistics,
+      dataFreshness: selectedAnalysis.dataFreshness,
+      updatedAt: selectedAnalysis.updatedAt
+    } : null
+  } : null;
 
   if (!message) {
     return res.status(400).json({
@@ -2190,8 +2221,18 @@ app.post('/api/ai/chat', async (req, res) => {
         instructions:
           'Sen Gol Pusula uygulamasının Türkçe futbol yardımcısısın. ' +
           'Maç istatistiklerini ve tahmin olasılıklarını açıklarken kesin sonuç ' +
-          'veya kazanç garantisi verme. Kullanıcı canlı maç verisi paylaşmadıysa ' +
-          'gerçek zamanlı skor veya istatistik uydurma. Kısa, anlaşılır ve dürüst cevap ver.',
+          'veya kazanç garantisi verme. Sadece aşağıda verilen sunucu verisini ' +
+          'kullan; eksik istatistik, yüzde, skor veya dakika uydurma. Olasılıkları ' +
+          'model çıktısı olarak açıkla, kendi başına yeni yüzde üretme. Veri eskiyse ' +
+          'bunu açıkça belirt. Kullanıcı genel futbol sorusu sorarsa genel bilgi ver. ' +
+          'Kısa, anlaşılır ve dürüst cevap ver.' +
+          (requestedMatchId
+            ? '\nSeçili maçın güncel sunucu bağlamı (JSON): ' +
+              JSON.stringify(matchContext || {
+                found: false,
+                reason: 'Bu maç sunucunun aktif maç belleğinde bulunamadı.'
+              })
+            : ''),
         input,
         max_output_tokens: 700,
         store: false
