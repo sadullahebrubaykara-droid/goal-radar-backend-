@@ -33,10 +33,13 @@ const FINISHED = [
 const DEAD = ['cancelled', 'canceled', 'abandoned', 'postponed'];
 
 const LIVE = [
-  'live', 'started', 'in_play', 'inplay', 'in_progress',
+  'live', 'started', 'in_play', 'inplay', 'in_progress', 'inprogress',
   '1h', '2h', 'first_half', 'second_half',
-  'firsthalf', 'secondhalf', 'halftime', 'half_time',
-  'ht', 'break'
+  'firsthalf', 'secondhalf', 'first_half_in_progress',
+  'second_half_in_progress', 'halftime', 'half_time',
+  'ht', 'break', 'extra_time', 'extra_time_first_half',
+  'extra_time_second_half', 'et', 'penalties', 'penalty',
+  'penalty_shootout'
 ];
 
 const matches = new Map();
@@ -2143,19 +2146,28 @@ app.post('/api/ai/chat', async (req, res) => {
         message: data?.error?.message || 'Ayrıntı yok'
       }));
 
-      if (response.status === 429 &&
-          (providerCode === 'insufficient_quota' ||
-           providerType === 'insufficient_quota')) {
+      const billingCodes = new Set([
+        'insufficient_quota',
+        'credit_balance_exhausted',
+        'organization_usage_limit_exceeded',
+        'organization_spend_limit_exceeded',
+        'project_spend_limit_exceeded',
+        'api_key_spend_limit_exceeded'
+      ]);
+      const isBillingLimit =
+        billingCodes.has(providerCode) || billingCodes.has(providerType);
+
+      if (response.status === 429 && isBillingLimit) {
         return res.status(503).json({
           success: false,
-          error: 'Yapay zekâ sağlayıcı hesabının kullanım kotası veya faturalandırması yetersiz. Sunucu API hesabının kotası kontrol edilmeli.'
+          error: 'Yapay zekâ API hesabının kredi bakiyesi veya harcama/kullanım limiti dolmuş. OpenAI API Billing ve Limits ayarları kontrol edilmeli.'
         });
       }
 
       if (response.status === 429) {
         return res.status(429).json({
           success: false,
-          error: 'Yapay zekâ servisine kısa sürede çok fazla istek gönderildi. Biraz bekleyip tekrar dene.'
+          error: 'Yapay zekâ API istek hızı sınırına ulaşıldı. Biraz bekleyip tekrar dene.'
         });
       }
 
