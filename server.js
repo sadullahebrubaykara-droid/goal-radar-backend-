@@ -1760,6 +1760,70 @@ app.get('/api/performance', (req, res) => {
   });
 });
 
+app.post('/api/support', async (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const subject = String(req.body?.subject || '').trim();
+  const message = String(req.body?.message || '').trim();
+  const matchId = String(req.body?.matchId || '').trim() || null;
+
+  if (!name || !email || !subject || !message) {
+    return res.status(400).json({
+      success: false,
+      error: 'Ad, e-posta, konu ve mesaj zorunludur.'
+    });
+  }
+  if (!/^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$/.test(email)) {
+    return res.status(400).json({
+      success: false,
+      error: 'Geçerli bir e-posta adresi girin.'
+    });
+  }
+  if (name.length > 120 || email.length > 254 ||
+      subject.length > 180 || message.length > 10000 ||
+      (matchId && matchId.length > 128)) {
+    return res.status(413).json({
+      success: false,
+      error: 'Destek talebi izin verilen uzunluğu aşıyor.'
+    });
+  }
+  if (!supabaseReady) {
+    return res.status(503).json({
+      success: false,
+      error: 'Destek sistemi henüz hazır değil. Kalıcı veritabanı bağlantısını kontrol edin.'
+    });
+  }
+
+  const ticketId = crypto.randomUUID();
+  try {
+    await supabaseRequest('goal_radar_support_tickets', {
+      method: 'POST',
+      body: [{
+        id: ticketId,
+        name,
+        email,
+        subject,
+        message,
+        match_id: matchId,
+        status: 'open',
+        created_at: now()
+      }],
+      prefer: 'return=minimal'
+    });
+    return res.status(201).json({
+      success: true,
+      ticketId,
+      message: 'Destek talebiniz alındı.'
+    });
+  } catch (error) {
+    console.error('Destek talebi kaydedilemedi:', error.message);
+    return res.status(502).json({
+      success: false,
+      error: 'Destek talebi şu anda kaydedilemedi.'
+    });
+  }
+});
+
 app.post('/api/notifications/register', (req, res) => {
   const token = String(req.body?.token || '').trim();
 
