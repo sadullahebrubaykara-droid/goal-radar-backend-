@@ -1,0 +1,92 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const {
+  saveSnapshot,
+  resolvePredictions,
+  predictionHistory,
+  lastSnapshot,
+  predictRemainingMatch,
+  currentHalf
+} = require('../server');
+
+function resetHistory() {
+  predictionHistory.splice(0, predictionHistory.length);
+  lastSnapshot.clear();
+}
+
+function match(id, homeScore = 0, awayScore = 0, minute = 30) {
+  return {
+    id,
+    home: 'Ev Sahibi',
+    away: 'Deplasman',
+    league: 'Test Ligi',
+    homeScore,
+    awayScore,
+    minute,
+    addedMinute: 0
+  };
+}
+
+test('maçın kalanına ait tahmin maç sonu toplam skoruyla çözülür', () => {
+  resetHistory();
+  saveSnapshot(match('remaining-1'), 'remaining_match', {
+    available: true,
+    olur: 64.2
+  }, true);
+
+  resolvePredictions('remaining-1', 'remaining_match', 1);
+
+  assert.equal(predictionHistory.length, 1);
+  assert.equal(predictionHistory[0].predictionType, 'remaining_match');
+  assert.equal(predictionHistory[0].outcome, true);
+});
+
+test('ikinci yarı tahmini devre golleri çıkarılmadan toplam skorla karşılaştırılır', () => {
+  resetHistory();
+  saveSnapshot(match('second-half-1', 1, 0, 62), 'second_half', {
+    available: true,
+    olur: 42.5
+  }, true);
+
+  resolvePredictions('second-half-1', 'second_half', 1);
+
+  assert.equal(predictionHistory[0].outcome, false);
+});
+
+test('ilk yarı tahmini devre arasındaki toplam skorla çözülür', () => {
+  resetHistory();
+  saveSnapshot(match('first-half-1'), 'first_half', {
+    available: true,
+    olur: 51
+  }, true);
+
+  resolvePredictions('first-half-1', 'first_half', 0);
+
+  assert.equal(predictionHistory[0].outcome, false);
+});
+
+test('aynı maç için farklı tahmin türleri ayrı geçmiş kayıtları oluşturur', () => {
+  resetHistory();
+  const m = match('types-1');
+  saveSnapshot(m, 'first_half', { available: true, olur: 50 }, true);
+  saveSnapshot(m, 'remaining_match', { available: true, olur: 70 }, true);
+
+  assert.deepEqual(
+    predictionHistory.map(row => row.predictionType),
+    ['first_half', 'remaining_match']
+  );
+});
+
+test('maçın kalanına ait tahmin istatistik yoksa kullanılamaz olarak döner', () => {
+  const prediction = predictRemainingMatch({}, match('no-stats'));
+  assert.equal(prediction.available, false);
+});
+
+test('devre durumları doğru sınıflandırılır', () => {
+  assert.equal(currentHalf({ minute: 20, status: 'first_half' }, null), 1);
+  assert.equal(currentHalf({ minute: 45, status: 'halftime' }, null), 0);
+  assert.equal(currentHalf({ minute: 70, status: 'second_half' }, null), 2);
+});
