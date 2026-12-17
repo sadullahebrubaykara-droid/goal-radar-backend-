@@ -11,7 +11,7 @@ const API_BASE = 'https://api.pitchapi.dev/v1';
 const ADMIN_KEY = String(env.ADMIN_KEY || '').trim();
 const SUPABASE_URL = String(
   env.SUPABASE_URL || 'https://tqbkdafqozioabjfdutc.supabase.co'
-).replace(/\\/$/, '');
+).replace(/\/$/, '');
 const SUPABASE_SERVICE_ROLE_KEY = String(
   env.SUPABASE_SERVICE_ROLE_KEY || ''
 ).trim();
