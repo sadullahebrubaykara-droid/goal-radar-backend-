@@ -104,3 +104,24 @@ test('tek devre istatistiği varsa maç toplamı eksik devre verisinin yerine ku
 
   assert.equal(stats.shots, 18);
 });
+
+test('maç 90+7 uzatmadayken kalan maç tahmini kapanmaz', () => {
+  const prediction = predictRemainingMatch(
+    { xg: 1.1 },
+    { ...match('stoppage-1', 1, 0, 90), addedMinute: 7 }
+  );
+
+  assert.equal(prediction.available, true);
+  assert.equal(prediction.remainingMinutes, 2);
+});
+
+test('ilk yarı uzatma dakikalarında kalan süre hesaplanır', () => {
+  const prediction = require('../server').predict(
+    { xg: 0.7 },
+    { ...match('first-stoppage-1', 0, 0, 45), addedMinute: 6 },
+    1
+  );
+
+  assert.equal(prediction.available, true);
+  assert.equal(prediction.remainingMinutes, 2);
+});
