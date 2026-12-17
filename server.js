@@ -2415,18 +2415,25 @@ function matchView(m) {
   };
 }
 
+function hasUsableMarkets(analysis) {
+  return Boolean(
+    analysis?.firstHalf?.total?.available ||
+    analysis?.firstHalf?.home?.available ||
+    analysis?.firstHalf?.away?.available ||
+    analysis?.secondHalf?.total?.available ||
+    analysis?.secondHalf?.home?.available ||
+    analysis?.secondHalf?.away?.available ||
+    analysis?.remainingMatch?.available
+  );
+}
+
 app.get('/health', (req, res) => {
   const list = [...matches.values()];
   const liveList = list.filter(isLive);
 
-  const usable = liveList.filter(m => {
-    const a = analyses.get(m.id);
-
-    return Boolean(
-      a?.firstHalf?.available ||
-      a?.remainingMatch?.available
-    );
-  });
+  const usable = liveList.filter(m =>
+    hasUsableMarkets(analyses.get(m.id))
+  );
 
   const liveRefreshOld =
     liveList.length > 0 &&
@@ -2541,12 +2548,7 @@ app.get('/api/analysis', (req, res) => {
     .filter(isLive)
     .map(matchView);
 
-  const analyzed = list.filter(
-    m => m.analysis &&
-      (m.analysis.firstHalf?.available ||
-       m.analysis.remainingMatch?.available ||
-       m.analysis.secondHalf?.available)
-  ).length;
+  const analyzed = list.filter(m => hasUsableMarkets(m.analysis)).length;
 
   res.json({
     success: true,
