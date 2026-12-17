@@ -1758,12 +1758,66 @@ async function fetchPitchApiStats(match) {
   }
 }
 
-function normalizeGoalApiStats(payload, match) {
+function normalizeGoalApiStats(payload, match, requestedHalf = 0) {
   const rows = [];
   const homeKey = teamMatchKey(match.home);
   const awayKey = teamMatchKey(match.away);
   const homeId = String(match.providerTeamIds?.goal?.home || '');
   const awayId = String(match.providerTeamIds?.goal?.away || '');
+
+  const matchData = payload?.match || payload || {};
+  const fullTime = matchData.fullTime || matchData.full_time ||
+    payload?.fullTime || payload?.full_time;
+  const firstHalf = matchData.firstHalf || matchData.first_half ||
+    payload?.firstHalf || payload?.first_half;
+  const secondHalf = matchData.secondHalf || matchData.second_half ||
+    payload?.secondHalf || payload?.second_half;
+
+  function pairRows(list) {
+    const output = [];
+    if (!Array.isArray(list)) return output;
+    for (const stat of list) {
+      const type = typeof stat.type === 'object' && stat.type
+        ? pick(stat.type.name, stat.type.label, stat.type.type, stat.type.key)
+        : stat.type;
+      const label = pick(stat.key, stat.stat_name, type, stat.name, stat.label);
+      const homeValue = pick(
+        stat.home?.value, stat.home?.total, stat.home,
+        stat.homeValue, stat.home_value
+      );
+      const awayValue = pick(
+        stat.away?.value, stat.away?.total, stat.away,
+        stat.awayValue, stat.away_value
+      );
+      if (label == null) continue;
+      if (homeValue != null) output.push({ key: String(label), value: homeValue, side: 'home' });
+      if (awayValue != null) output.push({ key: String(label), value: awayValue, side: 'away' });
+    }
+    return output;
+  }
+
+  const selectedHalfRows = requestedHalf === 1
+    ? pairRows(firstHalf).length ? pairRows(firstHalf) : pairRows(fullTime)
+    : requestedHalf === 2
+      ? pairRows(secondHalf).length ? pairRows(secondHalf) : pairRows(fullTime)
+      : [];
+  if (requestedHalf === 1 || requestedHalf === 2) {
+    const period = requestedHalf === 1 ? 'FirstHalf' : 'SecondHalf';
+    return {
+      stats: selectedHalfRows,
+      periods: [{ period, stats: selectedHalfRows }]
+    };
+  }
+
+  const overallRows = pairRows(fullTime);
+  const periods = [];
+  const firstRows = pairRows(firstHalf);
+  const secondRows = pairRows(secondHalf);
+  if (firstRows.length) periods.push({ period: 'FirstHalf', stats: firstRows });
+  if (secondRows.length) periods.push({ period: 'SecondHalf', stats: secondRows });
+  if (overallRows.length) {
+    return { stats: overallRows, periods };
+  }
 
   function walk(node, inheritedSide = '', depth = 0) {
     if (!node || typeof node !== 'object' || depth > 14) return;
@@ -1794,10 +1848,20 @@ function normalizeGoalApiStats(payload, match) {
       else if (explicit.includes('away')) side = 'away';
     }
 
-    const label = pick(node.key, node.type, node.stat_name, node.name, node.label);
-    const value = pick(node.value, node.total, node.amount);
-    if (side && label != null && value != null) {
-      rows.push({ key: String(label), value, side });
+    const rawType = typeof node.type === 'object' && node.type
+      ? pick(node.type.name, node.type.label, node.type.type, node.type.key)
+      : node.type;
+    const label = pick(node.key, rawType, node.stat_name, node.name, node.label);
+    const homeValue = pick(node.home?.value, node.home?.total, node.home, node.home_value);
+    const awayValue = pick(node.away?.value, node.away?.total, node.away, node.away_value);
+    if (label != null && homeValue != null && awayValue != null) {
+      rows.push({ key: String(label), value: homeValue, side: 'home' });
+      rows.push({ key: String(label), value: awayValue, side: 'away' });
+    } else {
+      const value = pick(node.value, node.total, node.amount);
+      if (side && label != null && value != null) {
+        rows.push({ key: String(label), value, side });
+      }
     }
 
     for (const [key, child] of Object.entries(node)) {
@@ -1821,7 +1885,10 @@ async function fetchGoalApiStats(match) {
   if (!providerId || !GOAL_API_KEY) return null;
   const today = new Date().toISOString().slice(0, 10);
   if (goalApiStatsDay !== today) { goalApiStatsDay = today; goalApiStatsCalls = 0; }
-  const cached = goalApiStatsCache.get(providerId);
+  const half = currentHalf(match, match);
+  const halfParam = half === 1 ? '1half' : half === 2 ? '2half' : '';
+  const cacheKey = providerId + ':' + (halfParam || 'full');
+  const cached = goalApiStatsCache.get(cacheKey);
   if (cached && Date.now() - cached.at < 15 * 60 * 1000) return cached.data;
   // GOAL API free allowance is reserved primarily for live fixtures and
   // team detail requests. Stats are supplemental and capped per day.
@@ -1831,14 +1898,15 @@ async function fetchGoalApiStats(match) {
   }
   goalApiStatsCalls++;
   try {
+    const query = halfParam ? '?half=' + halfParam : '';
     const body = await backupRequest(
-      'https://api.goal-api.com/v1/fixtures/' + enc(providerId) + '/statistics',
+      'https://api.goal-api.com/v1/fixtures/' + enc(providerId) + '/statistics' + query,
       { Authorization: 'Bearer ' + GOAL_API_KEY },
       'GOAL API statistics'
     );
-    const data = normalizeGoalApiStats(unwrap(body), match);
-    goalApiStatsCache.set(providerId, { at: Date.now(), data });
-    providerStatus.goalStats = data ? 'ok' : 'not_available_for_fixture';
+    const data = normalizeGoalApiStats(unwrap(body), match, half);
+    goalApiStatsCache.set(cacheKey, { at: Date.now(), data });
+    providerStatus.goalStats = data?.stats?.length ? 'ok' : 'not_available_for_fixture';
     return data;
   } catch (error) {
     console.warn('GOAL API maç istatistiği alınamadı:', providerId, error.message);
