@@ -1700,6 +1700,8 @@ async function refreshLive() {
               ...summaryMatch,
               live: false,
               lastProviderCheckAt: now(),
+              lastProviderStatus: summaryStatus,
+              lastProviderLive: summary?.live === true,
               providerStale: false
             });
             continue;
@@ -1757,7 +1759,10 @@ async function refreshLive() {
           ),
           updatedAt: now(),
           lastProviderCheckAt: now(),
-          providerStale: live?.stale === true
+          providerStale: live?.stale === true,
+          lastProviderStatus: status,
+          lastProviderLive: live?.live === true,
+          lastProviderMinute: parsed.minute
         };
 
         if (isOver(next)) {
@@ -1908,7 +1913,11 @@ app.get('/health', (req, res) => {
         live: m.live,
         minute: m.minute,
         kickoff: m.kickoff,
-        lastProviderCheckAt: m.lastProviderCheckAt || null
+        lastProviderCheckAt: m.lastProviderCheckAt || null,
+        lastProviderStatus: m.lastProviderStatus || null,
+        lastProviderLive: m.lastProviderLive ?? null,
+        lastProviderMinute: m.lastProviderMinute ?? null,
+        providerStale: m.providerStale === true
       }))
     },
     analyzed_count: analyses.size,
