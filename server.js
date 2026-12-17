@@ -1214,7 +1214,110 @@ app.get('/api/debug/pitch/:id', requireAdmin, async (req, res) => {
 
   res.json({ live, stats });
 });
+// ============================================
+// GOL PUSULA - ANDROID API UYUMLULUK KATMANI
+// Mevcut PitchAPI ve tahmin sistemini değiştirmez.
+// ============================================
 
+// Sağlık kontrolü için Android uyumluluğu
+app.get('/health/sportmonks', (req, res) => {
+  const list = [...matches.values()];
+  const liveList = list.filter(isLive);
+
+  res.json({
+    success: true,
+    status: state.apiError ? 'degraded' : 'healthy',
+    provider: 'PitchAPI',
+    pitchapi_configured: Boolean(API_KEY),
+    match_count: list.length,
+    live_count: liveList.length,
+    analyzed_count: analyses.size,
+    completed_count: completed.size,
+    prediction_history_count: predictionHistory.length,
+    last_fixture_refresh: state.fixtureAt,
+    last_live_refresh: state.liveAt,
+    errors: {
+      api: state.apiError,
+      fixture: state.lastFixtureError,
+      live: state.lastLiveError
+    }
+  });
+});
+
+// Canlı maçlar
+app.get('/api/matches/live', (req, res) => {
+  const list = [...matches.values()]
+    .filter(isLive)
+    .sort((a, b) => b.minute - a.minute);
+
+  res.json({
+    success: true,
+    total: list.length,
+    matches: list.map(matchView)
+  });
+});
+
+// Tek maçın analizi
+app.get('/api/analysis/:matchId', (req, res) => {
+  const id = String(req.params.matchId);
+  const match = matches.get(id);
+  const analysis = analyses.get(id);
+
+  if (!match) {
+    return res.status(404).json({
+      success: false,
+      error: 'Maç bulunamadı.'
+    });
+  }
+
+  res.json({
+    success: true,
+    matchId: id,
+    analysis: analysis || null,
+    firstHalfPrediction: analysis?.firstHalf || null,
+    remainingMatchPrediction: analysis?.secondHalf || null,
+    updatedAt: analysis?.updatedAt || null
+  });
+});
+
+// Maç istatistikleri
+app.get('/api/matches/:matchId/statistics', (req, res) => {
+  const id = String(req.params.matchId);
+  const match = matches.get(id);
+  const analysis = analyses.get(id);
+
+  if (!match) {
+    return res.status(404).json({
+      success: false,
+      error: 'Maç bulunamadı.'
+    });
+  }
+
+  res.json({
+    success: true,
+    matchId: id,
+    statistics: {
+      firstHalf: analysis?.firstHalf || null,
+      secondHalf: analysis?.secondHalf || null
+    },
+    updatedAt: analysis?.updatedAt || null
+  });
+});
+
+// Tahmin geçmişi
+app.get('/api/predictions/history', (req, res) => {
+  const limit = Math.min(
+    500,
+    Math.max(1, Number(req.query.limit) || 100)
+  );
+
+  res.json({
+    success: true,
+    persistence: 'memory_only',
+    total: predictionHistory.length,
+    predictions: predictionHistory.slice(-limit).reverse()
+  });
+});
 const PAGE = `<!doctype html>
 <html lang="tr">
 <head>
