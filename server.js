@@ -1088,31 +1088,35 @@ function predictHalfMarkets(stats, m, half) {
       provisional: true, calibrated: false };
   };
 
-  // Home/away values are a conditional split: if a goal is scored this half,
-  // the two team shares must add to exactly 100%. Compare like-for-like metrics.
-  let homeStrength = null, awayStrength = null, teamMethod = '';
-  if (stats.xgHome != null && stats.xgAway != null) {
-    homeStrength = Math.max(0, stats.xgHome); awayStrength = Math.max(0, stats.xgAway);
-    teamMethod = 'Takım xG payı';
-  } else if (stats.shotsOnTargetHome != null && stats.shotsOnTargetAway != null) {
-    homeStrength = Math.max(0, stats.shotsOnTargetHome); awayStrength = Math.max(0, stats.shotsOnTargetAway);
-    teamMethod = 'İsabetli şut payı';
-  } else if (stats.shotsHome != null && stats.shotsAway != null) {
-    homeStrength = Math.max(0, stats.shotsHome); awayStrength = Math.max(0, stats.shotsAway);
-    teamMethod = 'Şut payı';
-  }
-
-  let home = unavailable('İki takım için karşılaştırılabilir gerçek şut/xG verisi bekleniyor.');
-  let away = unavailable('İki takım için karşılaştırılabilir gerçek şut/xG verisi bekleniyor.');
-  const strengthTotal = (homeStrength || 0) + (awayStrength || 0);
-  if (homeStrength != null && awayStrength != null && strengthTotal > 0) {
-    const homePercent = Math.round(homeStrength / strengthTotal * 1000) / 10;
-    const awayPercent = Math.round((1000 - Math.round(homePercent * 10))) / 10;
-    home = { available: true, half, olur: homePercent, olmaz: awayPercent,
-      conditionalOnGoal: true, method: teamMethod, provisional: true, calibrated: false };
-    away = { available: true, half, olur: awayPercent, olmaz: homePercent,
-      conditionalOnGoal: true, method: teamMethod, provisional: true, calibrated: false };
-  }
+  // Ev ve deplasman olasılıkları birbirinin tamamlayıcısı değildir.
+  // Her takımın bu devrede kalan sürede en az bir gol atma ihtimali,
+  // yalnızca kendi xG/şut verisinden ayrı Poisson hesabıyla bulunur.
+  const teamExpectedGoals = side => {
+    const xg = stats['xg' + side];
+    if (xg != null) return { value: Math.max(0, xg), method: 'Takım xG' };
+    const onTarget = stats['shotsOnTarget' + side];
+    if (onTarget != null) return { value: Math.max(0, onTarget) * 0.30, method: 'Takım isabetli şut modeli' };
+    const shots = stats['shots' + side];
+    if (shots != null) return { value: Math.max(0, shots) * 0.10, method: 'Takım şut modeli' };
+    return null;
+  };
+  const makeTeamMarket = (side, label) => {
+    const estimate = teamExpectedGoals(side);
+    if (!estimate) return unavailable(label + ' için ayrı xG/şut istatistiği yok.');
+    const olur = Math.round(poissonGoalProbability(estimate.value, elapsed, remaining) * 1000) / 10;
+    return {
+      available: true,
+      half,
+      olur,
+      olmaz: Math.round((100 - olur) * 10) / 10,
+      remainingMinutes: remaining,
+      method: estimate.method,
+      provisional: true,
+      calibrated: false
+    };
+  };
+  const home = makeTeamMarket('Home', 'Ev sahibi');
+  const away = makeTeamMarket('Away', 'Deplasman');
   return {
     total: totalXg == null ? unavailable('Bu devre için gerçek şut/xG verisi yok.') : makeTotal(totalXg),
     home, away
@@ -1643,6 +1647,50 @@ async function fetchPitchApiStats(match) {
   }
 }
 
+function normalizeGoalApiStats(payload, match) {
+  const rows = [];
+  const homeKey = teamMatchKey(match.home);
+  const awayKey = teamMatchKey(match.away);
+
+  function walk(node, inheritedSide = '', depth = 0) {
+    if (!node || typeof node !== 'object' || depth > 14) return;
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item, inheritedSide, depth + 1);
+      return;
+    }
+
+    let side = inheritedSide;
+    const team = node.team || node.participant || node.club || null;
+    const teamNameValue = typeof team === 'string'
+      ? team
+      : team?.name || team?.title || node.teamName || node.team_name || '';
+    if (teamNameValue) {
+      const key = teamMatchKey(teamNameValue);
+      if (key && key === homeKey) side = 'home';
+      else if (key && key === awayKey) side = 'away';
+    }
+    if (node.side || node.team_side) {
+      const explicit = norm(node.side || node.team_side);
+      if (explicit.includes('home')) side = 'home';
+      else if (explicit.includes('away')) side = 'away';
+    }
+
+    const label = pick(node.key, node.type, node.stat_name, node.name, node.label);
+    const value = pick(node.value, node.total, node.amount);
+    if (side && label != null && value != null) {
+      rows.push({ key: String(label), value, side });
+    }
+
+    for (const [key, child] of Object.entries(node)) {
+      if (key === 'team' || key === 'participant' || key === 'club') continue;
+      if (child && typeof child === 'object') walk(child, side, depth + 1);
+    }
+  }
+
+  walk(payload);
+  return { stats: rows };
+}
+
 async function fetchGoalApiStats(match) {
   const providerId = String(match.providerMatchIds?.goal ||
     (match.provider === 'goal' ? match.providerMatchId : '') || '');
@@ -1655,7 +1703,7 @@ async function fetchGoalApiStats(match) {
       { Authorization: 'Bearer ' + GOAL_API_KEY },
       'GOAL API statistics'
     );
-    const data = unwrap(body);
+    const data = normalizeGoalApiStats(unwrap(body), match);
     goalApiStatsCache.set(providerId, { at: Date.now(), data });
     return data;
   } catch (error) {
@@ -3034,6 +3082,9 @@ if (require.main === module) {
 
 module.exports = {
   normalizeMatch,
+  normalizeGoalApiStats,
+  predictHalfMarkets,
+  summarizeMatchStats,
   currentHalf,
   hasReliableHalfTimeBoundary,
   halfStats,
