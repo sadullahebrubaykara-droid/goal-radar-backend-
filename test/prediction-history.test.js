@@ -34,6 +34,41 @@ function match(id, homeScore = 0, awayScore = 0, minute = 30) {
   };
 }
 
+test('yerel AI yedek yanıtı yalnızca gerçek maç verisini kullanır', () => {
+  const { localAiReply } = require('../server');
+  const reply = localAiReply(
+    'Bu maçta gol olur mu?',
+    { ...match('ai-fallback', 1, 0, 38), home: 'Ev Sahibi', away: 'Deplasman' },
+    {
+      currentHalf: 1,
+      firstHalf: {
+        total: { available: true, olur: 60, olmaz: 40 },
+        home: { available: true, olur: 70 },
+        away: { available: true, olur: 30 }
+      },
+      statistics: { shotsHome: 8, shotsAway: 3, xgHome: 1.1, xgAway: 0.4 }
+    }
+  );
+  assert.match(reply, /Ev Sahibi - Deplasman/);
+  assert.match(reply, /gol olur: %60/);
+  assert.match(reply, /ev sahibi %70, deplasman %30/);
+});
+
+test('PitchAPI fikstür sağlayıcı kimliklerini takım ve lig detayları için saklar', () => {
+  const { normalizeMatch } = require('../server');
+  const normalized = normalizeMatch({
+    id: 'pitch-match-1',
+    home_team: { id: 'home-team-1', name: 'Ev Sahibi' },
+    away_team: { id: 'away-team-1', name: 'Deplasman' },
+    league: { id: 'league-1', name: 'Test Ligi' },
+    time_utc: '2026-12-18T18:00:00Z'
+  });
+  assert.equal(normalized.providerMatchIds.pitchapi, 'pitch-match-1');
+  assert.equal(normalized.providerLeagueIds.pitchapi, 'league-1');
+  assert.equal(normalized.providerTeamIds.pitchapi.home, 'home-team-1');
+  assert.equal(normalized.providerTeamIds.pitchapi.away, 'away-team-1');
+});
+
 test('maçın kalanına ait tahmin maç sonu toplam skoruyla çözülür', () => {
   resetHistory();
   saveSnapshot(match('remaining-1'), 'remaining_match', {
