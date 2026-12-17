@@ -1683,7 +1683,12 @@ function normalizeGoalApiStats(payload, match) {
 
     for (const [key, child] of Object.entries(node)) {
       if (key === 'team' || key === 'participant' || key === 'club') continue;
-      if (child && typeof child === 'object') walk(child, side, depth + 1);
+      if (child && typeof child === 'object') {
+        const normalizedKey = norm(key);
+        const childSide = normalizedKey === 'home' ? 'home'
+          : normalizedKey === 'away' ? 'away' : side;
+        walk(child, childSide, depth + 1);
+      }
     }
   }
 
