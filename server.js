@@ -1695,7 +1695,7 @@ async function refreshLive() {
           confirmedStarted = summary?.live === true ||
             LIVE.includes(summaryStatus);
 
-          if (!confirmedStarted) {
+          if (!confirmedStarted && !kickoffPassed) {
             matches.set(previous.id, {
               ...summaryMatch,
               live: false,
@@ -1706,6 +1706,8 @@ async function refreshLive() {
             });
             continue;
           }
+          // Fikstür özeti gecikmiş olabilir. Başlangıç saati geçtiyse canlı
+          // snapshot'ı da dene; gerçek live:true bilgisi varsa maçı kaçırma.
         }
 
         const cutoff = Date.now() - 60000;
