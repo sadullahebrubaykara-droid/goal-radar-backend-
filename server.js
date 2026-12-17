@@ -61,6 +61,9 @@ const halfTimeGoals = new Map();
 const halfTimeScores = new Map();
 const halfTimeStats = new Map();
 const lastPeriod = new Map();
+const sportApiStatsCache = new Map();
+let sportApiStatsDay = new Date().toISOString().slice(0, 10);
+let sportApiStatsCalls = 0;
 
 const providerPollAt = { goal: 0, sport: 0 };
 const providerStatus = { goal: 'not_checked', sportapi: 'not_checked' };
@@ -1060,42 +1063,55 @@ function poissonGoalProbability(xg, elapsed, remaining) {
 function predictHalfMarkets(stats, m, half) {
   const minute = Number(m.minute || 0);
   const added = Number(m.addedMinute || 0);
-  const elapsed = half === 1
-    ? Math.max(1, minute + added)
-    : Math.max(1, minute - 45 + added);
-  const expectedEnd = minute >= (half === 1 ? 45 : 90)
-    ? 45 + added + 2
-    : 47;
+  const elapsed = half === 1 ? Math.max(1, minute + added) : Math.max(1, minute - 45 + added);
+  const expectedEnd = minute >= (half === 1 ? 45 : 90) ? 45 + added + 2 : 47;
   const remaining = Math.max(0, expectedEnd - elapsed);
   const unavailable = reason => ({ available: false, reason });
   if (remaining <= 0) {
     const closed = unavailable('Bu yarının süresi tamamlandı.');
     return { total: closed, home: closed, away: closed };
   }
-  const teamXg = side => {
-    const xg = stats['xg' + side];
-    const target = stats['shotsOnTarget' + side];
-    const shots = stats['shots' + side];
-    if (xg != null) return Math.max(0, xg);
-    if (target != null) return Math.max(0, target) * 0.30;
-    if (shots != null) return Math.max(0, shots) * 0.10;
-    return null;
-  };
-  const homeXg = teamXg('Home');
-  const awayXg = teamXg('Away');
+
+  const homeXg = stats.xgHome, awayXg = stats.xgAway;
   const totalXg = stats.xg != null ? Math.max(0, stats.xg)
-    : homeXg != null && awayXg != null ? homeXg + awayXg
+    : homeXg != null && awayXg != null ? Math.max(0, homeXg) + Math.max(0, awayXg)
     : stats.shotsOnTarget != null ? Math.max(0, stats.shotsOnTarget) * 0.30
     : stats.shots != null ? Math.max(0, stats.shots) * 0.10 : null;
-  const make = (xg, label) => {
+  const makeTotal = xg => {
     const olur = Math.round(poissonGoalProbability(xg, elapsed, remaining) * 1000) / 10;
     return { available: true, half, olur, olmaz: Math.round((100 - olur) * 10) / 10,
-      remainingMinutes: remaining, method: label, provisional: true, calibrated: false };
+      remainingMinutes: remaining, method: 'Devre toplam xG/şut',
+      provisional: true, calibrated: false };
   };
+
+  // Home/away values are a conditional split: if a goal is scored this half,
+  // the two team shares must add to exactly 100%. Compare like-for-like metrics.
+  let homeStrength = null, awayStrength = null, teamMethod = '';
+  if (stats.xgHome != null && stats.xgAway != null) {
+    homeStrength = Math.max(0, stats.xgHome); awayStrength = Math.max(0, stats.xgAway);
+    teamMethod = 'Takım xG payı';
+  } else if (stats.shotsOnTargetHome != null && stats.shotsOnTargetAway != null) {
+    homeStrength = Math.max(0, stats.shotsOnTargetHome); awayStrength = Math.max(0, stats.shotsOnTargetAway);
+    teamMethod = 'İsabetli şut payı';
+  } else if (stats.shotsHome != null && stats.shotsAway != null) {
+    homeStrength = Math.max(0, stats.shotsHome); awayStrength = Math.max(0, stats.shotsAway);
+    teamMethod = 'Şut payı';
+  }
+
+  let home = unavailable('İki takım için karşılaştırılabilir gerçek şut/xG verisi bekleniyor.');
+  let away = unavailable('İki takım için karşılaştırılabilir gerçek şut/xG verisi bekleniyor.');
+  const strengthTotal = (homeStrength || 0) + (awayStrength || 0);
+  if (homeStrength != null && awayStrength != null && strengthTotal > 0) {
+    const homePercent = Math.round(homeStrength / strengthTotal * 1000) / 10;
+    const awayPercent = Math.round((1000 - Math.round(homePercent * 10))) / 10;
+    home = { available: true, half, olur: homePercent, olmaz: awayPercent,
+      conditionalOnGoal: true, method: teamMethod, provisional: true, calibrated: false };
+    away = { available: true, half, olur: awayPercent, olmaz: homePercent,
+      conditionalOnGoal: true, method: teamMethod, provisional: true, calibrated: false };
+  }
   return {
-    total: totalXg == null ? unavailable('Bu devre için gerçek şut/xG verisi yok.') : make(totalXg, 'Devre toplam xG/şut'),
-    home: teamXg('Home') == null ? unavailable('Ev sahibi takımın devreye özel şut/xG verisi yok.') : make(teamXg('Home'), 'Ev sahibi devre xG/şut'),
-    away: teamXg('Away') == null ? unavailable('Deplasman takımının devreye özel şut/xG verisi yok.') : make(teamXg('Away'), 'Deplasman devre xG/şut')
+    total: totalXg == null ? unavailable('Bu devre için gerçek şut/xG verisi yok.') : makeTotal(totalXg),
+    home, away
   };
 }
 
@@ -1418,14 +1434,19 @@ async function sendPushNotification(title, body, data = {}) {
 
 async function analyze(m, live) {
   let stats = null;
-
-  if (!m.backupOnly && (m.provider || 'pitchapi') === 'pitchapi') {
-    try { stats = await pitchGet(`/matches/${enc(m.id)}/stats`); }
+  let sportStats = null;
+  const provider = m.provider || 'pitchapi';
+  if (!m.backupOnly && provider === 'pitchapi') {
+    const pitchId = m.providerMatchIds?.pitchapi || m.providerMatchId || m.id;
+    try { stats = await pitchGet(`/matches/${enc(pitchId)}/stats`); }
     catch (error) { state.apiError = error.message; }
   }
-
+  // SportAPI uses its own fixture ID and a separate /stats endpoint.
+  if (SPORTAPI_KEY && (provider === 'sportapi' || m.providerMatchIds?.sportapi)) {
+    sportStats = await fetchSportApiStats(m);
+  }
   const half = currentHalf(m, live);
-  const sources = [live, stats];
+  const sources = [live, stats, sportStats];
 
   const unavailable = reason => ({
     available: false,
@@ -1444,13 +1465,14 @@ async function analyze(m, live) {
 
   const calibratedFirstHalf = {
     total: calibratePrediction(firstMarkets.total, 'first_half_total'),
-    home: calibratePrediction(firstMarkets.home, 'first_half_home'),
-    away: calibratePrediction(firstMarkets.away, 'first_half_away')
+    // Team shares are one conditional 100-point split, not two independent events.
+    home: firstMarkets.home,
+    away: firstMarkets.away
   };
   const calibratedSecondHalf = {
     total: calibratePrediction(secondMarkets.total, 'second_half_total'),
-    home: calibratePrediction(secondMarkets.home, 'second_half_home'),
-    away: calibratePrediction(secondMarkets.away, 'second_half_away')
+    home: secondMarkets.home,
+    away: secondMarkets.away
   };
 
   const goals = totalGoals(m);
@@ -1526,13 +1548,9 @@ async function analyze(m, live) {
   const ht = halfTimeScores.get(m.id);
   if (half === 1) {
     saveSnapshot(m, 'first_half_total', calibratedFirstHalf.total, totalGoals(m));
-    saveSnapshot(m, 'first_half_home', calibratedFirstHalf.home, Number(m.homeScore));
-    saveSnapshot(m, 'first_half_away', calibratedFirstHalf.away, Number(m.awayScore));
   }
   if (half === 2 && ht) {
     saveSnapshot(m, 'second_half_total', calibratedSecondHalf.total, totalGoals(m) - ht.total);
-    saveSnapshot(m, 'second_half_home', calibratedSecondHalf.home, Number(m.homeScore) - ht.home);
-    saveSnapshot(m, 'second_half_away', calibratedSecondHalf.away, Number(m.awayScore) - ht.away);
   }
   const activePrediction = half === 1 ? calibratedFirstHalf.total
     : half === 2 ? calibratedSecondHalf.total : null;
@@ -1592,6 +1610,34 @@ async function backupRequest(url, headers, label) {
     throw error;
   }
   return body;
+}
+
+async function fetchSportApiStats(match) {
+  const providerId = String(match.providerMatchIds?.sportapi || match.providerMatchId ||
+    String(match.id).replace(/^sportapi:/, ''));
+  if (!providerId || !SPORTAPI_KEY) return null;
+  const today = new Date().toISOString().slice(0, 10);
+  if (sportApiStatsDay !== today) { sportApiStatsDay = today; sportApiStatsCalls = 0; }
+  const cached = sportApiStatsCache.get(providerId);
+  if (cached && Date.now() - cached.at < 15 * 60 * 1000) return cached.data;
+  // SportAPI free allowance: 1,000/day and 7,000/month. Reserve requests
+  // for fixture refresh and avoid rapid polling of the stats endpoint.
+  if (sportApiStatsCalls >= 850) return cached?.data || null;
+  sportApiStatsCalls++;
+  try {
+    const body = await backupRequest(
+      'https://sportapi.ai/api/fixtures/' + encodeURIComponent(providerId) + '/stats',
+      { 'X-Api-Key': SPORTAPI_KEY }, 'SportAPI stats'
+    );
+    const data = body?.available === false ? null : body;
+    sportApiStatsCache.set(providerId, { at: Date.now(), data });
+    providerStatus.sportapiStats = data ? 'ok' : 'not_available_for_fixture';
+    return data;
+  } catch (error) {
+    providerStatus.sportapiStats = error.status === 429 ? 'rate_limited' : 'error:' + error.message;
+    sportApiStatsCache.set(providerId, { at: Date.now() - 10 * 60 * 1000, data: null });
+    return null;
+  }
 }
 
 function teamMatchKey(value) {
@@ -1683,9 +1729,9 @@ async function refreshBackupProviders() {
     }
   } else if (!GOAL_API_KEY) providerStatus.goal = 'missing_key';
 
-  // Five-minute cadence keeps SportAPI's published free allowance (1,000/day)
-  // below 300 fixture-list requests per day.
-  if (SPORTAPI_KEY && time-providerPollAt.sport >= 300000) {
+  // Fifteen-minute fixture polling uses about 96 requests/day; detailed stats
+  // use a separate cached per-fixture endpoint.
+  if (SPORTAPI_KEY && time-providerPollAt.sport >= 900000) {
     providerPollAt.sport = time;
     try {
       const body = await backupRequest('https://sportapi.ai/api/fixtures/date/' + date,
@@ -1753,11 +1799,29 @@ async function refreshFixtures() {
       continue;
     }
 
-    const old = matches.get(match.id);
-    matches.set(
-      match.id,
-      old && isLive(old) ? old : match
-    );
+    let old = matches.get(match.id);
+    if (!old) {
+      const duplicate = [...matches.values()].find(candidate => {
+        if (!candidate.backupOnly || !sameFixtureTeams(candidate, match)) return false;
+        const a = startOf(candidate), b = startOf(match);
+        return a == null || b == null || Math.abs(a - b) <= 6 * 60 * 60 * 1000;
+      });
+      if (duplicate) {
+        const providerMatchIds = { ...(duplicate.providerMatchIds || {}), pitchapi: String(match.providerMatchId || match.id) };
+        const sources = [...new Set([...(duplicate.sources || [duplicate.provider || 'backup']), 'pitchapi'])];
+        old = isLive(duplicate)
+          ? { ...match, ...duplicate, id: match.id, provider: 'pitchapi', providerMatchId: String(match.providerMatchId || match.id), providerMatchIds, sources, backupOnly: false }
+          : { ...duplicate, ...match, id: match.id, provider: 'pitchapi', providerMatchId: String(match.providerMatchId || match.id), providerMatchIds, sources, backupOnly: false };
+        matches.delete(duplicate.id);
+      }
+    }
+    const primary = {
+      ...(old && isLive(old) ? old : match), id: match.id, provider: 'pitchapi',
+      providerMatchId: String(match.providerMatchId || match.id),
+      providerMatchIds: { ...(old?.providerMatchIds || {}), pitchapi: String(match.providerMatchId || match.id) },
+      sources: [...new Set([...(old?.sources || []), 'pitchapi'])], backupOnly: false
+    };
+    matches.set(match.id, primary);
   }
 
   // Delete missing scheduled fixtures only after all requested dates loaded.
