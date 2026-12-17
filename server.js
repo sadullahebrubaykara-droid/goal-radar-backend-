@@ -826,18 +826,20 @@ function summarizeMatchStats(sources) {
     }
 
     for (const stat of Object.keys(STAT_NAMES)) {
-      if (result[stat] != null) continue;
-
       const home = found[stat + 'Home'];
       const away = found[stat + 'Away'];
       const total = home != null || away != null
         ? (home || 0) + (away || 0)
         : found[stat];
 
-      if (total != null) {
-        result[stat] = total;
-        if (home != null) result[stat + 'Home'] = home;
-        if (away != null) result[stat + 'Away'] = away;
+      // Merge missing team splits from later providers even when an earlier
+      // source already supplied a match total (e.g. PitchAPI + SportAPI).
+      if (result[stat] == null && total != null) result[stat] = total;
+      if (result[stat + 'Home'] == null && home != null) result[stat + 'Home'] = home;
+      if (result[stat + 'Away'] == null && away != null) result[stat + 'Away'] = away;
+      if (result[stat] == null &&
+          (result[stat + 'Home'] != null || result[stat + 'Away'] != null)) {
+        result[stat] = (result[stat + 'Home'] || 0) + (result[stat + 'Away'] || 0);
       }
     }
   }
