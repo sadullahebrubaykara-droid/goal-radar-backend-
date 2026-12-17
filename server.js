@@ -986,6 +986,71 @@ function predict(stats, m, half) {
   };
 }
 
+function calibratePrediction(pred, predictionType) {
+  if (!pred?.available) return pred;
+
+  const resolved = predictionHistory.filter(row =>
+    row.predictionType === predictionType &&
+    row.outcome !== null &&
+    Number.isFinite(Number(row.probability))
+  );
+  const nearby = resolved.filter(row =>
+    Math.abs(Number(row.probability) - Number(pred.olur)) <= 10
+  );
+
+  // Az örneklemle modeli aşırı oynatma: en az 20 tamamlanmış örnek gerekir.
+  if (nearby.length < 20) {
+    return {
+      ...pred,
+      calibrated: false,
+      calibrationSamples: nearby.length,
+      calibrationNotice: 'Kalibrasyon için en az 20 benzer sonuç bekleniyor.'
+    };
+  }
+
+  const observed = nearby.filter(row => row.outcome).length / nearby.length * 100;
+  const weight = nearby.length / (nearby.length + 30);
+  const calibrated = Math.max(1, Math.min(99,
+    Number(pred.olur) * (1 - weight) + observed * weight
+  ));
+  const olur = Math.round(calibrated * 10) / 10;
+
+  return {
+    ...pred,
+    olur,
+    olmaz: Math.round((100 - olur) * 10) / 10,
+    calibrated: true,
+    calibrationSamples: nearby.length,
+    observedRate: Math.round(observed * 10) / 10
+  };
+}
+
+function calibrationSummary() {
+  const rows = predictionHistory.filter(row => row.outcome !== null);
+  const correct = rows.filter(row =>
+    (Number(row.probability) >= 50) === Boolean(row.outcome)
+  ).length;
+  const brier = rows.length
+    ? rows.reduce((sum, row) =>
+        sum + ((Number(row.probability) / 100) - (row.outcome ? 1 : 0)) ** 2, 0
+      ) / rows.length
+    : null;
+
+  return {
+    enabled: true,
+    targetAccuracy: 80,
+    resolvedPredictions: rows.length,
+    measuredAccuracy: rows.length
+      ? Math.round(correct / rows.length * 1000) / 10
+      : null,
+    brier,
+    minimumSamplesPerBand: 20,
+    note: rows.length < 30
+      ? 'Güvenilir performans ölçümü için daha fazla tamamlanmış tahmin gerekiyor.'
+      : 'Ölçülen değer geçmiş tamamlanmış tahminlere aittir; geleceğe garanti vermez.'
+  };
+}
+
 function pushBounded(list, item, limit = HISTORY_LIMIT) {
   list.push(item);
 
@@ -1235,6 +1300,10 @@ async function analyze(m, live) {
     ? predictRemainingMatch(combineMatchStats(sources), m)
     : unavailable('Normal maç süresi sona erdi.');
 
+  const calibratedFirstHalf = calibratePrediction(firstHalf, 'first_half');
+  const calibratedSecondHalf = calibratePrediction(secondHalf, 'second_half');
+  const calibratedRemainingMatch = calibratePrediction(remainingMatch, 'remaining_match');
+
   const goals = totalGoals(m);
   const previousGoals = lastScore.get(m.id);
   const previousHalf = lastPeriod.get(m.id);
@@ -1272,9 +1341,9 @@ async function analyze(m, live) {
   const analysis = {
     matchId: m.id,
     currentHalf: half,
-    firstHalf,
-    secondHalf,
-    remainingMatch,
+    firstHalf: calibratedFirstHalf,
+    secondHalf: calibratedSecondHalf,
+    remainingMatch: calibratedRemainingMatch,
     statistics: summarizeMatchStats(sources),
     updatedAt: now(),
     dataFreshness: live?.stale === true
@@ -1283,7 +1352,7 @@ async function analyze(m, live) {
     scoreChanged,
     periodChanged,
     modelNotice:
-      'Geçici istatistiksel tahmin; kesin sonuç değildir. Model henüz geçmiş maçlarla kalibre edilmemiştir.'
+      'Geçmiş tamamlanmış tahminlerle otomatik kalibrasyon uygulanır; örneklem yetersizse ham tahmin gösterilir. %80 doğruluk garanti değildir.'
   };
 
   analyses.set(m.id, analysis);
@@ -1296,9 +1365,9 @@ async function analyze(m, live) {
 
   const activePrediction =
     half === 1
-      ? firstHalf
+      ? calibratedFirstHalf
       : half === 2
-        ? secondHalf
+        ? calibratedSecondHalf
         : null;
 
   if (activePrediction?.available) {
@@ -1310,11 +1379,11 @@ async function analyze(m, live) {
     );
   }
 
-  if (remainingMatch?.available) {
+  if (calibratedRemainingMatch?.available) {
     saveSnapshot(
       m,
       'remaining_match',
-      remainingMatch,
+      calibratedRemainingMatch,
       scoreChanged || periodChanged
     );
   }
@@ -1323,8 +1392,8 @@ async function analyze(m, live) {
   // tahmin yine geçerlidir ve bildirim olarak gösterilebilir.
   const notificationPrediction = activePrediction?.available
     ? activePrediction
-    : remainingMatch?.available
-      ? remainingMatch
+    : calibratedRemainingMatch?.available
+      ? calibratedRemainingMatch
       : null;
 
   if (
@@ -1847,6 +1916,10 @@ app.get('/api/history', (req, res) => {
     predictions: predictionHistory.slice(-limit).reverse(),
     results: resultHistory.slice(-limit).reverse()
   });
+});
+
+app.get('/api/calibration', (req, res) => {
+  res.json({ success: true, calibration: calibrationSummary() });
 });
 
 app.get('/api/performance', (req, res) => {
