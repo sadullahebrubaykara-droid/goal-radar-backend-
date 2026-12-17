@@ -1870,7 +1870,7 @@ app.post('/api/support', async (req, res) => {
       error: 'Ad, e-posta, konu ve mesaj zorunludur.'
     });
   }
-  if (!/^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$/.test(email)) {
+  if (!/^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(email)) {
     return res.status(400).json({
       success: false,
       error: 'Geçerli bir e-posta adresi girin.'
