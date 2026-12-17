@@ -31,7 +31,7 @@ jobs:
     steps:
       - name: Wait for the expected Render build
         env:
-          EXPECTED_BUILD_ID: gp-2026-12-18-live-stats-v3
+          EXPECTED_BUILD_ID: gp-2026-12-18-live-stats-v4
         run: |
           set -e
           BASE_URL=""
