@@ -2,6 +2,7 @@
 
 const express = require('express');
 const cors = require('cors');
+const crypto = require('crypto');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
@@ -53,6 +54,8 @@ const state = {
 let requestChain = Promise.resolve();
 let lastRequestAt = 0;
 let refreshBusy = false;
+let firebaseAccessToken = null;
+let firebaseAccessTokenExpiresAt = 0;
 
 const now = () => new Date().toISOString();
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -743,6 +746,92 @@ function finishMatch(m) {
   lastPeriod.delete(m.id);
 }
 
+async function getFirebaseAccessToken() {
+  const raw = String(env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
+  if (!raw) return null;
+
+  const serviceAccount = JSON.parse(raw);
+  if (!serviceAccount.client_email || !serviceAccount.private_key || !serviceAccount.project_id) {
+    throw new Error('Firebase service account JSON eksik alan içeriyor.');
+  }
+
+  if (firebaseAccessToken && Date.now() < firebaseAccessTokenExpiresAt - 60000) {
+    return { token: firebaseAccessToken, projectId: serviceAccount.project_id };
+  }
+
+  const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const issuedAt = Math.floor(Date.now() / 1000);
+  const unsigned = encode({ alg: 'RS256', typ: 'JWT' }) + '.' + encode({
+    iss: serviceAccount.client_email,
+    scope: 'https://www.googleapis.com/auth/firebase.messaging',
+    aud: 'https://oauth2.googleapis.com/token',
+    iat: issuedAt,
+    exp: issuedAt + 3600
+  });
+  const signer = crypto.createSign('RSA-SHA256');
+  signer.update(unsigned);
+  const assertion = unsigned + '.' + signer.sign(serviceAccount.private_key, 'base64url');
+
+  const response = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion
+    })
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || !payload.access_token) {
+    throw new Error('Firebase OAuth token alınamadı: ' + (payload.error_description || response.status));
+  }
+
+  firebaseAccessToken = payload.access_token;
+  firebaseAccessTokenExpiresAt = Date.now() + Number(payload.expires_in || 3600) * 1000;
+  return { token: firebaseAccessToken, projectId: serviceAccount.project_id };
+}
+
+async function sendPushNotification(title, body, data = {}) {
+  if (notificationTokens.size === 0) return { sent: 0, skipped: true };
+
+  const auth = await getFirebaseAccessToken();
+  if (!auth) return { sent: 0, skipped: true, reason: 'Firebase service account yapılandırılmadı.' };
+
+  let sent = 0;
+  for (const token of [...notificationTokens]) {
+    const response = await fetch(
+      'https://fcm.googleapis.com/v1/projects/' + encodeURIComponent(auth.projectId) + '/messages:send',
+      {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer ' + auth.token,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          message: {
+            token,
+            notification: { title, body },
+            data: Object.fromEntries(Object.entries(data).map(([key, value]) => [key, String(value)])),
+            android: { priority: 'HIGH' }
+          }
+        })
+      }
+    );
+
+    const result = await response.json().catch(() => ({}));
+    if (response.ok) {
+      sent += 1;
+    } else {
+      const errorText = JSON.stringify(result);
+      if (response.status === 404 || errorText.includes('UNREGISTERED')) {
+        notificationTokens.delete(token);
+      }
+      console.warn('FCM gönderimi başarısız:', response.status, result.error?.status || 'UNKNOWN');
+    }
+  }
+
+  return { sent, registered: notificationTokens.size };
+}
+
 async function analyze(m, live) {
   let stats = null;
 
@@ -862,6 +951,21 @@ async function analyze(m, live) {
         minute: m.minute,
         createdAt: now()
       }, 1000);
+
+      const title = scoreChanged
+        ? 'Gol oldu — tahmin yenilendi'
+        : 'Yeni dönem tahmini';
+      const body = m.home + ' ' + m.homeScore + '-' + m.awayScore + ' ' +
+        m.away + ' • ' + m.minute + '’ • Kalan sürede gol: %' +
+        activePrediction.olur;
+      sendPushNotification(title, body, {
+        type: scoreChanged ? 'goal_prediction_update' : 'prediction_update',
+        matchId: m.id,
+        probability: activePrediction.olur,
+        minute: m.minute
+      }).catch(error => {
+        console.warn('FCM bildirim gönderilemedi:', error.message);
+      });
     }
   }
 }
@@ -1129,7 +1233,9 @@ app.get('/health', (req, res) => {
     ),
     pitchapi_configured: Boolean(API_KEY),
     persistence: 'memory_only',
-    notifications: 'FCM_tokens_registered_but_sending_not_configured',
+    notifications: env.FIREBASE_SERVICE_ACCOUNT_JSON
+      ? 'FCM_HTTP_V1_configured'
+      : 'FCM_tokens_registered_but_sending_not_configured',
     notification_device_count: notificationTokens.size,
     errors: {
       api: state.apiError,
@@ -1296,7 +1402,7 @@ app.post('/api/notifications/register', (req, res) => {
     success: true,
     registered: true,
     device_count: notificationTokens.size,
-    delivery: 'pending_firebase_admin_setup'
+    delivery: env.FIREBASE_SERVICE_ACCOUNT_JSON ? 'fcm_http_v1_configured' : 'pending_firebase_admin_setup'
   });
 });
 
