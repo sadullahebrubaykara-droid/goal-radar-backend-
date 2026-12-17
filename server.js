@@ -1756,6 +1756,8 @@ function normalizeGoalApiStats(payload, match) {
   const rows = [];
   const homeKey = teamMatchKey(match.home);
   const awayKey = teamMatchKey(match.away);
+  const homeId = String(match.providerTeamIds?.goal?.home || '');
+  const awayId = String(match.providerTeamIds?.goal?.away || '');
 
   function walk(node, inheritedSide = '', depth = 0) {
     if (!node || typeof node !== 'object' || depth > 14) return;
@@ -1766,10 +1768,16 @@ function normalizeGoalApiStats(payload, match) {
 
     let side = inheritedSide;
     const team = node.team || node.participant || node.club || null;
+    const teamId = String(
+      (typeof team === 'object' && team ? team.id : '') ||
+      node.team_id || node.teamId || node.participant_id || ''
+    );
     const teamNameValue = typeof team === 'string'
       ? team
       : team?.name || team?.title || node.teamName || node.team_name || '';
-    if (teamNameValue) {
+    if (teamId && homeId && teamId === homeId) side = 'home';
+    else if (teamId && awayId && teamId === awayId) side = 'away';
+    else if (teamNameValue) {
       const key = teamMatchKey(teamNameValue);
       if (key && key === homeKey) side = 'home';
       else if (key && key === awayKey) side = 'away';
