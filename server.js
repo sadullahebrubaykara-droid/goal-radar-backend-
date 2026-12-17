@@ -64,6 +64,8 @@ const lastPeriod = new Map();
 const sportApiStatsCache = new Map();
 const pitchApiStatsCache = new Map();
 const goalApiStatsCache = new Map();
+const matchDetailsCache = new Map();
+const goalLeagueLookupCache = new Map();
 let sportApiStatsDay = new Date().toISOString().slice(0, 10);
 let sportApiStatsCalls = 0;
 
@@ -321,7 +323,7 @@ function unwrapList(data) {
       continue;
     }
 
-    for (const key of ['matches', 'items', 'fixtures', 'results']) {
+    for (const key of ['matches', 'items', 'fixtures', 'results', 'leagues', 'standings', 'teams', 'players']) {
       if (Array.isArray(current[key])) return current[key];
     }
 
@@ -2624,6 +2626,53 @@ app.get('/api/performance', (req, res) => {
 });
 
 // Yapay zekâ servis durumunu Android uygulamasına bildirir.
+function localAiReply(message, match, analysis) {
+  const question = String(message || '').toLocaleLowerCase('tr-TR');
+  if (!match) {
+    return 'Yapay zekâ çevrimiçi servisine şu anda ulaşılamıyor. Yerel yardımcı mod yalnızca sunucuda güncel verisi bulunan seçili maçları yorumlayabilir; bir maç açıp skor, dakika ve mevcut istatistiklerini sorabilirsin.';
+  }
+
+  const stats = analysis?.statistics || {};
+  const half = Number(analysis?.currentHalf || 0);
+  const market = half === 1 ? analysis?.firstHalf : half === 2 ? analysis?.secondHalf : null;
+  const total = market?.total;
+  const home = market?.home;
+  const away = market?.away;
+  const statLabels = [
+    ['Şut', 'shotsHome', 'shotsAway'],
+    ['İsabetli şut', 'shotsOnTargetHome', 'shotsOnTargetAway'],
+    ['Topa sahip olma', 'possessionHome', 'possessionAway'],
+    ['Korner', 'cornersHome', 'cornersAway'],
+    ['Tehlikeli atak', 'dangerousAttacksHome', 'dangerousAttacksAway'],
+    ['xG', 'xgHome', 'xgAway']
+  ];
+  const availableStats = statLabels
+    .filter(([, h, a]) => stats[h] != null || stats[a] != null)
+    .map(([label, h, a]) => label + ': ev ' +
+      (stats[h] == null ? '—' : stats[h]) + ' / dep ' +
+      (stats[a] == null ? '—' : stats[a]))
+    .slice(0, 6);
+  const period = half === 1 ? 'İlk yarı' : half === 2 ? 'İkinci yarı' : 'devre arası / maç öncesi';
+  const score = String(match.homeScore ?? '-') + '-' + String(match.awayScore ?? '-');
+  const lines = [
+    'Yapay zekâ servisine şu anda erişilemiyor; bu yanıt yerel yardımcı modda yalnızca sunucudaki gerçek maç verileriyle hazırlandı.',
+    match.home + ' - ' + match.away + ' | ' + score + ' | ' +
+      (match.minute ? match.minute + (match.addedMinute ? '+' + match.addedMinute : '') + '’' : match.status || 'Saat bekleniyor'),
+    'Aktif dönem: ' + period + '.'
+  ];
+  if (availableStats.length) lines.push('İstatistikler: ' + availableStats.join('; ') + '.');
+  else lines.push('Bu maç için ev/deplasman istatistikleri henüz sunucuya ulaşmadı.');
+  if (total?.available) lines.push(period + ' kalan sürede gol olur: %' + total.olur + ' / olmaz: %' + total.olmaz + '.');
+  if (home?.available && away?.available) {
+    lines.push('Bir gol olursa takım payı: ev sahibi %' + home.olur +
+      ', deplasman %' + away.olur + '. Bu yüzdeler golün hangi takımdan gelmesinin daha olası olduğunu gösterir; toplam gol olasılığı değildir.');
+  }
+  if (/tahmin|gol|yüzde|istatistik|baskı|xg/.test(question) && !total?.available) {
+    lines.push('Gerçek istatistik oluşmadan gol yüzdesi üretmiyorum; veri geldiğinde tahmin motoru otomatik hesaplayacak.');
+  }
+  return lines.join('\\n');
+}
+
 app.get('/api/ai/health', (req, res) => {
   res.json({
     success: true,
@@ -2631,6 +2680,8 @@ app.get('/api/ai/health', (req, res) => {
     api_version: 2,
     endpoint: '/api/ai/chat',
     configured: Boolean(String(env.OPENAI_API_KEY || '').trim()),
+    fallback: true,
+    mode: String(env.OPENAI_API_KEY || '').trim() ? 'openai' : 'local_fallback',
     model: String(env.OPENAI_MODEL || 'gpt-6.1-terra').trim()
   });
 });
@@ -2707,9 +2758,11 @@ app.post('/api/ai/chat', async (req, res) => {
     });
   }
   if (!apiKey) {
-    return res.status(503).json({
-      success: false,
-      error: 'Yapay zekâ servisi henüz yapılandırılmadı. Sunucuda OPENAI_API_KEY ayarlanmalı.'
+    return res.json({
+      success: true,
+      mode: 'local_fallback',
+      answer: localAiReply(message, selectedMatch, selectedAnalysis),
+      notice: 'OpenAI anahtarı yapılandırılmadı; yerel yardımcı kullanıldı.'
     });
   }
 
@@ -2781,23 +2834,17 @@ app.post('/api/ai/chat', async (req, res) => {
       const isBillingLimit =
         billingCodes.has(providerCode) || billingCodes.has(providerType);
 
-      if (response.status === 429 && isBillingLimit) {
-        return res.status(503).json({
-          success: false,
-          error: 'Yapay zekâ API hesabının kredi bakiyesi veya harcama/kullanım limiti dolmuş. OpenAI API Billing ve Limits ayarları kontrol edilmeli.'
-        });
-      }
-
-      if (response.status === 429) {
-        return res.status(429).json({
-          success: false,
-          error: 'Yapay zekâ API istek hızı sınırına ulaşıldı. Biraz bekleyip tekrar dene.'
-        });
-      }
-
-      return res.status(502).json({
-        success: false,
-        error: 'Yapay zekâ şu anda yanıt veremiyor.'
+      const reason = response.status === 429 && isBillingLimit
+        ? 'OpenAI API kredi veya harcama limiti dolu.'
+        : response.status === 429
+          ? 'OpenAI API istek sınırına ulaşıldı.'
+          : 'OpenAI API şu anda yanıt veremiyor.';
+      console.warn('Yerel AI yardımcı moda geçildi:', reason);
+      return res.json({
+        success: true,
+        mode: 'local_fallback',
+        answer: localAiReply(message, selectedMatch, selectedAnalysis),
+        notice: reason
       });
     }
 
@@ -2816,12 +2863,14 @@ app.post('/api/ai/chat', async (req, res) => {
       });
     }
 
-    return res.json({ success: true, answer });
+    return res.json({ success: true, answer, mode: 'openai' });
   } catch (error) {
     console.error('Yapay zekâ isteği başarısız:', error.message);
-    return res.status(502).json({
-      success: false,
-      error: 'Yapay zekâ sunucusuna şu anda ulaşılamıyor.'
+    return res.json({
+      success: true,
+      mode: 'local_fallback',
+      answer: localAiReply(message, selectedMatch, selectedAnalysis),
+      notice: 'OpenAI bağlantısı kurulamadı; yerel yardımcı kullanıldı.'
     });
   }
 });
@@ -3013,6 +3062,134 @@ app.get('/api/matches/live', (req, res) => {
 });
 
 // Tek maçın analizi
+async function resolveGoalLeagueId(match) {
+  const known = match.providerLeagueIds?.goal;
+  if (known) return String(known);
+  if (!GOAL_API_KEY || !match.league) return null;
+
+  const cacheKey = (match.country + '|' + match.league).toLocaleLowerCase('tr-TR');
+  const cached = goalLeagueLookupCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < 24 * 60 * 60 * 1000) return cached.id;
+
+  try {
+    const body = await backupRequest(
+      'https://api.goal-api.com/v1/leagues?search=' + enc(match.league),
+      { Authorization: 'Bearer ' + GOAL_API_KEY },
+      'GOAL API league lookup'
+    );
+    const rows = unwrapList(body);
+    const targetName = norm(match.league);
+    const targetCountry = norm(match.country);
+    const exact = rows.find(row =>
+      norm(row.name || row.league?.name) === targetName &&
+      (!targetCountry || !row.country?.name || norm(row.country.name) === targetCountry)
+    ) || rows.find(row => norm(row.name || row.league?.name) === targetName) ||
+      (rows.length === 1 ? rows[0] : null);
+    const id = exact?.id == null ? null : String(exact.id);
+    goalLeagueLookupCache.set(cacheKey, { at: Date.now(), id });
+    return id;
+  } catch (error) {
+    console.warn('GOAL API lig eşleştirmesi yapılamadı:', match.league, error.message);
+    return null;
+  }
+}
+
+async function buildMatchDetails(match) {
+  const cached = matchDetailsCache.get(match.id);
+  if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.data;
+
+  const pitchId = String(match.providerMatchIds?.pitchapi ||
+    (match.provider === 'pitchapi' ? match.providerMatchId : '') || '');
+  const goalId = String(match.providerMatchIds?.goal ||
+    (match.provider === 'goal' ? match.providerMatchId : '') || '');
+
+  let lineups = null;
+  let lineupSource = null;
+  let playerStats = null;
+  if (pitchId) {
+    try {
+      lineups = unwrap(await pitchGet('/matches/' + enc(pitchId) + '/lineups'));
+      lineupSource = 'PitchAPI';
+    } catch (error) {
+      console.warn('PitchAPI ilk 11 verisi alınamadı:', match.id, error.message);
+    }
+    try {
+      playerStats = unwrap(await pitchGet('/matches/' + enc(pitchId) + '/players'));
+    } catch (error) {
+      console.warn('PitchAPI oyuncu istatistikleri alınamadı:', match.id, error.message);
+    }
+  }
+
+  if (!lineups && goalId && GOAL_API_KEY) {
+    try {
+      const body = await backupRequest(
+        'https://api.goal-api.com/v1/fixtures/' + enc(goalId) + '/lineups',
+        { Authorization: 'Bearer ' + GOAL_API_KEY },
+        'GOAL API lineups'
+      );
+      lineups = unwrap(body);
+      lineupSource = 'GOAL API';
+    } catch (error) {
+      console.warn('GOAL API ilk 11 verisi alınamadı:', match.id, error.message);
+    }
+  }
+
+  let standings = null;
+  let form = null;
+  let standingsSource = null;
+  if (GOAL_API_KEY) {
+    const leagueId = await resolveGoalLeagueId(match);
+    if (leagueId) {
+      const auth = { Authorization: 'Bearer ' + GOAL_API_KEY };
+      const [tableResult, formResult] = await Promise.allSettled([
+        backupRequest('https://api.goal-api.com/v1/standings/' + enc(leagueId), auth, 'GOAL API standings'),
+        backupRequest('https://api.goal-api.com/v1/standings/' + enc(leagueId) + '/form', auth, 'GOAL API form')
+      ]);
+      if (tableResult.status === 'fulfilled') standings = unwrap(tableResult.value);
+      if (formResult.status === 'fulfilled') form = unwrap(formResult.value);
+      if (standings || form) standingsSource = 'GOAL API';
+    }
+  }
+
+  const data = {
+    success: true,
+    matchId: match.id,
+    lineups,
+    lineupSource,
+    playerStats,
+    standings,
+    form,
+    standingsSource,
+    updatedAt: now()
+  };
+  matchDetailsCache.set(match.id, { at: Date.now(), data });
+  return data;
+}
+
+app.get('/api/matches/:matchId/details', async (req, res) => {
+  const id = String(req.params.matchId);
+  const match = matches.get(id);
+  if (!match) {
+    return res.status(404).json({ success: false, error: 'Maç bulunamadı.' });
+  }
+  try {
+    const details = await buildMatchDetails(match);
+    return res.json(details);
+  } catch (error) {
+    console.error('Maç detay verileri alınamadı:', id, error.message);
+    return res.json({
+      success: true,
+      matchId: id,
+      lineups: null,
+      playerStats: null,
+      standings: null,
+      form: null,
+      updatedAt: now(),
+      warning: 'Bazı takım veya kadro verileri şu anda sağlayıcıdan alınamadı.'
+    });
+  }
+});
+
 app.get('/api/analysis/:matchId', (req, res) => {
   const id = String(req.params.matchId);
   const match = matches.get(id);
