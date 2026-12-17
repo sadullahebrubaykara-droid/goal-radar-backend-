@@ -993,10 +993,15 @@ function poissonGoalProbability(xg, elapsed, remaining) {
 }
 
 function predictHalfMarkets(stats, m, half) {
+  const minute = Number(m.minute || 0);
+  const added = Number(m.addedMinute || 0);
   const elapsed = half === 1
-    ? Math.max(1, Math.min(45, Number(m.minute || 0)) + Number(m.addedMinute || 0))
-    : Math.max(1, Math.min(45, Number(m.minute || 0) - 45) + Number(m.addedMinute || 0));
-  const remaining = Math.max(0, 47 - elapsed);
+    ? Math.max(1, minute + added)
+    : Math.max(1, minute - 45 + added);
+  const expectedEnd = minute >= (half === 1 ? 45 : 90)
+    ? 45 + added + 2
+    : 47;
+  const remaining = Math.max(0, expectedEnd - elapsed);
   const unavailable = reason => ({ available: false, reason });
   if (remaining <= 0) {
     const closed = unavailable('Bu yarının süresi tamamlandı.');
@@ -1011,7 +1016,10 @@ function predictHalfMarkets(stats, m, half) {
     if (shots != null) return Math.max(0, shots) * 0.10;
     return null;
   };
+  const homeXg = teamXg('Home');
+  const awayXg = teamXg('Away');
   const totalXg = stats.xg != null ? Math.max(0, stats.xg)
+    : homeXg != null && awayXg != null ? homeXg + awayXg
     : stats.shotsOnTarget != null ? Math.max(0, stats.shotsOnTarget) * 0.30
     : stats.shots != null ? Math.max(0, stats.shots) * 0.10 : null;
   const make = (xg, label) => {
