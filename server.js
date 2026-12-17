@@ -1566,7 +1566,7 @@ async function refreshBackupProviders() {
       for (const item of list) {
         const internalId = mergeBackupMatch(item, 'goal');
         const match = internalId ? matches.get(internalId) : null;
-        if (match && isLive(match)) await analyze(match, item).catch(error => console.warn('GOAL API analiz hatası:', error.message));
+        if (match && isLive(match) && match.provider === 'goal') await analyze(match, item).catch(error => console.warn('GOAL API analiz hatası:', error.message));
       }
       providerStatus.goal = 'ok:' + list.length;
     } catch (error) {
@@ -1586,7 +1586,7 @@ async function refreshBackupProviders() {
       for (const item of list) {
         const internalId = mergeBackupMatch(item, 'sportapi');
         const match = internalId ? matches.get(internalId) : null;
-        if (match && isLive(match)) await analyze(match, item).catch(error => console.warn('SportAPI analiz hatası:', error.message));
+        if (match && isLive(match) && match.provider === 'sportapi') await analyze(match, item).catch(error => console.warn('SportAPI analiz hatası:', error.message));
       }
       providerStatus.sportapi = 'ok:' + list.length;
     } catch (error) {
