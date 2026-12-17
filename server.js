@@ -3109,7 +3109,7 @@ async function resolveGoalLeagueId(match) {
 
   try {
     const body = await backupRequest(
-      'https://api.goal-api.com/v1/leagues?search=' + enc(match.league),
+      'https://api.goal-api.com/v1/leagues',
       { Authorization: 'Bearer ' + GOAL_API_KEY },
       'GOAL API league lookup'
     );
