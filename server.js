@@ -59,6 +59,7 @@ const lastScore = new Map();
 const lastSnapshot = new Map();
 const halfTimeGoals = new Map();
 const halfTimeScores = new Map();
+const halfTimeStats = new Map();
 const lastPeriod = new Map();
 
 const providerPollAt = { goal: 0, sport: 0 };
@@ -876,6 +877,44 @@ function halfStats(sources, half) {
 }
 
 
+function marketStatsForHalf(sources, match, half) {
+  const result = halfStats(sources, half);
+  const overall = summarizeMatchStats(sources);
+
+  // İlk yarıda maç geneli istatistik aynı zamanda ilk yarı istatistiğidir.
+  // Böylece sağlayıcı devre kırılımı göndermese de gerçek canlı veriden
+  // toplam gol olasılığı hesaplanabilir.
+  if (half === 1) {
+    for (const key of ['shots', 'shotsHome', 'shotsAway',
+      'shotsOnTarget', 'shotsOnTargetHome', 'shotsOnTargetAway',
+      'xg', 'xgHome', 'xgAway']) {
+      if (result[key] == null && overall[key] != null) {
+        result[key] = overall[key];
+      }
+    }
+  }
+
+  // İkinci yarıda maç geneli toplamını doğrudan kullanmak hatalı olur.
+  // Devre arasında kaydedilen kümülatif değer çıkarılarak yalnızca
+  // ikinci yarıda üretilen istatistik elde edilir.
+  if (half === 2) {
+    const atHalfTime = halfTimeStats.get(match.id);
+    if (atHalfTime) {
+      for (const key of ['shots', 'shotsHome', 'shotsAway',
+        'shotsOnTarget', 'shotsOnTargetHome', 'shotsOnTargetAway',
+        'xg', 'xgHome', 'xgAway']) {
+        if (result[key] == null &&
+            overall[key] != null &&
+            atHalfTime[key] != null) {
+          result[key] = Math.max(0, overall[key] - atHalfTime[key]);
+        }
+      }
+    }
+  }
+
+  return result;
+}
+
 function combineMatchStats(sources) {
   const first = halfStats(sources, 1);
   const second = halfStats(sources, 2);
@@ -1284,6 +1323,7 @@ function finishMatch(m) {
   lastPeriod.delete(m.id);
   halfTimeGoals.delete(m.id);
   halfTimeScores.delete(m.id);
+  halfTimeStats.delete(m.id);
   for (const key of lastSnapshot.keys()) {
     if (key.startsWith(m.id + ':')) lastSnapshot.delete(key);
   }
@@ -1396,10 +1436,10 @@ async function analyze(m, live) {
     total: unavailable(reason), home: unavailable(reason), away: unavailable(reason)
   });
   const firstMarkets = half === 1
-    ? predictHalfMarkets(halfStats(sources, 1), m, 1)
+    ? predictHalfMarkets(marketStatsForHalf(sources, m, 1), m, 1)
     : closedMarket('İlk yarı tahmin dönemi kapandı.');
   const secondMarkets = half === 2
-    ? predictHalfMarkets(halfStats(sources, 2), m, 2)
+    ? predictHalfMarkets(marketStatsForHalf(sources, m, 2), m, 2)
     : closedMarket(half === 0 ? 'İkinci yarı başlamadı.' : 'İkinci yarı verisi bekleniyor.');
 
   const calibratedFirstHalf = {
@@ -1438,6 +1478,10 @@ async function analyze(m, live) {
 
   const halftimeBoundaryObserved =
     hasReliableHalfTimeBoundary(half, previousHalf);
+
+  if (halftimeBoundaryObserved && !halfTimeStats.has(m.id)) {
+    halfTimeStats.set(m.id, summarizeMatchStats(sources));
+  }
 
   if (goals != null && halftimeBoundaryObserved) {
     if (!halfTimeGoals.has(m.id)) {
@@ -1570,13 +1614,29 @@ function mergeBackupMatch(raw, provider) {
     const sources = [...new Set([...(old.sources || [old.provider || 'pitchapi']), provider])];
     const oldProvider = old.provider || 'pitchapi';
     const providerRank = { pitchapi: 3, goal: 2, sportapi: 1 };
-    const take = isLive(normalized) && (!isLive(old) ||
-      (providerRank[provider] || 0) > (providerRank[oldProvider] || 0));
+    const hasPitchPrimary = oldProvider === 'pitchapi' ||
+      (old.sources || []).includes('pitchapi');
+    const takeBackupLiveState = isLive(normalized) &&
+      (!isLive(old) || (providerRank[provider] || 0) > (providerRank[oldProvider] || 0));
+
+    // PitchAPI birincil kaynaktır. Yedek sağlayıcı maçı daha önce canlı
+    // görse bile PitchAPI maç kimliğini ve istatistik sorgusunu koru.
+    // Yedek canlı bilgisi yalnızca PitchAPI'nin canlı kontrolünü erkene alır.
+    const merged = takeBackupLiveState
+      ? { ...old, ...normalized }
+      : { ...old };
+
     matches.set(old.id, {
-      ...(take ? normalized : old), id: old.id, sources,
-      provider: take ? provider : (old.provider || 'pitchapi'),
-      providerMatchId: take ? normalized.providerMatchId : old.providerMatchId,
-      backupOnly: take || old.backupOnly === true,
+      ...merged,
+      id: old.id,
+      sources,
+      provider: hasPitchPrimary ? 'pitchapi'
+        : takeBackupLiveState ? provider : oldProvider,
+      providerMatchId: hasPitchPrimary
+        ? old.providerMatchId
+        : takeBackupLiveState ? normalized.providerMatchId : old.providerMatchId,
+      backupOnly: hasPitchPrimary ? false
+        : takeBackupLiveState || old.backupOnly === true,
       lastProviderCheckAt: now()
     });
     return old.id;
