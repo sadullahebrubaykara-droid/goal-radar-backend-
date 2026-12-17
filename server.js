@@ -1607,7 +1607,7 @@ async function analyze(m, live) {
     hasReliableHalfTimeBoundary(half, previousHalf);
 
   if (halftimeBoundaryObserved && !halfTimeStats.has(m.id)) {
-    halfTimeStats.set(m.id, summarizeMatchStats(sources));
+    halfTimeStats.set(m.id, summarizeMatchStats(sources, m));
   }
 
   if (goals != null && halftimeBoundaryObserved) {
@@ -1631,7 +1631,7 @@ async function analyze(m, live) {
     firstHalf: calibratedFirstHalf,
     secondHalf: calibratedSecondHalf,
     remainingMatch: unavailable('Tahminler ilk ve ikinci yarı olarak ayrı hesaplanır.'),
-    statistics: summarizeMatchStats(sources),
+    statistics: summarizeMatchStats(sources, m),
     updatedAt: now(),
     dataFreshness: live?.stale === true
       ? 'provider_stale'
