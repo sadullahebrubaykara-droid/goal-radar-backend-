@@ -518,7 +518,7 @@ function normalizeMatch(raw) {
     homeScore: homeScore == null ? null : Number(homeScore),
     awayScore: awayScore == null ? null : Number(awayScore),
     status: norm(pick(raw.status, raw.matchStatus, clock.period, raw.period, raw.matchPeriod, 'scheduled')),
-    live: raw.live === true,
+    live: raw.live === true || LIVE.includes(norm(pick(raw.status, raw.matchStatus, clock.period, raw.period, raw.matchPeriod, 'scheduled'))),
     minute: Math.max(0, parsed.minute),
     addedMinute: Math.max(
       0,
@@ -1594,49 +1594,61 @@ async function backupRequest(url, headers, label) {
   return body;
 }
 
+function teamMatchKey(value) {
+  return String(value || '')
+    .normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')
+    .toLowerCase()
+    .replace(/&/g, 'and')
+    .replace(/\\b(football club|fc|cf|sc|afc|club|calcio|fk|sk)\\b/g, '')
+    .replace(/[^a-z0-9]/g, '');
+}
+
+function sameFixtureTeams(a, b) {
+  const ah = teamMatchKey(a.home), aa = teamMatchKey(a.away);
+  const bh = teamMatchKey(b.home), ba = teamMatchKey(b.away);
+  if (!ah || !aa || !bh || !ba) return false;
+  return ah === bh && aa === ba;
+}
+
 function mergeBackupMatch(raw, provider) {
   const normalized = normalizeMatch({ ...raw, __provider: provider });
   if (!normalized || !normalized.home || !normalized.away) return null;
+  const providerId = String(pick(raw.id, raw.match_id, raw.fixture_id));
   normalized.provider = provider;
-  normalized.providerMatchId = String(pick(raw.id, raw.match_id, raw.fixture_id));
+  normalized.providerMatchId = providerId;
+  normalized.providerMatchIds = { ...(normalized.providerMatchIds || {}), [provider]: providerId };
   normalized.sources = [provider];
-  const signature = squash(normalized.home) + ':' + squash(normalized.away);
   const start = startOf(normalized);
   let old = null;
   for (const candidate of matches.values()) {
-    if (squash(candidate.home) + ':' + squash(candidate.away) !== signature) continue;
+    if (!sameFixtureTeams(candidate, normalized)) continue;
     const oldStart = startOf(candidate);
-    if (start == null || oldStart == null || Math.abs(start-oldStart) <= 3*60*60*1000) {
-      old = candidate; break;
-    }
+    if (start != null && oldStart != null && Math.abs(start - oldStart) > 6 * 60 * 60 * 1000) continue;
+    if (start == null && oldStart != null && Math.abs(Date.now() - oldStart) > 24 * 60 * 60 * 1000) continue;
+    old = candidate;
+    break;
   }
   if (old) {
     const sources = [...new Set([...(old.sources || [old.provider || 'pitchapi']), provider])];
+    const providerMatchIds = { ...(old.providerMatchIds || {}), [provider]: providerId };
+    const hasPitchPrimary = (old.sources || []).includes('pitchapi') || old.provider === 'pitchapi';
     const oldProvider = old.provider || 'pitchapi';
-    const providerRank = { pitchapi: 3, goal: 2, sportapi: 1 };
-    const hasPitchPrimary = oldProvider === 'pitchapi' ||
-      (old.sources || []).includes('pitchapi');
     const takeBackupLiveState = isLive(normalized) &&
-      (!isLive(old) || (providerRank[provider] || 0) > (providerRank[oldProvider] || 0));
-
-    // PitchAPI birincil kaynaktır. Yedek sağlayıcı maçı daha önce canlı
-    // görse bile PitchAPI maç kimliğini ve istatistik sorgusunu koru.
-    // Yedek canlı bilgisi yalnızca PitchAPI'nin canlı kontrolünü erkene alır.
-    const merged = takeBackupLiveState
-      ? { ...old, ...normalized }
-      : { ...old };
-
+      (!isLive(old) || (provider === 'goal' && !old.lastBackupLiveAt));
+    // GOAL API yalnızca fikstür/canlı skor yedeğidir; istatistik ve tahmin
+    // girdisi değildir. PitchAPI kimliği daima korunur.
+    const merged = takeBackupLiveState ? { ...old, ...normalized } : { ...old };
     matches.set(old.id, {
       ...merged,
       id: old.id,
+      home: old.home,
+      away: old.away,
       sources,
-      provider: hasPitchPrimary ? 'pitchapi'
-        : takeBackupLiveState ? provider : oldProvider,
-      providerMatchId: hasPitchPrimary
-        ? old.providerMatchId
-        : takeBackupLiveState ? normalized.providerMatchId : old.providerMatchId,
-      backupOnly: hasPitchPrimary ? false
-        : takeBackupLiveState || old.backupOnly === true,
+      providerMatchIds,
+      provider: hasPitchPrimary ? 'pitchapi' : (oldProvider === 'goal' && provider === 'sportapi' ? 'sportapi' : oldProvider),
+      providerMatchId: hasPitchPrimary ? old.providerMatchId : (takeBackupLiveState ? providerId : old.providerMatchId),
+      backupOnly: hasPitchPrimary ? false : old.backupOnly === true,
+      lastBackupLiveAt: takeBackupLiveState ? now() : old.lastBackupLiveAt,
       lastProviderCheckAt: now()
     });
     return old.id;
@@ -1662,7 +1674,7 @@ async function refreshBackupProviders() {
       for (const item of list) {
         const internalId = mergeBackupMatch(item, 'goal');
         const match = internalId ? matches.get(internalId) : null;
-        if (match && isLive(match) && match.provider === 'goal') await analyze(match, item).catch(error => console.warn('GOAL API analiz hatası:', error.message));
+        // GOAL API istatistik sağlamıyor; yalnızca canlı durum/skor yedeği olarak kullanılır.
       }
       providerStatus.goal = 'ok:' + list.length;
     } catch (error) {
@@ -1788,7 +1800,7 @@ async function refreshPreMatch() {
     if (Number.isFinite(cachedAt) && Date.now() - cachedAt < cacheWindow) continue;
 
     try {
-      const raw = await pitchGet('/matches/' + enc(match.id) + '/h2h');
+      if (match.provider !== 'pitchapi' || match.backupOnly) continue;\n      const raw = await pitchGet('/matches/' + enc(match.providerMatchIds?.pitchapi || match.providerMatchId || match.id) + '/h2h');
       const recent = Array.isArray(raw?.recent_matches)
         ? raw.recent_matches.filter(item =>
             item?.finished === true &&
