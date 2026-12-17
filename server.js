@@ -1337,10 +1337,9 @@ async function sendPushNotification(title, body, data = {}) {
 async function analyze(m, live) {
   let stats = null;
 
-  try {
-    stats = await pitchGet(`/matches/${enc(m.id)}/stats`);
-  } catch (error) {
-    state.apiError = error.message;
+  if (!m.backupOnly && (m.provider || 'pitchapi') === 'pitchapi') {
+    try { stats = await pitchGet(`/matches/${enc(m.id)}/stats`); }
+    catch (error) { state.apiError = error.message; }
   }
 
   const half = currentHalf(m, live);
@@ -1556,7 +1555,11 @@ async function refreshBackupProviders() {
       const body = await backupRequest('https://api.goal-api.com/v1/fixtures/live',
         { Authorization: 'Bearer ' + GOAL_API_KEY }, 'GOAL API');
       const list = unwrapList(body);
-      for (const item of list) mergeBackupMatch(item, 'goal');
+      for (const item of list) {
+        const internalId = mergeBackupMatch(item, 'goal');
+        const match = internalId ? matches.get(internalId) : null;
+        if (match && isLive(match)) await analyze(match, item).catch(error => console.warn('GOAL API analiz hatası:', error.message));
+      }
       providerStatus.goal = 'ok:' + list.length;
     } catch (error) {
       providerStatus.goal = 'error:' + error.message;
@@ -1572,7 +1575,11 @@ async function refreshBackupProviders() {
       const body = await backupRequest('https://sportapi.ai/api/fixtures/date/' + date,
         { 'X-Api-Key': SPORTAPI_KEY }, 'SportAPI');
       const list = unwrapList(body);
-      for (const item of list) mergeBackupMatch(item, 'sportapi');
+      for (const item of list) {
+        const internalId = mergeBackupMatch(item, 'sportapi');
+        const match = internalId ? matches.get(internalId) : null;
+        if (match && isLive(match)) await analyze(match, item).catch(error => console.warn('SportAPI analiz hatası:', error.message));
+      }
       providerStatus.sportapi = 'ok:' + list.length;
     } catch (error) {
       providerStatus.sportapi = 'error:' + error.message;
@@ -1736,6 +1743,8 @@ async function refreshLive() {
   let hadError = false;
 
   try {
+    const backupErrors = await refreshBackupProviders();
+    if (backupErrors.length) console.warn('Yedek canlı veri uyarısı:', backupErrors.join(' | '));
     const checkStartedAt = Date.now();
     const activeLiveCount = [...matches.values()].filter(isLive).length;
     const perMatchLiveInterval = Math.max(
@@ -1744,6 +1753,7 @@ async function refreshLive() {
     );
     const candidates = [...matches.values()]
       .filter(match => {
+        if (match.backupOnly) return false;
         if (!isCandidate(match)) return false;
         const lastCheck = Date.parse(match.lastProviderCheckAt || '');
         const interval = isLive(match) ? perMatchLiveInterval : 180000;
