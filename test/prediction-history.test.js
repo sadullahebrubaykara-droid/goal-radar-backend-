@@ -72,22 +72,61 @@ test('ilk yarı gol tahmini devre arasındaki toplam skorla çözülür', () => 
   assert.equal(predictionHistory[0].outcome, true);
 });
 
-test('ev sahibi ve deplasman gol olasılıkları ayrı hesaplanır, birbirini tamamlamaz', () => {
+test('toplam gol olasılığı ayrı, ev/deplasman takım payları gol olursa birbirini tamamlar', () => {
   const prediction = require('../server').predictHalfMarkets({
     xg: 2,
     xgHome: 1.8,
     xgAway: 0.2
   }, match('team-probabilities', 0, 0, 30), 1);
 
+  assert.equal(prediction.total.available, true);
   assert.equal(prediction.home.available, true);
   assert.equal(prediction.away.available, true);
-  assert.notEqual(prediction.home.olur, prediction.away.olur);
-  assert.notEqual(
-    Math.round((prediction.home.olur + prediction.away.olur) * 10) / 10,
-    100
-  );
-  assert.equal(prediction.home.conditionalOnGoal, undefined);
-  assert.equal(prediction.home.olmaz, Math.round((100 - prediction.home.olur) * 10) / 10);
+  assert.equal(prediction.home.conditionalOnGoal, true);
+  assert.equal(prediction.away.conditionalOnGoal, true);
+  assert.equal(prediction.home.olur, 90);
+  assert.equal(prediction.away.olur, 10);
+  assert.equal(prediction.home.olur + prediction.away.olur, 100);
+  assert.equal(prediction.home.olmaz, prediction.away.olur);
+  assert.equal(prediction.away.olmaz, prediction.home.olur);
+});
+
+test('xG yoksa isabetli şut ve baskı metrikleri takım payına entegre edilir', () => {
+  const prediction = require('../server').predictHalfMarkets({
+    shotsOnTargetHome: 6,
+    shotsOnTargetAway: 2,
+    dangerousAttacksHome: 30,
+    dangerousAttacksAway: 10,
+    attacksHome: 55,
+    attacksAway: 45
+  }, match('pressure-share', 0, 0, 30), 1);
+
+  assert.equal(prediction.home.available, true);
+  assert.equal(prediction.away.available, true);
+  assert.equal(prediction.home.olur + prediction.away.olur, 100);
+  assert.match(prediction.home.method, /isabetli şut/);
+  assert.match(prediction.home.method, /tehlikeli atak/);
+});
+
+test('PitchAPI takım dizisindeki istatistikler ev ve deplasmana ayrılır', () => {
+  const { summarizeMatchStats } = require('../server');
+  const source = {
+    teams: [
+      { team: { name: 'Ev Sahibi' }, statistics: [
+        { key: 'total_shots', value: '9' },
+        { key: 'shots_on_target', value: '4' }
+      ]},
+      { team: { name: 'Deplasman' }, statistics: [
+        { key: 'total_shots', value: '5' },
+        { key: 'shots_on_target', value: '2' }
+      ]}
+    ]
+  };
+  const summary = summarizeMatchStats([source], match('pitchapi-team-stats'));
+  assert.equal(summary.shotsHome, 9);
+  assert.equal(summary.shotsAway, 5);
+  assert.equal(summary.shotsOnTargetHome, 4);
+  assert.equal(summary.shotsOnTargetAway, 2);
 });
 
 test('takım istatistiği yoksa ev/deplasman gol tahmini uydurulmaz', () => {
