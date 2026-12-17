@@ -1961,45 +1961,47 @@ app.get('/api/calibration', (req, res) => {
 });
 
 app.get('/api/performance', (req, res) => {
-  const rows = predictionHistory.filter(
-    r => r.outcome !== null
+  const rows = predictionHistory.filter(r =>
+    r.outcome !== null &&
+    ['first_half_total', 'second_half_total'].includes(r.predictionType)
   );
+  const grouped = new Map();
+  for (const row of rows) {
+    if (!grouped.has(row.matchId)) grouped.set(row.matchId, []);
+    grouped.get(row.matchId).push(row);
+  }
+  const matchRows = [...grouped.values()].map(group => ({
+    probability: group.reduce((sum, row) => sum + Number(row.probability || 0), 0) / group.length,
+    success: group.every(row =>
+      (Number(row.probability) >= 50) === Boolean(row.outcome)
+    ),
+    brier: group.reduce((sum, row) =>
+      sum + ((Number(row.probability) / 100) - (row.outcome ? 1 : 0)) ** 2, 0
+    ) / group.length
+  }));
 
   const buckets = [0, 20, 40, 60, 80].map(from => {
-    const bucket = rows.filter(
-      r => r.probability >= from &&
-        (from === 80
-          ? r.probability <= 100
-          : r.probability < from + 20)
+    const bucket = matchRows.filter(row =>
+      row.probability >= from &&
+      (from === 80 ? row.probability <= 100 : row.probability < from + 20)
     );
-
     return {
       range: `${from}-${from + 20}`,
       count: bucket.length,
       actual_percent: bucket.length
-        ? Math.round(
-          1000 *
-          bucket.filter(r => r.outcome).length /
-          bucket.length
-        ) / 10
+        ? Math.round(1000 * bucket.filter(row => row.success).length / bucket.length) / 10
         : null
     };
   });
 
-  const brier = rows.length
-    ? rows.reduce(
-      (sum, r) =>
-        sum + (
-          (r.probability / 100) -
-          (r.outcome ? 1 : 0)
-        ) ** 2,
-      0
-    ) / rows.length
+  const brier = matchRows.length
+    ? matchRows.reduce((sum, row) => sum + row.brier, 0) / matchRows.length
     : null;
 
   res.json({
     success: true,
-    count: rows.length,
+    count: matchRows.length,
+    resolvedMarkets: rows.length,
     brier,
     buckets,
     persistence: persistenceMode()
