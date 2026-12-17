@@ -1653,70 +1653,107 @@ async function refreshLive() {
       const alreadyLive = isLive(previous);
       const kickoff = startOf(previous);
       const kickoffPassed = kickoff !== null && kickoff <= Date.now();
-      // Once kickoff has passed, use PitchAPI's live snapshot to discover the
-      // authoritative live/finished state. Before kickoff, use the match summary.
-      const useLiveEndpoint = alreadyLive || kickoffPassed;
 
-      if (useLiveEndpoint) {
+      try {
+        // PitchAPI'nin dokümante ettiği akış: önce maç özetinden status=started
+        // teyit edilir; yalnızca başlamış maç için /live snapshot çağrılır.
+        // Eski kod kickoff saati geçer geçmez /live çağırıyordu. Sağlayıcı
+        // henüz maçı başlatmadıysa endpoint live:false döndürüp maçın
+        // "başlamadı" durumunda takılı kalmasına neden olabiliyordu.
+        let summary = null;
+        let summaryStatus = previous.status;
+        let confirmedStarted = alreadyLive;
+
+        if (!alreadyLive) {
+          summary = await pitchGet(`/matches/${enc(previous.id)}`);
+          summaryStatus = norm(pick(
+            summary?.status,
+            summary?.clock?.period,
+            summary?.period,
+            previous.status
+          ));
+
+          const summaryMatch = {
+            ...previous,
+            status: summaryStatus,
+            homeScore: pick(summary?.score_home, summary?.home_score,
+              summary?.homeScore, previous.homeScore),
+            awayScore: pick(summary?.score_away, summary?.away_score,
+              summary?.awayScore, previous.awayScore)
+          };
+
+          if (isOver(summaryMatch) || DEAD.includes(summaryStatus)) {
+            finishMatch({
+              ...summaryMatch,
+              live: false,
+              updatedAt: now(),
+              lastProviderCheckAt: now()
+            });
+            continue;
+          }
+
+          confirmedStarted = summary?.live === true ||
+            LIVE.includes(summaryStatus);
+
+          if (!confirmedStarted) {
+            matches.set(previous.id, {
+              ...summaryMatch,
+              live: false,
+              lastProviderCheckAt: now(),
+              providerStale: false
+            });
+            continue;
+          }
+        }
+
         const cutoff = Date.now() - 60000;
         while (liveRequestTimestamps.length &&
           liveRequestTimestamps[0] < cutoff) {
           liveRequestTimestamps.shift();
         }
-        // Keep below PitchAPI Free's 60/min live-snapshot allowance.
+        // PitchAPI Free live snapshot limiti 60/dk; 45/dk güvenlik payı.
         if (liveRequestTimestamps.length >= 45) break;
         liveRequestTimestamps.push(Date.now());
-      }
 
-      try {
-        const endpoint = useLiveEndpoint
-          ? `/matches/${enc(previous.id)}/live`
-          : `/matches/${enc(previous.id)}`;
-        const live = await pitchGet(endpoint);
-
+        const live = await pitchGet(`/matches/${enc(previous.id)}/live`);
         const status = norm(pick(
           live?.status,
           live?.clock?.period,
           live?.period,
+          summaryStatus,
           previous.status
         ));
-
         const rawMinute = pick(
           live?.clock?.minute,
           live?.minute,
           live?.elapsed,
+          summary?.clock?.minute,
           previous.minute
         );
-
         const parsed = parseClock(rawMinute);
 
         const next = {
+          ...(summary || {}),
           ...previous,
           status,
-          live: live?.live === true || LIVE.includes(status) || parsed.minute > 0,
+          live: live?.live === true || LIVE.includes(status) ||
+            confirmedStarted || parsed.minute > 0,
           minute: Math.max(0, parsed.minute),
-          addedMinute: Math.max(
-            0,
-            Number(pick(
-              live?.clock?.added,
-              live?.clock?.added_minute,
-              live?.added,
-              live?.added_minute,
-              parsed.added,
-              previous.addedMinute
-            )) || 0
-          ),
+          addedMinute: Math.max(0, Number(pick(
+            live?.clock?.added,
+            live?.clock?.added_minute,
+            live?.added,
+            live?.added_minute,
+            parsed.added,
+            previous.addedMinute
+          )) || 0),
           homeScore: pick(
-            live?.score_home,
-            live?.home_score,
-            live?.homeScore,
-            previous.homeScore
+            live?.score_home, live?.home_score, live?.homeScore,
+            summary?.score_home, summary?.home_score, previous.homeScore
           ),
           awayScore: pick(
-            live?.score_away,
-            live?.away_score,
-            live?.awayScore,
-            previous.awayScore
+            live?.score_away, live?.away_score, live?.awayScore,
+            summary?.score_away, summary?.away_score, previous.awayScore
           ),
           updatedAt: now(),
           lastProviderCheckAt: now(),
@@ -1729,19 +1766,17 @@ async function refreshLive() {
         }
 
         if (live?.stale === true) {
+          // Maç özeti başladı diyorsa canlı statüyü kaybetme; son snapshot
+          // kullanılabilir olsa da verinin eski olduğunu Android'e bildir.
           matches.set(previous.id, {
-            ...previous,
-            providerStale: true,
-            lastProviderCheckAt: now()
+            ...next,
+            providerStale: true
           });
           continue;
         }
 
         if (next.live) {
           matches.set(previous.id, next);
-
-          // Her maç kendi try/catch alanında analiz edilir.
-          // Bir maçtaki hata diğer maçları durdurmaz.
           try {
             await analyze(next, live);
           } catch (error) {
@@ -1750,10 +1785,7 @@ async function refreshLive() {
           }
         } else {
           matches.set(previous.id, next);
-
-          if (!LIVE.includes(next.status)) {
-            analyses.delete(previous.id);
-          }
+          analyses.delete(previous.id);
         }
       } catch (error) {
         hadError = true;
@@ -1762,7 +1794,6 @@ async function refreshLive() {
           ...previous,
           lastProviderCheckAt: now()
         });
-
         if (error.status === 429) break;
       }
     }
