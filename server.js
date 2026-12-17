@@ -7,7 +7,9 @@ const crypto = require('crypto');
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
 const API_KEY = String(env.PITCHAPI_KEY || env.PITCHAPI_API_KEY || '').trim();
-const API_BASE = 'https://api.pitchapi.dev/v1';
+const API_BASE = String(env.PITCHAPI_BASE_URL || 'https://api.pitchapi.dev/v1').replace(/\/$/, '');
+const GOAL_API_KEY = String(env.GOAL_API_KEY || '').trim();
+const SPORTAPI_KEY = String(env.SPORTAPI_KEY || '').trim();
 const ADMIN_KEY = String(env.ADMIN_KEY || '').trim();
 const SUPABASE_URL = String(
   env.SUPABASE_URL || 'https://tqbkdafqozioabjfdutc.supabase.co'
@@ -58,6 +60,9 @@ const lastSnapshot = new Map();
 const halfTimeGoals = new Map();
 const halfTimeScores = new Map();
 const lastPeriod = new Map();
+
+const providerPollAt = { goal: 0, sport: 0 };
+const providerStatus = { goal: 'not_checked', sportapi: 'not_checked' };
 
 const state = {
   fixtureAt: null,
@@ -487,7 +492,7 @@ function normalizeMatch(raw) {
   );
 
   const parsed = parseClock(
-    pick(clock.minute, raw.minute, raw.elapsed, 0)
+    pick(clock.minute, raw.minute, raw.elapsed, raw.matchElapsed, raw.elapsedTime, 0)
   );
 
   return {
@@ -520,7 +525,10 @@ function normalizeMatch(raw) {
         0
       )) || 0
     ),
-    kickoff: pick(raw.time_utc, raw.kickoff, raw.start_time, raw.date, null),
+    kickoff: pick(raw.time_utc, raw.kickoff_utc, raw.kickoffUtc, raw.kickoff, raw.start_time, raw.datetime, raw.date, raw.matchDate, null),
+    provider: raw.__provider || 'pitchapi',
+    providerMatchId: String(id),
+    sources: [raw.__provider || 'pitchapi'],
     updatedAt: now()
   };
 }
@@ -1485,6 +1493,96 @@ async function analyze(m, live) {
   }
 }
 
+
+async function backupRequest(url, headers, label) {
+  const response = await fetch(url, {
+    headers: { Accept: 'application/json', ...headers },
+    signal: AbortSignal.timeout(15000)
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok || !body || body.success === false || body.error) {
+    const error = new Error(body?.message || body?.error?.message ||
+      body?.error || `${label} HTTP ${response.status}`);
+    error.status = response.status;
+    throw error;
+  }
+  return body;
+}
+
+function mergeBackupMatch(raw, provider) {
+  const normalized = normalizeMatch({ ...raw, __provider: provider });
+  if (!normalized || !normalized.home || !normalized.away) return null;
+  normalized.provider = provider;
+  normalized.providerMatchId = String(pick(raw.id, raw.match_id, raw.fixture_id));
+  normalized.sources = [provider];
+  const signature = squash(normalized.home) + ':' + squash(normalized.away);
+  const start = startOf(normalized);
+  let old = null;
+  for (const candidate of matches.values()) {
+    if (squash(candidate.home) + ':' + squash(candidate.away) !== signature) continue;
+    const oldStart = startOf(candidate);
+    if (start == null || oldStart == null || Math.abs(start-oldStart) <= 3*60*60*1000) {
+      old = candidate; break;
+    }
+  }
+  if (old) {
+    const sources = [...new Set([...(old.sources || [old.provider || 'pitchapi']), provider])];
+    const take = isLive(normalized) && (!isLive(old) ||
+      Date.parse(normalized.updatedAt) >= Date.parse(old.updatedAt));
+    matches.set(old.id, {
+      ...(take ? normalized : old), id: old.id, sources,
+      provider: take ? provider : (old.provider || 'pitchapi'),
+      providerMatchId: take ? normalized.providerMatchId : old.providerMatchId,
+      backupOnly: take || old.backupOnly === true,
+      lastProviderCheckAt: now()
+    });
+    return old.id;
+  }
+  normalized.id = provider + ':' + normalized.id;
+  normalized.backupOnly = true;
+  normalized.lastProviderCheckAt = now();
+  matches.set(normalized.id, normalized);
+  return normalized.id;
+}
+
+async function refreshBackupProviders() {
+  const time = Date.now();
+  const date = new Date().toISOString().slice(0, 10);
+  const errors = [];
+
+  if (GOAL_API_KEY && time-providerPollAt.goal >= 60000) {
+    providerPollAt.goal = time;
+    try {
+      const body = await backupRequest('https://api.goal-api.com/v1/fixtures/live',
+        { Authorization: 'Bearer ' + GOAL_API_KEY }, 'GOAL API');
+      const list = unwrapList(body);
+      for (const item of list) mergeBackupMatch(item, 'goal');
+      providerStatus.goal = 'ok:' + list.length;
+    } catch (error) {
+      providerStatus.goal = 'error:' + error.message;
+      errors.push('GOAL API: ' + error.message);
+    }
+  } else if (!GOAL_API_KEY) providerStatus.goal = 'missing_key';
+
+  // Five-minute cadence keeps SportAPI's published free allowance (1,000/day)
+  // below 300 fixture-list requests per day.
+  if (SPORTAPI_KEY && time-providerPollAt.sport >= 300000) {
+    providerPollAt.sport = time;
+    try {
+      const body = await backupRequest('https://sportapi.ai/api/fixtures/date/' + date,
+        { 'X-Api-Key': SPORTAPI_KEY }, 'SportAPI');
+      const list = unwrapList(body);
+      for (const item of list) mergeBackupMatch(item, 'sportapi');
+      providerStatus.sportapi = 'ok:' + list.length;
+    } catch (error) {
+      providerStatus.sportapi = 'error:' + error.message;
+      errors.push('SportAPI: ' + error.message);
+    }
+  } else if (!SPORTAPI_KEY) providerStatus.sportapi = 'missing_key';
+
+  return errors;
+}
+
 async function refreshFixtures() {
   const found = new Map();
   const dates = [-1, 0, 1].map(offset =>
@@ -1510,6 +1608,10 @@ async function refreshFixtures() {
       if (error.status === 429) break;
     }
   }
+
+  // Supplement the primary feed with the two configured fallback providers.
+  const backupErrors = await refreshBackupProviders();
+  if (backupErrors.length) console.warn('Yedek API uyarısı:', backupErrors.join(' | '));
 
   // Never erase a previously loaded fixture list because every date request
   // failed (bad key, provider outage, quota, or network problem).
@@ -1933,6 +2035,7 @@ app.get('/health', (req, res) => {
       Math.ceil((state.pausedUntil - Date.now()) / 1000)
     ),
     pitchapi_configured: Boolean(API_KEY),
+    providers: { pitchapi: API_KEY ? 'configured' : 'missing_key', goal_api: providerStatus.goal, sportapi: providerStatus.sportapi },
     persistence: persistenceMode(),
     notifications: env.FIREBASE_SERVICE_ACCOUNT_JSON
       ? 'FCM_HTTP_V1_configured'
@@ -2661,11 +2764,9 @@ async function start() {
     console.log(`Goal Radar listening on ${PORT}`);
   });
 
-  if (!API_KEY) {
-    console.error(
-      'PITCHAPI_KEY ayarlanmamış. Render Environment bölümüne ekleyin.'
-    );
-  }
+  if (!API_KEY) console.error('PitchAPI anahtarı eksik.');
+  if (!GOAL_API_KEY) console.warn('GOAL_API_KEY yedek kaynağı yapılandırılmamış.');
+  if (!SPORTAPI_KEY) console.warn('SPORTAPI_KEY yedek kaynağı yapılandırılmamış.');
 
   await restorePersistentState();
   await runLoop(refreshFixtures, FIXTURE_MS, 'fixtures');
