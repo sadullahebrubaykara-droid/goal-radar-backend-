@@ -1942,7 +1942,7 @@ app.get('/api/predictions/history', (req, res) => {
 
   res.json({
     success: true,
-    persistence: 'memory_only',
+    persistence: persistenceMode(),
     total: predictionHistory.length,
     predictions: predictionHistory.slice(-limit).reverse()
   });
