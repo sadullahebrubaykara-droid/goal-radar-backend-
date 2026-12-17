@@ -85,25 +85,32 @@ test('aynı maçın ilk ve ikinci yarı pazarları ayrı kayıt oluşturur', () 
   );
 });
 
-test('aynı maç ve pazar için kazandırma kaydı yalnızca bir kez oluşturulur', async () => {
+test('canlı tahminler aynı skor ve beş dakikalık aralıkta tek, skor değişince yeni kayıt olur', () => {
   resetHistory();
   saveSnapshot(match('goal-reset-1', 0, 0, 35), 'first_half_total', {
     available: true,
     olur: 60
   }, 0);
 
-  await new Promise(resolve => setTimeout(resolve, 5));
+  // Aynı skor ve dakika kovasındaki tekrar yeni kayıt oluşturmamalı.
+  saveSnapshot(match('goal-reset-1', 0, 0, 35), 'first_half_total', {
+    available: true,
+    olur: 59
+  }, 0);
 
+  // Gol sonrası skor değiştiği için yeni tahmin geçmişe yazılmalı.
   saveSnapshot(match('goal-reset-1', 1, 0, 36), 'first_half_total', {
     available: true,
     olur: 48
   }, 1);
 
-  assert.equal(predictionHistory.length, 1);
+  assert.equal(predictionHistory.length, 2);
   assert.equal(predictionHistory[0].goalsSoFar, 0);
+  assert.equal(predictionHistory[1].goalsSoFar, 1);
 
   resolvePredictions('goal-reset-1', 'first_half_total', 1);
   assert.equal(predictionHistory[0].outcome, true);
+  assert.equal(predictionHistory[1].outcome, false);
 });
 
 test('aynı maçtaki farklı pazar kayıtları benzersiz kimlik alır', () => {
