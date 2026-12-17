@@ -563,6 +563,8 @@ function normalizeMatch(raw) {
         ...(awayId == null ? {} : { away: String(awayId) })
       }
     },
+    // Preserve provider-supplied match incidents when present; never synthesize events.
+    events: pick(raw.events, raw.incidents, raw.timeline, raw.match_events, null),
     sources: [providerName],
     updatedAt: now()
   };
@@ -3477,6 +3479,7 @@ async function buildMatchDetails(match) {
     lineups,
     lineupSource,
     playerStats,
+    events: match.events || null,
     standings,
     form,
     standingsSource,
