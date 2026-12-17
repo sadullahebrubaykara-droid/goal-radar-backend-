@@ -63,6 +63,7 @@ const halfTimeStats = new Map();
 const lastPeriod = new Map();
 const sportApiStatsCache = new Map();
 const pitchApiStatsCache = new Map();
+const goalApiStatsCache = new Map();
 let sportApiStatsDay = new Date().toISOString().slice(0, 10);
 let sportApiStatsCalls = 0;
 
@@ -1447,16 +1448,21 @@ async function sendPushNotification(title, body, data = {}) {
 async function analyze(m, live) {
   let stats = null;
   let sportStats = null;
+  let goalStats = null;
   const provider = m.provider || 'pitchapi';
   if (!m.backupOnly && provider === 'pitchapi') {
     stats = await fetchPitchApiStats(m);
   }
-  // SportAPI uses its own fixture ID and a separate /stats endpoint.
+  // Backup statistics may fill gaps for a PitchAPI-primary fixture, but
+  // provider IDs are kept separate so stats can never be attached by name alone.
   if (SPORTAPI_KEY && (provider === 'sportapi' || m.providerMatchIds?.sportapi)) {
     sportStats = await fetchSportApiStats(m);
   }
+  if (GOAL_API_KEY && (provider === 'goal' || m.providerMatchIds?.goal)) {
+    goalStats = await fetchGoalApiStats(m);
+  }
   const half = currentHalf(m, live);
-  const sources = [live, stats, sportStats];
+  const sources = [live, stats, sportStats, goalStats];
 
   const unavailable = reason => ({
     available: false,
@@ -1633,6 +1639,27 @@ async function fetchPitchApiStats(match) {
     return data;
   } catch (error) {
     state.apiError = error.message;
+    return cached?.data || null;
+  }
+}
+
+async function fetchGoalApiStats(match) {
+  const providerId = String(match.providerMatchIds?.goal ||
+    (match.provider === 'goal' ? match.providerMatchId : '') || '');
+  if (!providerId || !GOAL_API_KEY) return null;
+  const cached = goalApiStatsCache.get(providerId);
+  if (cached && Date.now() - cached.at < 60 * 1000) return cached.data;
+  try {
+    const body = await backupRequest(
+      'https://api.goal-api.com/v1/fixtures/' + enc(providerId) + '/statistics',
+      { Authorization: 'Bearer ' + GOAL_API_KEY },
+      'GOAL API statistics'
+    );
+    const data = unwrap(body);
+    goalApiStatsCache.set(providerId, { at: Date.now(), data });
+    return data;
+  } catch (error) {
+    console.warn('GOAL API maç istatistiği alınamadı:', providerId, error.message);
     return cached?.data || null;
   }
 }
