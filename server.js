@@ -2274,13 +2274,24 @@ app.get('/api/ai/health', (req, res) => {
 });
 
 app.post('/api/ai/chat', async (req, res) => {
+  const message = typeof req.body?.message === 'string'
+    ? req.body.message.trim()
+    : '';
+  const greeting = /^(selam|merhaba|slm|hello|hi|hey|günaydın|iyi akşamlar|iyi günler)[!.\\s]*$/i;
+  if (greeting.test(message)) {
+    return res.json({
+      success: true,
+      answer: 'Merhaba! Gol Pusula’ya hoş geldin. ⚽ Sana maçlar, canlı istatistikler ve tahminlerin nasıl hesaplandığı konusunda yardımcı olabilirim.'
+    });
+  }
+
   const aiNow = Date.now();
   const aiWindow = aiRequestWindows.get(req.ip) || [];
   const recentAiRequests = aiWindow.filter(time => aiNow - time < 60000);
-  if (recentAiRequests.length >= 10) {
+  if (recentAiRequests.length >= 20) {
     return res.status(429).json({
       success: false,
-      error: 'Yapay zekâ için dakikalık istek sınırına ulaştın. Biraz sonra tekrar dene.'
+      error: 'Yapay zekâ için kısa süreli istek sınırına ulaşıldı. Biraz sonra tekrar dene.'
     });
   }
   recentAiRequests.push(aiNow);
