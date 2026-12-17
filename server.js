@@ -512,9 +512,11 @@ function isCandidate(m) {
   // Keep recently started fixtures eligible so refreshLive can discover
   // the provider's actual live status instead of missing the match.
   const start = startOf(m);
+  // Bazı liglerde fikstür saati ile gerçek başlama saati kayabilir.
+  // Daha geniş bir pencere, geciken/uzayan başlangıçları canlı kontrolünden kaçırmaz.
   return start !== null &&
-    start >= Date.now() - 3 * 60 * 60 * 1000 &&
-    start <= Date.now() + 10 * 60 * 1000;
+    start >= Date.now() - 6 * 60 * 60 * 1000 &&
+    start <= Date.now() + 30 * 60 * 1000;
 }
 
 function hasReliableHalfTimeBoundary(half, previousHalf) {
