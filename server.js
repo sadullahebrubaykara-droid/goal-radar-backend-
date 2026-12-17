@@ -35,7 +35,7 @@ const completed = new Map();
 const predictionHistory = [];
 const resultHistory = [];
 const notificationEvents = [];
-const notificationTokens = new Set();
+const notificationTokens = new Map();
 const lastScore = new Map();
 const lastSnapshot = new Map();
 const halfTimeGoals = new Map();
@@ -805,7 +805,8 @@ async function sendPushNotification(title, body, data = {}) {
   if (!auth) return { sent: 0, skipped: true, reason: 'Firebase service account yapılandırılmadı.' };
 
   let sent = 0;
-  for (const token of [...notificationTokens]) {
+  for (const [token, enabled] of [...notificationTokens.entries()]) {
+    if (!enabled) continue;
     const response = await fetch(
       'https://fcm.googleapis.com/v1/projects/' + encodeURIComponent(auth.projectId) + '/messages:send',
       {
@@ -1439,11 +1440,13 @@ app.post('/api/notifications/register', (req, res) => {
     });
   }
 
-  notificationTokens.add(token);
+  const enabled = req.body?.enabled !== false;
+  notificationTokens.set(token, enabled);
 
   res.json({
     success: true,
     registered: true,
+    enabled,
     device_count: notificationTokens.size,
     delivery: env.FIREBASE_SERVICE_ACCOUNT_JSON ? 'fcm_http_v1_configured' : 'pending_firebase_admin_setup'
   });
