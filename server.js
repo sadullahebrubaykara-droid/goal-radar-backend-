@@ -1524,6 +1524,7 @@ app.use((req, res, next) => {
 });
 
 const rateHits = new Map();
+const aiRequestWindows = new Map();
 
 setInterval(() => rateHits.clear(), 60000).unref();
 
@@ -1761,6 +1762,18 @@ app.get('/api/performance', (req, res) => {
 });
 
 app.post('/api/ai/chat', async (req, res) => {
+  const aiNow = Date.now();
+  const aiWindow = aiRequestWindows.get(req.ip) || [];
+  const recentAiRequests = aiWindow.filter(time => aiNow - time < 60000);
+  if (recentAiRequests.length >= 10) {
+    return res.status(429).json({
+      success: false,
+      error: 'Yapay zekâ için dakikalık istek sınırına ulaştın. Biraz sonra tekrar dene.'
+    });
+  }
+  recentAiRequests.push(aiNow);
+  aiRequestWindows.set(req.ip, recentAiRequests);
+
   const apiKey = String(env.OPENAI_API_KEY || '').trim();
   const model = String(env.OPENAI_MODEL || 'gpt-6.1-terra').trim();
   const message = typeof req.body?.message === 'string'
