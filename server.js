@@ -1555,30 +1555,21 @@ async function analyze(m, live) {
     stats = await fetchPitchApiStats(m);
   }
 
+  // Multi-provider merge: PitchAPI remains first priority. SportAPI and
+  // GOAL API are also queried when this same fixture has matching provider IDs,
+  // even if PitchAPI already supplied xG/shots. This lets later sources fill
+  // individual missing fields such as possession, corners, attacks or cards.
+  // Per-provider caches and daily request caps prevent excessive API usage.
   let sources = [live, stats];
-  const hasPairedCoreStats = summary => {
-    const hasXg = summary.xgHome != null && summary.xgAway != null;
-    const hasShotPressure =
-      (summary.shotsOnTargetHome != null && summary.shotsOnTargetAway != null) ||
-      (summary.shotsHome != null && summary.shotsAway != null);
-    return hasXg && hasShotPressure;
-  };
 
-  // Provider order: PitchAPI first, then SportAPI, then GOAL API.
-  // A backup is queried only if the sources already collected do not contain
-  // paired xG and shot-pressure data for both teams.
-  let currentStats = summarizeMatchStats(sources, m);
   if (SPORTAPI_KEY &&
-      (provider === 'sportapi' || m.providerMatchIds?.sportapi) &&
-      !hasPairedCoreStats(currentStats)) {
+      (provider === 'sportapi' || m.providerMatchIds?.sportapi)) {
     sportStats = await fetchSportApiStats(m);
     if (sportStats) sources = [...sources, sportStats];
-    currentStats = summarizeMatchStats(sources, m);
   }
 
   if (GOAL_API_KEY &&
-      (provider === 'goal' || m.providerMatchIds?.goal) &&
-      !hasPairedCoreStats(currentStats)) {
+      (provider === 'goal' || m.providerMatchIds?.goal)) {
     goalStats = await fetchGoalApiStats(m);
     if (goalStats) sources = [...sources, goalStats];
   }
