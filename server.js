@@ -3105,7 +3105,7 @@ app.get('/api/matches/live', (req, res) => {
 
 // Tek maçın analizi
 async function fetchGoalLeagues() {
-  if (goalLeaguesCache.rows.length &&
+  if (goalLeaguesCache.at &&
       Date.now() - goalLeaguesCache.at < 24 * 60 * 60 * 1000) {
     return goalLeaguesCache.rows;
   }
