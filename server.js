@@ -540,6 +540,22 @@ function toNumber(value) {
 function findHalfNode(node, half, depth = 0) {
   if (!node || typeof node !== 'object' || depth > 12) return null;
 
+  // PitchAPI live snapshot: stats_halves.first / stats_halves.second.
+  const liveHalves = node.stats_halves;
+  if (liveHalves && typeof liveHalves === 'object') {
+    const livePeriod = half === 1 ? liveHalves.first : liveHalves.second;
+    if (Array.isArray(livePeriod)) return livePeriod;
+  }
+
+  // PitchAPI match stats: periods[] entries use FirstHalf / SecondHalf.
+  if (typeof node.period === 'string') {
+    const period = squash(node.period);
+    if (
+      (half === 1 && ['firsthalf', '1h', 'firstperiod'].includes(period)) ||
+      (half === 2 && ['secondhalf', '2h', 'secondperiod'].includes(period))
+    ) return node;
+  }
+
   for (const key of HALF_KEYS[half]) {
     if (node[key] && typeof node[key] === 'object') {
       return node[key];
@@ -645,7 +661,36 @@ function summarizeMatchStats(sources) {
     if (!source) continue;
 
     const found = {};
-    extractStats(source, found);
+
+    // PitchAPI live snapshots expose match totals in stats[] and
+    // separate period values in stats_halves. Do not mix the two.
+    if (Array.isArray(source.stats)) {
+      extractStats(source.stats, found);
+    } else if (Array.isArray(source.periods)) {
+      const overall = source.periods.find(period => {
+        const name = squash(period?.period);
+        return !['firsthalf', 'secondhalf', '1h', '2h', 'firstperiod', 'secondperiod'].includes(name);
+      });
+
+      if (overall) {
+        extractStats(overall, found);
+      } else {
+        const first = halfStats([source], 1);
+        const second = halfStats([source], 2);
+
+        for (const stat of Object.keys(STAT_NAMES)) {
+          if (result[stat] != null) continue;
+          const a = first[stat];
+          const b = second[stat];
+          if (a != null || b != null) {
+            result[stat] = a != null && b != null ? a + b : (a ?? b);
+          }
+        }
+        continue;
+      }
+    } else {
+      extractStats(source, found);
+    }
 
     for (const stat of Object.keys(STAT_NAMES)) {
       if (result[stat] != null) continue;
