@@ -277,11 +277,37 @@ function unwrap(data) {
 }
 
 function unwrapList(data) {
-  data = unwrap(data);
-  if (Array.isArray(data)) return data;
+  // PitchAPI list responses are normally { data: { matches: [] } }.
+  // Accept the documented envelope plus harmless wrapper variations.
+  const queue = [data];
+  const seen = new Set();
 
-  for (const key of ['matches', 'items', 'fixtures', 'results']) {
-    if (Array.isArray(data?.[key])) return data[key];
+  while (queue.length) {
+    const current = queue.shift();
+    if (!current || typeof current !== 'object' || seen.has(current)) continue;
+    seen.add(current);
+
+    if (Array.isArray(current)) {
+      if (current.length === 0) continue;
+      if (current.some(item => item && typeof item === 'object' &&
+          (item.id != null || item.match_id != null || item.fixture_id != null))) {
+        return current;
+      }
+      for (const item of current) {
+        if (item && typeof item === 'object') queue.push(item);
+      }
+      continue;
+    }
+
+    for (const key of ['matches', 'items', 'fixtures', 'results']) {
+      if (Array.isArray(current[key])) return current[key];
+    }
+
+    for (const key of ['data', 'result', 'response', 'payload']) {
+      if (current[key] && typeof current[key] === 'object') {
+        queue.push(current[key]);
+      }
+    }
   }
 
   return [];
@@ -1310,55 +1336,79 @@ async function analyze(m, live) {
 
 async function refreshFixtures() {
   const found = new Map();
+  const dates = [-1, 0, 1].map(offset =>
+    new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10)
+  );
+  const failures = [];
+  let successfulDates = 0;
 
-  for (const offset of [-1, 0, 1]) {
-    const date = new Date(
-      Date.now() + offset * 86400000
-    ).toISOString().slice(0, 10);
+  for (const date of dates) {
+    try {
+      const data = await pitchGet(`/date/${date}?status=all`);
+      const dayMatches = unwrapList(data);
+      successfulDates++;
 
-    const data = await pitchGet(`/date/${date}?status=all`);
-
-    for (const raw of unwrapList(data)) {
-      const m = normalizeMatch(raw);
-
-      if (m) found.set(m.id, m);
+      for (const raw of dayMatches) {
+        const match = normalizeMatch(raw);
+        if (match) found.set(match.id, match);
+      }
+    } catch (error) {
+      failures.push(date + ': ' + error.message);
+      console.warn('PitchAPI fikstür günü alınamadı:', date, error.message);
+      // 429 means the provider asked us to back off; do not spend more calls.
+      if (error.status === 429) break;
     }
   }
 
-  for (const m of found.values()) {
-    if (isOver(m)) {
-      finishMatch(m);
+  // Never erase a previously loaded fixture list because every date request
+  // failed (bad key, provider outage, quota, or network problem).
+  if (successfulDates === 0) {
+    const message = failures.join(' | ') || 'PitchAPI boş yanıt verdi.';
+    state.lastFixtureError = message;
+    state.apiError = message;
+    const error = new Error(message);
+    error.status = failures.some(item => item.includes('429')) ? 429 : undefined;
+    throw error;
+  }
+
+  for (const match of found.values()) {
+    if (isOver(match)) {
+      finishMatch(match);
       continue;
     }
 
-    const old = matches.get(m.id);
-
+    const old = matches.get(match.id);
     matches.set(
-      m.id,
-      old && isLive(old)
-        ? old
-        : m
+      match.id,
+      old && isLive(old) ? old : match
     );
   }
 
-  for (const [id, m] of matches) {
-    const start = startOf(m);
+  // Delete missing scheduled fixtures only after all requested dates loaded.
+  // A partial provider response must not wipe matches from the app.
+  if (failures.length === 0) {
+    for (const [id, match] of matches) {
+      const start = startOf(match);
+      const expired =
+        !isLive(match) &&
+        start != null &&
+        Date.now() - start > 5 * 60 * 60 * 1000;
 
-    const expired =
-      !isLive(m) &&
-      start != null &&
-      Date.now() - start > 5 * 60 * 60 * 1000;
-
-    if (expired || (!found.has(id) && !isLive(m))) {
-      matches.delete(id);
-      analyses.delete(id);
+      if (expired || (!found.has(id) && !isLive(match))) {
+        matches.delete(id);
+        analyses.delete(id);
+      }
     }
   }
 
   state.fixtureAt = now();
-  state.lastFixtureError = null;
+  state.lastFixtureError = failures.length ? failures.join(' | ') : null;
+  if (failures.length) {
+    state.apiError = state.lastFixtureError;
+  } else if (Date.now() >= state.pausedUntil) {
+    state.apiError = null;
+  }
 }
-
 async function refreshPreMatch() {
   const horizon = Date.now() + 24 * 60 * 60 * 1000;
   const candidates = [...matches.values()].filter(m => {
@@ -1815,6 +1865,8 @@ app.get('/api/performance', (req, res) => {
 app.get('/api/ai/health', (req, res) => {
   res.json({
     success: true,
+    service: 'gol-pusula-backend',
+    api_version: 2,
     endpoint: '/api/ai/chat',
     configured: Boolean(String(env.OPENAI_API_KEY || '').trim()),
     model: String(env.OPENAI_MODEL || 'gpt-6.1-terra').trim()
