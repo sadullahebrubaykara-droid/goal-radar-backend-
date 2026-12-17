@@ -508,11 +508,12 @@ function isCandidate(m) {
   if (isOver(m)) return false;
   if (isLive(m)) return true;
 
-  // Scheduled fixtures are polled only around kickoff. Polling every
-  // upcoming match for hours wastes the free live-snapshot allowance.
+  // A fixture feed may still label a match as scheduled after kickoff.
+  // Keep recently started fixtures eligible so refreshLive can discover
+  // the provider's actual live status instead of missing the match.
   const start = startOf(m);
   return start !== null &&
-    start >= Date.now() - 10 * 60 * 1000 &&
+    start >= Date.now() - 3 * 60 * 60 * 1000 &&
     start <= Date.now() + 10 * 60 * 1000;
 }
 
@@ -1510,7 +1511,7 @@ async function refreshLive() {
         const next = {
           ...previous,
           status,
-          live: live?.live === true || LIVE.includes(status),
+          live: live?.live === true || LIVE.includes(status) || parsed.minute > 0,
           minute: Math.max(0, parsed.minute),
           addedMinute: Math.max(
             0,
