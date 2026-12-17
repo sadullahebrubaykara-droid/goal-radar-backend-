@@ -9,6 +9,13 @@ const PORT = Number(env.PORT || 10000);
 const API_KEY = String(env.PITCHAPI_KEY || env.PITCHAPI_API_KEY || '').trim();
 const API_BASE = 'https://api.pitchapi.dev/v1';
 const ADMIN_KEY = String(env.ADMIN_KEY || '').trim();
+const SUPABASE_URL = String(
+  env.SUPABASE_URL || 'https://tqbkdafqozioabjfdutc.supabase.co'
+).replace(/\\/$/, '');
+const SUPABASE_SERVICE_ROLE_KEY = String(
+  env.SUPABASE_SERVICE_ROLE_KEY || ''
+).trim();
+
 
 const FIXTURE_MS = 180000;
 const LIVE_MS = 75000;
@@ -56,6 +63,179 @@ let lastRequestAt = 0;
 let refreshBusy = false;
 let firebaseAccessToken = null;
 let firebaseAccessTokenExpiresAt = 0;
+
+function supabaseConfigured() {
+  return Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
+}
+
+async function supabaseRequest(path, options = {}) {
+  if (!supabaseConfigured()) return null;
+
+  const headers = {
+    apikey: SUPABASE_SERVICE_ROLE_KEY,
+    authorization: 'Bearer ' + SUPABASE_SERVICE_ROLE_KEY,
+    accept: 'application/json'
+  };
+  if (options.body !== undefined) {
+    headers['content-type'] = 'application/json';
+  }
+  if (options.prefer) headers.prefer = options.prefer;
+
+  const response = await fetch(SUPABASE_URL + '/rest/v1/' + path, {
+    method: options.method || 'GET',
+    headers,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    signal: AbortSignal.timeout(15000)
+  });
+
+  if (!response.ok) {
+    const message = await response.text().catch(() => '');
+    throw new Error('Supabase HTTP ' + response.status + ': ' + message.slice(0, 300));
+  }
+
+  if (response.status === 204) return null;
+  return response.json().catch(() => null);
+}
+
+function snapshotToDatabase(row) {
+  return {
+    id: row.id,
+    match_id: row.matchId,
+    home: row.home,
+    away: row.away,
+    league: row.league,
+    half: row.half,
+    prediction_type: row.predictionType,
+    minute: row.minute,
+    added_minute: row.addedMinute,
+    score: row.score,
+    goals_so_far: row.goalsSoFar,
+    probability: row.probability,
+    outcome: row.outcome,
+    created_at: row.createdAt,
+    resolved_at: row.resolvedAt || null
+  };
+}
+
+function snapshotFromDatabase(row) {
+  return {
+    id: row.id,
+    matchId: row.match_id,
+    home: row.home,
+    away: row.away,
+    league: row.league,
+    half: row.half,
+    predictionType: row.prediction_type,
+    minute: row.minute,
+    addedMinute: row.added_minute,
+    score: row.score,
+    goalsSoFar: row.goals_so_far,
+    probability: Number(row.probability),
+    outcome: row.outcome,
+    createdAt: row.created_at,
+    ...(row.resolved_at ? { resolvedAt: row.resolved_at } : {})
+  };
+}
+
+async function persistSnapshot(row) {
+  if (!supabaseConfigured()) return;
+  try {
+    await supabaseRequest(
+      'goal_radar_prediction_snapshots?on_conflict=id',
+      {
+        method: 'POST',
+        body: [snapshotToDatabase(row)],
+        prefer: 'resolution=merge-duplicates,return=minimal'
+      }
+    );
+  } catch (error) {
+    console.warn('Tahmin Supabase kaydı başarısız:', error.message);
+  }
+}
+
+async function restorePersistentState() {
+  if (!supabaseConfigured()) return false;
+
+  try {
+    const [predictions, results, devices] = await Promise.all([
+      supabaseRequest('goal_radar_prediction_snapshots?select=*&order=created_at.asc&limit=5000'),
+      supabaseRequest('goal_radar_results?select=*&order=finished_at.asc&limit=1000'),
+      supabaseRequest('goal_radar_notification_devices?select=token,enabled&limit=1000')
+    ]);
+
+    predictionHistory.splice(
+      0,
+      predictionHistory.length,
+      ...(Array.isArray(predictions) ? predictions.map(snapshotFromDatabase) : [])
+    );
+
+    for (const row of predictionHistory) {
+      const key = row.matchId + ':' + row.predictionType;
+      const timestamp = Date.parse(row.createdAt || '');
+      if (Number.isFinite(timestamp)) {
+        lastSnapshot.set(key, Math.max(lastSnapshot.get(key) || 0, timestamp));
+      }
+    }
+
+    if (Array.isArray(results)) {
+      for (const row of results) {
+        const result = {
+          matchId: row.match_id,
+          home: row.home,
+          away: row.away,
+          homeScore: row.home_score,
+          awayScore: row.away_score,
+          status: row.status,
+          finishedAt: row.finished_at
+        };
+        resultHistory.push(result);
+        completed.set(result.matchId, result);
+      }
+    }
+
+    if (Array.isArray(devices)) {
+      for (const row of devices) {
+        if (row.token) notificationTokens.set(row.token, row.enabled !== false);
+      }
+    }
+
+    console.log(
+      'Supabase geri yüklendi:',
+      predictionHistory.length,
+      'tahmin,',
+      resultHistory.length,
+      'sonuç,',
+      notificationTokens.size,
+      'cihaz'
+    );
+    return true;
+  } catch (error) {
+    console.error('Supabase geri yükleme başarısız:', error.message);
+    return false;
+  }
+}
+
+async function persistResult(result) {
+  if (!supabaseConfigured()) return;
+  try {
+    await supabaseRequest('goal_radar_results?on_conflict=match_id', {
+      method: 'POST',
+      body: [{
+        match_id: result.matchId,
+        home: result.home,
+        away: result.away,
+        home_score: result.homeScore,
+        away_score: result.awayScore,
+        status: result.status,
+        finished_at: result.finishedAt
+      }],
+      prefer: 'resolution=merge-duplicates,return=minimal'
+    });
+  } catch (error) {
+    console.warn('Maç sonucu Supabase kaydı başarısız:', error.message);
+  }
+}
+
 
 const now = () => new Date().toISOString();
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -689,6 +869,7 @@ function saveSnapshot(m, predictionType, pred, force = false) {
 
   pushBounded(predictionHistory, row);
   lastSnapshot.set(key, Date.now());
+  persistSnapshot(row);
 }
 
 function resolvePredictions(matchId, predictionType, finalTotalGoals) {
@@ -703,6 +884,7 @@ function resolvePredictions(matchId, predictionType, finalTotalGoals) {
     // sonundaki toplam skoru karşılaştırır.
     row.outcome = finalTotalGoals > row.goalsSoFar;
     row.resolvedAt = now();
+    persistSnapshot(row);
   }
 }
 
@@ -744,6 +926,7 @@ function finishMatch(m) {
   if (!resultHistory.some(r => r.matchId === m.id)) {
     pushBounded(resultHistory, result, 1000);
   }
+  persistResult(result);
 
   matches.delete(m.id);
   analyses.delete(m.id);
@@ -1277,7 +1460,7 @@ app.get('/health', (req, res) => {
       Math.ceil((state.pausedUntil - Date.now()) / 1000)
     ),
     pitchapi_configured: Boolean(API_KEY),
-    persistence: 'memory_only',
+    persistence: supabaseConfigured() ? 'supabase' : 'memory_only',
     notifications: env.FIREBASE_SERVICE_ACCOUNT_JSON
       ? 'FCM_HTTP_V1_configured'
       : 'FCM_tokens_registered_but_sending_not_configured',
@@ -1399,7 +1582,7 @@ app.get('/api/history', (req, res) => {
 
   res.json({
     success: true,
-    persistence: 'memory_only; Render yeniden başlatılırsa kayıtlar silinir',
+    persistence: supabaseConfigured() ? 'supabase' : 'memory_only; Render yeniden başlatılırsa kayıtlar silinir',
     predictions: predictionHistory.slice(-limit).reverse(),
     results: resultHistory.slice(-limit).reverse()
   });
@@ -1447,7 +1630,7 @@ app.get('/api/performance', (req, res) => {
     count: rows.length,
     brier,
     buckets,
-    persistence: 'memory_only'
+    persistence: supabaseConfigured() ? 'supabase' : 'memory_only'
   });
 });
 
@@ -1463,6 +1646,13 @@ app.post('/api/notifications/register', (req, res) => {
 
   const enabled = req.body?.enabled !== false;
   notificationTokens.set(token, enabled);
+  if (supabaseConfigured()) {
+    supabaseRequest('goal_radar_notification_devices?on_conflict=token', {
+      method: 'POST',
+      body: [{ token, enabled, updated_at: now() }],
+      prefer: 'resolution=merge-duplicates,return=minimal'
+    }).catch(error => console.warn('Cihaz tercihi Supabase kaydı başarısız:', error.message));
+  }
 
   res.json({
     success: true,
@@ -1720,6 +1910,7 @@ async function start() {
     );
   }
 
+  await restorePersistentState();
   await runLoop(refreshFixtures, FIXTURE_MS, 'fixtures');
   await runLoop(refreshLive, LIVE_MS, 'live');
 }
