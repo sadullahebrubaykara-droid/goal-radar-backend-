@@ -48,73 +48,69 @@ test('maçın kalanına ait tahmin maç sonu toplam skoruyla çözülür', () =>
   assert.equal(predictionHistory[0].outcome, true);
 });
 
-test('ikinci yarı tahmini devre golleri çıkarılmadan toplam skorla karşılaştırılır', () => {
+test('ikinci yarı tahmini yalnızca ikinci yarı golleriyle çözülür', () => {
   resetHistory();
-  saveSnapshot(match('second-half-1', 1, 0, 62), 'second_half', {
+  saveSnapshot(match('second-half-1', 1, 0, 62), 'second_half_total', {
     available: true,
-    olur: 42.5
-  }, true);
+    olur: 62.5
+  }, 0);
 
-  resolvePredictions('second-half-1', 'second_half', 1);
+  resolvePredictions('second-half-1', 'second_half_total', 1);
 
-  assert.equal(predictionHistory[0].outcome, false);
+  assert.equal(predictionHistory[0].outcome, true);
 });
 
-test('ilk yarı tahmini devre arasındaki toplam skorla çözülür', () => {
+test('ilk yarı gol tahmini devre arasındaki toplam skorla çözülür', () => {
   resetHistory();
-  saveSnapshot(match('first-half-1'), 'first_half', {
+  saveSnapshot(match('first-half-1'), 'first_half_total', {
     available: true,
     olur: 51
-  }, true);
+  }, 0);
 
-  resolvePredictions('first-half-1', 'first_half', 0);
+  resolvePredictions('first-half-1', 'first_half_total', 1);
 
-  assert.equal(predictionHistory[0].outcome, false);
+  assert.equal(predictionHistory[0].outcome, true);
 });
 
-test('aynı maç için farklı tahmin türleri ayrı geçmiş kayıtları oluşturur', () => {
+test('aynı maçın ilk ve ikinci yarı pazarları ayrı kayıt oluşturur', () => {
   resetHistory();
   const m = match('types-1');
-  saveSnapshot(m, 'first_half', { available: true, olur: 50 }, true);
-  saveSnapshot(m, 'remaining_match', { available: true, olur: 70 }, true);
+  saveSnapshot(m, 'first_half_total', { available: true, olur: 50 }, 0);
+  saveSnapshot(m, 'first_half_home', { available: true, olur: 55 }, 0);
+  saveSnapshot(m, 'second_half_total', { available: true, olur: 70 }, 0);
 
   assert.deepEqual(
     predictionHistory.map(row => row.predictionType),
-    ['first_half', 'remaining_match']
+    ['first_half_total', 'first_half_home', 'second_half_total']
   );
 });
 
-test('golden sonra yeni tahmin başlangıç skoru esas alınır', async () => {
+test('aynı maç ve pazar için kazandırma kaydı yalnızca bir kez oluşturulur', async () => {
   resetHistory();
-  saveSnapshot(match('goal-reset-1', 0, 0, 35), 'remaining_match', {
+  saveSnapshot(match('goal-reset-1', 0, 0, 35), 'first_half_total', {
     available: true,
     olur: 60
-  }, true);
+  }, 0);
 
-  // Gerçek yenileme döngülerinde bu iki kayıt ayrı zamanlarda oluşur.
   await new Promise(resolve => setTimeout(resolve, 5));
 
-  saveSnapshot(match('goal-reset-1', 1, 0, 36), 'remaining_match', {
+  saveSnapshot(match('goal-reset-1', 1, 0, 36), 'first_half_total', {
     available: true,
     olur: 48
-  }, true);
+  }, 1);
 
-  assert.deepEqual(
-    predictionHistory.map(row => row.goalsSoFar),
-    [0, 1]
-  );
+  assert.equal(predictionHistory.length, 1);
+  assert.equal(predictionHistory[0].goalsSoFar, 0);
 
-  resolvePredictions('goal-reset-1', 'remaining_match', 1);
-
+  resolvePredictions('goal-reset-1', 'first_half_total', 1);
   assert.equal(predictionHistory[0].outcome, true);
-  assert.equal(predictionHistory[1].outcome, false);
 });
 
-test('aynı milisaniyedeki tahmin kayıtları benzersiz kimlik alır', () => {
+test('aynı maçtaki farklı pazar kayıtları benzersiz kimlik alır', () => {
   resetHistory();
   const m = match('unique-id-1');
-  saveSnapshot(m, 'remaining_match', { available: true, olur: 50 }, true);
-  saveSnapshot(m, 'remaining_match', { available: true, olur: 51 }, true);
+  saveSnapshot(m, 'first_half_total', { available: true, olur: 50 }, 0);
+  saveSnapshot(m, 'first_half_home', { available: true, olur: 51 }, 0);
 
   assert.equal(predictionHistory.length, 2);
   assert.notEqual(predictionHistory[0].id, predictionHistory[1].id);
