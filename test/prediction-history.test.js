@@ -10,7 +10,8 @@ const {
   lastSnapshot,
   predictRemainingMatch,
   currentHalf,
-  combineMatchStats
+  combineMatchStats,
+  halfStats
 } = require('../server');
 
 function resetHistory() {
@@ -124,4 +125,55 @@ test('ilk yarı uzatma dakikalarında kalan süre hesaplanır', () => {
 
   assert.equal(prediction.available, true);
   assert.equal(prediction.remainingMinutes, 2);
+});
+
+test('PitchAPI MatchStats periods yapısı devre şutlarını ayrıştırır', () => {
+  const source = {
+    periods: [
+      {
+        period: 'FirstHalf',
+        groups: [{ group_name: 'Shooting', items: [
+          { key: 'total_shots', title: 'Total shots', home: '4', away: '2', format_type: 'integer' }
+        ] }]
+      },
+      {
+        period: 'SecondHalf',
+        groups: [{ group_name: 'Shooting', items: [
+          { key: 'total_shots', title: 'Total shots', home: '3', away: '1', format_type: 'integer' }
+        ] }]
+      }
+    ]
+  };
+
+  assert.equal(halfStats([source], 1).shots, 6);
+  assert.equal(halfStats([source], 2).shots, 4);
+  assert.equal(combineMatchStats([source]).shots, 10);
+});
+
+test('PitchAPI canlı stats_halves.first ve second yapısı ayrıştırılır', () => {
+  const source = {
+    stats_halves: {
+      first: [
+        { key: 'total_shots', title: 'Total shots', home: '5', away: '3', format_type: 'integer' }
+      ],
+      second: [
+        { key: 'total_shots', title: 'Total shots', home: '2', away: '4', format_type: 'integer' }
+      ]
+    }
+  };
+
+  assert.equal(halfStats([source], 1).shots, 8);
+  assert.equal(halfStats([source], 2).shots, 6);
+  assert.equal(combineMatchStats([source]).shots, 14);
+});
+
+test('PitchAPI canlı stats toplamları devre ayrımı yoksa kullanılır', () => {
+  const source = {
+    stats: [
+      { key: 'total_shots', title: 'Total shots', home: '9', away: '7', format_type: 'integer' }
+    ],
+    stats_halves: null
+  };
+
+  assert.equal(combineMatchStats([source]).shots, 16);
 });
