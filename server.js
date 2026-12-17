@@ -145,20 +145,34 @@ function snapshotFromDatabase(row) {
   };
 }
 
-async function persistSnapshot(row) {
-  if (!supabaseConfigured()) return;
-  try {
-    await supabaseRequest(
+const snapshotWriteChains = new Map();
+
+function persistSnapshot(row) {
+  if (!supabaseConfigured()) return Promise.resolve();
+
+  // Aynı tahmin satırının ilk kaydı ve sonuç güncellemesi,
+  // ağ gecikmesi nedeniyle ters sırada veritabanına yazılmamalı.
+  const previous = snapshotWriteChains.get(row.id) || Promise.resolve();
+  const write = previous
+    .catch(() => {})
+    .then(() => supabaseRequest(
       'goal_radar_prediction_snapshots?on_conflict=id',
       {
         method: 'POST',
         body: [snapshotToDatabase(row)],
         prefer: 'resolution=merge-duplicates,return=minimal'
       }
-    );
-  } catch (error) {
-    console.warn('Tahmin Supabase kaydı başarısız:', error.message);
-  }
+    ))
+    .catch(error => {
+      console.warn('Tahmin Supabase kaydı başarısız:', error.message);
+    });
+
+  snapshotWriteChains.set(row.id, write);
+  return write.finally(() => {
+    if (snapshotWriteChains.get(row.id) === write) {
+      snapshotWriteChains.delete(row.id);
+    }
+  });
 }
 
 async function restorePersistentState() {
@@ -918,7 +932,7 @@ function saveSnapshot(m, predictionType, pred, force = false) {
   if (!force && previous && Date.now() - previous < 120000) return;
 
   const row = {
-    id: `${m.id}:${predictionType}:${Date.now()}`,
+    id: `${m.id}:${predictionType}:${crypto.randomUUID()}`,
     matchId: m.id,
     home: m.home,
     away: m.away,
