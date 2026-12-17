@@ -119,6 +119,14 @@ test('GOAL API takım istatistikleri ev/deplasman olarak ayrıştırılır', () 
   assert.equal(summary.shotsAway, 4);
   assert.equal(summary.shotsOnTargetHome, 3);
   assert.equal(summary.shotsOnTargetAway, 1);
+
+  const keyedSides = normalizeGoalApiStats({
+    home: { statistics: [{ type: 'Total Shots', value: 7 }] },
+    away: { statistics: [{ type: 'Total Shots', value: 2 }] }
+  }, match('goal-api-keyed-sides', 0, 0, 30));
+  const keyedSummary = summarizeMatchStats([keyedSides]);
+  assert.equal(keyedSummary.shotsHome, 7);
+  assert.equal(keyedSummary.shotsAway, 2);
 });
 
 test('aynı maçın ilk ve ikinci yarı pazarları ayrı kayıt oluşturur', () => {
