@@ -40,6 +40,9 @@ const LIVE = [
 ];
 
 const matches = new Map();
+// PitchAPI Free live snapshots are capped at 60 requests/minute.
+// Keep a rolling safety budget below the provider limit.
+const liveRequestTimestamps = [];
 const analyses = new Map();
 const completed = new Map();
 const preMatchAnalyses = new Map();
@@ -1626,9 +1629,30 @@ async function refreshLive() {
   let hadError = false;
 
   try {
-    const candidates = [...matches.values()].filter(isCandidate);
+    const checkStartedAt = Date.now();
+    const activeLiveCount = [...matches.values()].filter(isLive).length;
+    const perMatchLiveInterval = Math.max(
+      10000,
+      Math.ceil(Math.max(1, activeLiveCount) / 45 * 60000)
+    );
+    const candidates = [...matches.values()]
+      .filter(match => {
+        if (!isCandidate(match)) return false;
+        const lastCheck = Date.parse(match.lastProviderCheckAt || '');
+        const interval = isLive(match) ? perMatchLiveInterval : 180000;
+        return !Number.isFinite(lastCheck) || checkStartedAt - lastCheck >= interval;
+      })
+      .sort((a, b) => Number(isLive(b)) - Number(isLive(a)));
 
     for (const previous of candidates) {
+      const cutoff = Date.now() - 60000;
+      while (liveRequestTimestamps.length &&
+        liveRequestTimestamps[0] < cutoff) {
+        liveRequestTimestamps.shift();
+      }
+      if (liveRequestTimestamps.length >= 45) break;
+      liveRequestTimestamps.push(Date.now());
+
       try {
         const live = await pitchGet(
           `/matches/${enc(previous.id)}/live`
@@ -1679,6 +1703,7 @@ async function refreshLive() {
             previous.awayScore
           ),
           updatedAt: now(),
+          lastProviderCheckAt: now(),
           providerStale: live?.stale === true
         };
 
@@ -1717,6 +1742,10 @@ async function refreshLive() {
       } catch (error) {
         hadError = true;
         state.apiError = `${previous.id}: ${error.message}`;
+        matches.set(previous.id, {
+          ...previous,
+          lastProviderCheckAt: now()
+        });
 
         if (error.status === 429) break;
       }
