@@ -1137,6 +1137,7 @@ app.get('/api/analysis', (req, res) => {
   const analyzed = list.filter(
     m => m.analysis &&
       (m.analysis.firstHalf?.available ||
+       m.analysis.remainingMatch?.available ||
        m.analysis.secondHalf?.available)
   ).length;
 
@@ -1373,7 +1374,8 @@ app.get('/api/matches/:matchId/statistics', (req, res) => {
     matchId: id,
     statistics: {
       firstHalf: analysis?.firstHalf || null,
-      secondHalf: analysis?.secondHalf || null
+      secondHalf: analysis?.secondHalf || null,
+      remainingMatch: analysis?.remainingMatch || null
     },
     updatedAt: analysis?.updatedAt || null
   });
@@ -1496,6 +1498,8 @@ module.exports = {
   currentHalf,
   halfStats,
   predict,
+  predictRemainingMatch,
+  combineMatchStats,
   refreshFixtures,
   refreshLive
 };
