@@ -3407,6 +3407,7 @@ if (require.main === module) {
 module.exports = {
   normalizeMatch,
   normalizeGoalApiStats,
+  localAiReply,
   predictHalfMarkets,
   summarizeMatchStats,
   currentHalf,
