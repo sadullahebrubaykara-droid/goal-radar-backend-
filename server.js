@@ -1097,7 +1097,7 @@ function calibrationSummary() {
 
   return {
     enabled: true,
-    targetAccuracy: 80,
+    targetAccuracy: 100,
     evaluatedMatches: evaluated.length,
     correctMatches,
     measuredAccuracy: evaluated.length
