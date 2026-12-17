@@ -748,6 +748,10 @@ function finishMatch(m) {
   analyses.delete(m.id);
   lastScore.delete(m.id);
   lastPeriod.delete(m.id);
+  halfTimeGoals.delete(m.id);
+  for (const key of lastSnapshot.keys()) {
+    if (key.startsWith(m.id + ':')) lastSnapshot.delete(key);
+  }
 }
 
 async function getFirebaseAccessToken() {
@@ -898,7 +902,11 @@ async function analyze(m, live) {
     }, 1000);
   }
 
-  if (goals != null && (half === 0 || half === 2)) {
+  const halftimeBoundaryObserved =
+    half === 0 ||
+    (half === 2 && (previousHalf === 0 || previousHalf === 1));
+
+  if (goals != null && halftimeBoundaryObserved) {
     if (!halfTimeGoals.has(m.id)) {
       halfTimeGoals.set(m.id, goals);
     }
