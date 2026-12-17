@@ -479,6 +479,76 @@ function halfStats(sources, half) {
   return out;
 }
 
+
+function combineMatchStats(sources) {
+  const first = halfStats(sources, 1);
+  const second = halfStats(sources, 2);
+  const combined = {};
+
+  for (const key of ['shots', 'shotsOnTarget', 'xg']) {
+    const a = first[key];
+    const b = second[key];
+    combined[key] = a == null && b == null
+      ? null
+      : (a || 0) + (b || 0);
+  }
+
+  return combined;
+}
+
+function predictRemainingMatch(stats, m) {
+  const hasXg = stats.xg != null;
+  const hasShotsOnTarget = stats.shotsOnTarget != null;
+  const hasShots = stats.shots != null;
+
+  if (!hasXg && !hasShotsOnTarget && !hasShots) {
+    return {
+      available: false,
+      reason: 'Maçın kalan süresi için yeterli maç istatistiği henüz gelmedi.'
+    };
+  }
+
+  const xg = hasXg
+    ? Math.max(0, stats.xg)
+    : hasShotsOnTarget
+      ? Math.max(0, stats.shotsOnTarget) * 0.30
+      : Math.max(0, stats.shots) * 0.10;
+
+  const elapsed = Math.max(
+    1,
+    Math.min(95, Number(m.minute || 0) + Number(m.addedMinute || 0))
+  );
+  const remaining = Math.max(0, 95 - elapsed);
+
+  if (remaining <= 0) {
+    return {
+      available: false,
+      reason: 'Normal maç süresi tamamlandı.'
+    };
+  }
+
+  // Geçici Poisson modeli; geçmiş maçlarla kalibre edilmemiştir.
+  const prior = 1.3;
+  const rate = (xg + prior * 15 / 45) / (elapsed + 15);
+  const probability = Math.max(
+    0.01,
+    Math.min(0.99, 1 - Math.exp(-rate * remaining))
+  );
+  const olur = Math.round(probability * 1000) / 10;
+
+  return {
+    available: true,
+    period: 'REMAINING_MATCH',
+    olur,
+    olmaz: Math.round((100 - olur) * 10) / 10,
+    raw: probability,
+    remainingMinutes: remaining,
+    method: hasXg ? 'maç geneli xG' : 'maç geneli şut temelli geçici model',
+    provisional: true,
+    calibrated: false
+  };
+}
+
 function predict(stats, m, half) {
   const hasXg = stats.xg != null;
   const hasShotsOnTarget = stats.shotsOnTarget != null;
@@ -672,6 +742,10 @@ async function analyze(m, live) {
           : 'İkinci yarı henüz başlamadı.'
     );
 
+  const remainingMatch = half >= 0
+    ? predictRemainingMatch(combineMatchStats(sources), m)
+    : unavailable('Normal maç süresi sona erdi.');
+
   const goals = totalGoals(m);
   const previousGoals = lastScore.get(m.id);
   const previousHalf = lastPeriod.get(m.id);
@@ -708,6 +782,7 @@ async function analyze(m, live) {
     currentHalf: half,
     firstHalf,
     secondHalf,
+    remainingMatch,
     updatedAt: now(),
     dataFreshness: live?.stale === true
       ? 'provider_stale'
@@ -988,7 +1063,7 @@ app.get('/health', (req, res) => {
 
     return Boolean(
       a?.firstHalf?.available ||
-      a?.secondHalf?.available
+      a?.remainingMatch?.available
     );
   });
 
@@ -1275,7 +1350,7 @@ app.get('/api/analysis/:matchId', (req, res) => {
     matchId: id,
     analysis: analysis || null,
     firstHalfPrediction: analysis?.firstHalf || null,
-    remainingMatchPrediction: analysis?.secondHalf || null,
+    remainingMatchPrediction: analysis?.remainingMatch || null,
     updatedAt: analysis?.updatedAt || null
   });
 });
