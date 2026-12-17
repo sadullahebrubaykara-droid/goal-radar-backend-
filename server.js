@@ -68,6 +68,8 @@ const goalApiStatsCache = new Map();
 const matchDetailsCache = new Map();
 const goalLeagueLookupCache = new Map();
 const goalLeagueDetailsCache = new Map();
+const pitchLeagueSeasonCache = new Map();
+const pitchLeagueTableCache = new Map();
 let goalLeaguesCache = { at: 0, rows: [] };
 let goalApiStatsDay = new Date().toISOString().slice(0, 10);
 let goalApiStatsCalls = 0;
@@ -550,6 +552,7 @@ function normalizeMatch(raw) {
       )) || 0
     ),
     kickoff: pick(raw.time_utc, raw.kickoff_utc, raw.kickoffUtc, raw.kickoff, raw.start_time, raw.datetime, raw.date, raw.matchDate, null),
+    season: pick(raw.season, league?.season, competition?.season, raw.season_name, raw.seasonName, null),
     provider: providerName,
     providerMatchId: String(id),
     providerMatchIds: { [providerName]: String(id) },
@@ -3246,6 +3249,129 @@ async function resolveGoalLeagueId(match) {
   }
 }
 
+function buildPitchApiTable(fixtures) {
+  const teams = new Map();
+  const getTeam = (id, name) => {
+    const key = id ? 'id:' + id : 'name:' + teamMatchKey(name);
+    if (!key || key === 'name:') return null;
+    if (!teams.has(key)) {
+      teams.set(key, {
+        id: id ? String(id) : null,
+        name: name || 'Takım',
+        played: 0, wins: 0, draws: 0, losses: 0,
+        goalsFor: 0, goalsAgainst: 0, points: 0, results: []
+      });
+    }
+    return teams.get(key);
+  };
+
+  for (const raw of Array.isArray(fixtures) ? fixtures : []) {
+    const match = normalizeMatch({ ...raw, __provider: 'pitchapi' });
+    if (!match || !isOver(match) ||
+        match.homeScore == null || match.awayScore == null) continue;
+    const home = getTeam(match.providerTeamIds?.pitchapi?.home, match.home);
+    const away = getTeam(match.providerTeamIds?.pitchapi?.away, match.away);
+    if (!home || !away) continue;
+
+    home.played++;
+    away.played++;
+    home.goalsFor += match.homeScore;
+    home.goalsAgainst += match.awayScore;
+    away.goalsFor += match.awayScore;
+    away.goalsAgainst += match.homeScore;
+
+    let homeResult = 'D';
+    let awayResult = 'D';
+    if (match.homeScore > match.awayScore) {
+      home.wins++; away.losses++;
+      home.points += 3;
+      homeResult = 'W'; awayResult = 'L';
+    } else if (match.homeScore < match.awayScore) {
+      away.wins++; home.losses++;
+      away.points += 3;
+      homeResult = 'L'; awayResult = 'W';
+    } else {
+      home.draws++; away.draws++;
+      home.points++; away.points++;
+    }
+    const date = Date.parse(match.kickoff || '') || 0;
+    home.results.push({ date, result: homeResult });
+    away.results.push({ date, result: awayResult });
+  }
+
+  const ordered = [...teams.values()].sort((a, b) =>
+    b.points - a.points ||
+    (b.goalsFor - b.goalsAgainst) - (a.goalsFor - a.goalsAgainst) ||
+    b.goalsFor - a.goalsFor ||
+    b.wins - a.wins ||
+    a.name.localeCompare(b.name)
+  );
+
+  return ordered.map((team, index) => ({
+    position: index + 1,
+    team: { id: team.id, name: team.name },
+    overallLeaguePosition: index + 1,
+    overallLeaguePlayed: team.played,
+    overallLeagueWon: team.wins,
+    overallLeagueDraw: team.draws,
+    overallLeagueLost: team.losses,
+    overallLeagueGF: team.goalsFor,
+    overallLeagueGA: team.goalsAgainst,
+    overallLeagueGD: team.goalsFor - team.goalsAgainst,
+    overallLeaguePTS: team.points,
+    points: team.points,
+    played: team.played,
+    formGuide: team.results
+      .sort((a, b) => a.date - b.date)
+      .slice(-5)
+      .map(item => item.result)
+      .join('')
+  }));
+}
+
+async function fetchPitchApiStandings(match) {
+  const leagueId = String(match.providerLeagueIds?.pitchapi ||
+    (match.provider === 'pitchapi' ? match.providerLeagueId : '') || '');
+  if (!leagueId || !API_KEY) return null;
+
+  let season = match.season;
+  const seasonCache = pitchLeagueSeasonCache.get(leagueId);
+  if (!season && seasonCache && Date.now() - seasonCache.at < 24 * 60 * 60 * 1000) {
+    season = seasonCache.season;
+  }
+  if (!season) {
+    try {
+      const league = unwrap(await pitchGet('/leagues/' + enc(leagueId)));
+      const value = pick(league?.current_season, league?.currentSeason, league?.season, null);
+      season = value && typeof value === 'object'
+        ? pick(value.name, value.label, value.year, null)
+        : value;
+      if (season) pitchLeagueSeasonCache.set(leagueId, { at: Date.now(), season: String(season) });
+    } catch (error) {
+      console.warn('PitchAPI lig sezonu alınamadı:', leagueId, error.message);
+      return null;
+    }
+  }
+  if (!season) return null;
+
+  const cacheKey = leagueId + ':' + String(season);
+  const cached = pitchLeagueTableCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < 6 * 60 * 60 * 1000) return cached.rows;
+
+  try {
+    const body = await pitchGet(
+      '/leagues/' + enc(leagueId) + '/matches?season=' + enc(season)
+    );
+    const fixtures = unwrapList(body);
+    const rows = buildPitchApiTable(fixtures);
+    pitchLeagueTableCache.set(cacheKey, { at: Date.now(), rows });
+    return rows.length ? rows : null;
+  } catch (error) {
+    console.warn('PitchAPI lig puan durumu alınamadı:', leagueId, error.message);
+    return null;
+  }
+}
+
 async function buildMatchDetails(match) {
   const cached = matchDetailsCache.get(match.id);
   if (cached) {
@@ -3316,6 +3442,17 @@ async function buildMatchDetails(match) {
           });
         }
       }
+    }
+  }
+
+  if (!standings) {
+    const pitchTable = await fetchPitchApiStandings(match);
+    if (pitchTable) {
+      standings = pitchTable;
+      if (!form) form = pitchTable;
+      standingsSource = standingsSource
+        ? standingsSource + ' + PitchAPI'
+        : 'PitchAPI (hesaplanan puan durumu)';
     }
   }
 
