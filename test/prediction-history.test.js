@@ -118,21 +118,39 @@ test('maç olayları farklı sağlayıcı alanlarından Android zaman çizelgesi
         team_id: 'a1',
         team_name: 'Deplasman',
         player_name: 'Oyuncu B'
+      },
+      {
+        minute: 63,
+        type: 'Card',
+        detail: 'Red Card',
+        team: { id: 'a1', name: 'Deplasman' }
+      },
+      {
+        minute: 51,
+        type: 'Corner',
+        team: { id: 'h1', name: 'Ev Sahibi' }
       }
     ] }
   }, m);
 
-  assert.equal(events.length, 2);
+  assert.equal(events.length, 4);
   assert.equal(events[0].minute, '18');
   assert.equal(events[0].side, 'away');
   assert.equal(events[0].type, 'Yellow Card');
   assert.equal(events[0].player.name, 'Oyuncu B');
-  assert.equal(events[1].minute, '72');
-  assert.equal(events[1].addedMinute, '4');
+  assert.equal(events[1].minute, '51');
+  assert.equal(events[1].type, 'Corner');
   assert.equal(events[1].side, 'home');
-  assert.equal(events[1].type, 'Goal');
-  assert.equal(events[1].detail, 'Normal Goal');
-  assert.equal(events[1].player.name, 'Oyuncu A');
+  assert.equal(events[2].minute, '63');
+  assert.equal(events[2].type, 'Card');
+  assert.equal(events[2].detail, 'Red Card');
+  assert.equal(events[2].side, 'away');
+  assert.equal(events[3].minute, '72');
+  assert.equal(events[3].addedMinute, '4');
+  assert.equal(events[3].side, 'home');
+  assert.equal(events[3].type, 'Goal');
+  assert.equal(events[3].detail, 'Normal Goal');
+  assert.equal(events[3].player.name, 'Oyuncu A');
 });
 
 test('PitchAPI season results produce a points table and last-five form', () => {
