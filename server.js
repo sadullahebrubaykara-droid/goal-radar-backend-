@@ -3739,23 +3739,67 @@ function requireAdmin(req, res, next) {
 
 const app = express();
 
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
-app.use(cors());
-app.use(express.json({ limit: '16kb' }));
+
+// Native Android clients do not send an Origin header. Browser access is
+// limited to explicitly configured origins; same-origin dashboard requests
+// continue to work without a CORS header.
+const allowedOrigins = new Set(
+  String(env.CORS_ORIGINS || '')
+    .split(',')
+    .map(value => value.trim())
+    .filter(Boolean)
+);
+app.use(cors({
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.has(origin)) return callback(null, true);
+    return callback(null, false);
+  },
+  methods: ['GET', 'POST', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Accept', 'X-API-Key', 'Authorization'],
+  maxAge: 600
+}));
+app.use(express.json({ limit: '16kb', strict: true }));
 
 app.use((req, res, next) => {
-  res.set('Cache-Control', 'no-store');
+  res.set({
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()'
+  });
+  if (req.secure || req.get('x-forwarded-proto') === 'https') {
+    res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   next();
 });
 
 const rateHits = new Map();
 const aiRequestWindows = new Map();
 
-setInterval(() => rateHits.clear(), 60000).unref();
+setInterval(() => {
+  rateHits.clear();
+  const now = Date.now();
+  for (const [ip, timestamps] of aiRequestWindows) {
+    const recent = timestamps.filter(timestamp => now - timestamp < 60000);
+    if (recent.length) aiRequestWindows.set(ip, recent);
+    else aiRequestWindows.delete(ip);
+  }
+}).unref();
 
 app.use((req, res, next) => {
-  const count = (rateHits.get(req.ip) || 0) + 1;
-  rateHits.set(req.ip, count);
+  const ip = String(req.ip || req.socket.remoteAddress || 'unknown').slice(0, 100);
+  // Bound memory if a flood uses many spoofed/rotating source addresses.
+  if (!rateHits.has(ip) && rateHits.size >= 10000) {
+    return res.status(503).json({
+      success: false,
+      error: 'Sunucu yoğun; lütfen kısa süre sonra tekrar deneyin.'
+    });
+  }
+  const count = (rateHits.get(ip) || 0) + 1;
+  rateHits.set(ip, count);
 
   if (count > 180) {
     return res.status(429).json({
@@ -4126,7 +4170,7 @@ function localAiReply(message, match, analysis) {
 app.get('/api/ai/health', (req, res) => {
   res.json({
     success: true,
-    service: 'gol-pusula-backend',
+    service: 'gol-radar-backend',
     api_version: 2,
     endpoint: '/api/ai/chat',
     configured: Boolean(String(env.OPENAI_API_KEY || '').trim()),
@@ -4144,12 +4188,20 @@ app.post('/api/ai/chat', async (req, res) => {
   if (greeting.test(message)) {
     return res.json({
       success: true,
-      answer: 'Merhaba! Gol Pusula’ya hoş geldin. ⚽ Sana maçlar, canlı istatistikler ve tahminlerin nasıl hesaplandığı konusunda yardımcı olabilirim.'
+      answer: 'Merhaba! Gol Radar’a hoş geldin. ⚽ Sana maçlar, canlı istatistikler ve tahminlerin nasıl hesaplandığı konusunda yardımcı olabilirim.'
+    });
+  }
+
+  if (message.length > 2000) {
+    return res.status(413).json({
+      success: false,
+      error: 'Mesaj çok uzun; en fazla 2000 karakter gönderebilirsin.'
     });
   }
 
   const aiNow = Date.now();
-  const aiWindow = aiRequestWindows.get(req.ip) || [];
+  const requestIp = String(req.ip || req.socket.remoteAddress || 'unknown').slice(0, 100);
+  const aiWindow = aiRequestWindows.get(requestIp) || [];
   const recentAiRequests = aiWindow.filter(time => aiNow - time < 60000);
   if (recentAiRequests.length >= 20) {
     return res.status(429).json({
@@ -4158,7 +4210,13 @@ app.post('/api/ai/chat', async (req, res) => {
     });
   }
   recentAiRequests.push(aiNow);
-  aiRequestWindows.set(req.ip, recentAiRequests);
+  if (!aiRequestWindows.has(requestIp) && aiRequestWindows.size >= 10000) {
+    return res.status(503).json({
+      success: false,
+      error: 'Yapay zekâ servisi yoğun; lütfen biraz sonra tekrar deneyin.'
+    });
+  }
+  aiRequestWindows.set(requestIp, recentAiRequests);
 
   const apiKey = String(env.OPENAI_API_KEY || '').trim();
   const model = String(env.OPENAI_MODEL || 'gpt-6.1-terra').trim();
@@ -4238,7 +4296,7 @@ app.post('/api/ai/chat', async (req, res) => {
       body: JSON.stringify({
         model,
         instructions:
-          'Sen Gol Pusula uygulamasının Türkçe futbol yardımcısısın. ' +
+          'Sen Gol Radar uygulamasının Türkçe futbol yardımcısısın. ' +
           'Maç istatistiklerini ve tahmin olasılıklarını açıklarken kesin sonuç ' +
           'veya kazanç garantisi verme. Sadece aşağıda verilen sunucu verisini ' +
           'kullan; eksik istatistik, yüzde, skor veya dakika uydurma. Olasılıkları ' +
@@ -4467,7 +4525,7 @@ app.get('/api/debug/pitch/:id', requireAdmin, async (req, res) => {
   res.json({ live, stats });
 });
 // ============================================
-// GOL PUSULA - ANDROID API UYUMLULUK KATMANI
+// GOL RADAR - ANDROID API UYUMLULUK KATMANI
 // Mevcut PitchAPI ve tahmin sistemini değiştirmez.
 // ============================================
 
@@ -4997,7 +5055,7 @@ const PAGE = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Goal Radar</title>
+<title>Gol Radar</title>
 <style>
 body{font-family:system-ui,sans-serif;max-width:620px;margin:auto;padding:16px;background:#10151d;color:#f3f5f7}
 details{border:1px solid #394352;border-radius:10px;padding:12px;margin:10px 0}
@@ -5010,7 +5068,7 @@ summary{cursor:pointer;font-weight:700}
 </style>
 </head>
 <body>
-<h1>Goal Radar</h1>
+<h1>Gol Radar</h1>
 <p id="status">Maçlar yükleniyor…</p>
 <div id="list"></div>
 <script>
