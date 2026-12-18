@@ -1040,13 +1040,15 @@ function halfStats(sources, half, match = null) {
     ]) {
       const home = found[stat + 'Home'];
       const away = found[stat + 'Away'];
-      if (home != null) out[stat + 'Home'] = home;
-      if (away != null) out[stat + 'Away'] = away;
+      // PitchAPI is the primary source. Backup providers only fill missing
+      // values; they must never overwrite a value already supplied by PitchAPI.
+      if (home != null && out[stat + 'Home'] == null) out[stat + 'Home'] = home;
+      if (away != null && out[stat + 'Away'] == null) out[stat + 'Away'] = away;
       // Do not turn a one-sided half statistic into a full-match-half total.
       const value = home != null && away != null
         ? home + away
         : found[stat];
-      if (value != null) out[stat] = value;
+      if (value != null && out[stat] == null) out[stat] = value;
     }
   }
 
@@ -1287,14 +1289,35 @@ function predictHalfMarkets(stats, m, half) {
   const shotsOnTarget = finiteNonNegative(stats.shotsOnTarget) ?? splitShotsOnTarget;
   const shots = finiteNonNegative(stats.shots) ?? splitShots;
 
-  const totalXg = finiteNonNegative(stats.xg) ??
-    (homeXg != null && awayXg != null
-      ? homeXg + awayXg
-      : shotsOnTarget != null
-        ? shotsOnTarget * 0.30
-        : shots != null
-          ? shots * 0.10
-          : null);
+  // The six original weights apply to the total "goal yes/no" market too,
+  // not only to the home/away split. Convert each live metric to a common
+  // xG-equivalent scale, then average only metrics actually supplied.
+  const metricTotal = metric => {
+    const direct = finiteNonNegative(stats[metric]);
+    if (direct != null) return direct;
+    const home = finiteNonNegative(stats[metric + 'Home']);
+    const away = finiteNonNegative(stats[metric + 'Away']);
+    return home != null && away != null ? home + away : null;
+  };
+  const weightedGoalMetrics = [
+    ['xg', 0.50, 1.00],
+    ['shotsOnTarget', 0.25, 0.30],
+    ['shots', 0.15, 0.10],
+    ['dangerousAttacks', 0.07, 0.03],
+    ['attacks', 0.02, 0.013],
+    ['possession', 0.01, 0.013]
+  ];
+  let weightedGoalValue = 0;
+  let availableGoalWeight = 0;
+  for (const [metric, weight, conversion] of weightedGoalMetrics) {
+    const value = metricTotal(metric);
+    if (value == null) continue;
+    weightedGoalValue += value * conversion * weight;
+    availableGoalWeight += weight;
+  }
+  const totalXg = availableGoalWeight > 0
+    ? weightedGoalValue / availableGoalWeight
+    : null;
 
   const baseTotalProbability = totalXg == null
     ? null
@@ -1321,7 +1344,7 @@ function predictHalfMarkets(stats, m, half) {
           olmaz: Math.round((100 - olur) * 10) / 10,
           raw: totalProbability,
           remainingMinutes: remaining,
-          method: 'Devre toplam xG/şut',
+          method: 'Altı ağırlıklı canlı istatistik modeli',
           provisional: true,
           calibrated: false
         };
@@ -1478,8 +1501,13 @@ function contextualTotalGoalAdjustment(stats) {
     adjustment -= Math.min(3, excessCards) * 0.005;
   }
 
-  // Red cards and one-sided card counts affect the team-share calculation;
-  // their net effect on total goals is ambiguous, so they are not guessed here.
+  const homeRed = finite(stats.redCardsHome);
+  const awayRed = finite(stats.redCardsAway);
+  if (homeRed != null && awayRed != null) {
+    // A sending-off generally opens the match; keep this influence modest.
+    adjustment += Math.min(2, homeRed + awayRed) * 0.01;
+  }
+
   return Math.max(-0.10, Math.min(0.10, adjustment));
 }
 
@@ -2551,7 +2579,9 @@ function mergeBackupMatch(raw, provider) {
     const providerMatchIds = { ...(old.providerMatchIds || {}), [provider]: providerId };
     const hasPitchPrimary = (old.sources || []).includes('pitchapi') || old.provider === 'pitchapi';
     const oldProvider = old.provider || 'pitchapi';
-    const takeBackupLiveState = isLive(normalized) &&
+    // PitchAPI remains the source of live score/status/minute for primary
+    // fixtures. Backup feeds contribute provider IDs and statistics only.
+    const takeBackupLiveState = !hasPitchPrimary && isLive(normalized) &&
       (!isLive(old) || (provider === 'goal' && !old.lastBackupLiveAt));
     // PitchAPI kimliği ana fikstür kimliği olarak korunur; GOAL ve
     // SportAPI kimlikleri aynı maçın eksik istatistiklerini tamamlamak içindir.
@@ -2596,7 +2626,9 @@ async function refreshBackupProviders() {
         const match = internalId ? matches.get(internalId) : null;
         // GOAL-only live fixtures must also be analyzed; PitchAPI-primary
         // fixtures receive GOAL stats through the merged provider ID.
-        if (match && isLive(match)) {
+        // For PitchAPI-primary fixtures this feed only supplies the GOAL
+        // fixture ID; analysis always uses the PitchAPI live snapshot.
+        if (match && isLive(match) && match.provider !== 'pitchapi') {
           await analyze(match, item).catch(error =>
             console.warn('GOAL API canlı analiz hatası:', error.message)
           );
@@ -2670,10 +2702,6 @@ async function refreshFixtures() {
     }
   }
 
-  // Supplement the primary feed with the two configured fallback providers.
-  const backupErrors = await refreshBackupProviders();
-  if (backupErrors.length) console.warn('Yedek API uyarısı:', backupErrors.join(' | '));
-
   // Never erase a previously loaded fixture list because every date request
   // failed (bad key, provider outage, quota, or network problem).
   providerStatus.pitchFixtures = {
@@ -2735,6 +2763,12 @@ async function refreshFixtures() {
     };
     matches.set(match.id, primary);
   }
+
+  // Match backup providers against the now-loaded PitchAPI fixtures.
+  // Their fixture IDs are attached before the first live analysis request,
+  // allowing GOAL API or SportAPI to fill missing PitchAPI statistics.
+  const backupErrors = await refreshBackupProviders();
+  if (backupErrors.length) console.warn('Yedek API uyarısı:', backupErrors.join(' | '));
 
   // Delete missing scheduled fixtures only after all requested dates loaded.
   // A partial provider response must not wipe matches from the app.
