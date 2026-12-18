@@ -375,6 +375,22 @@ test('eski devre tahmini gerçek xG olmadan şutlardan sahte xG üretmez', () =>
   assert.equal(zeroXg.available, true);
 });
 
+test('kalan maç pazarı kalibrasyon ve performans raporlarına dahil edilir', () => {
+  const { calibrationSummary, performanceSummary, predictionHistory } = require('../server');
+  resetHistory();
+  predictionHistory.push({
+    matchId: 'remaining-market-report',
+    predictionType: 'remaining_match',
+    probability: 65,
+    outcome: true,
+    minute: 70,
+    createdAt: '2026-12-18T20:00:00.000Z',
+    resolvedAt: '2026-12-18T21:00:00.000Z'
+  });
+  assert.equal(calibrationSummary().byMarket.remaining_match.resolved, 1);
+  assert.equal(performanceSummary().resolved, 1);
+});
+
 test('kalan maç tahmini gerçek xG olmadan şutlardan sahte xG üretmez', () => {
   const { predictRemainingMatch } = require('../server');
   const result = predictRemainingMatch({

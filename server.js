@@ -1738,7 +1738,8 @@ function calibratePrediction(pred, predictionType, league = null) {
 function calibrationSummary() {
   const marketTypes = [
     'first_half_total', 'first_half_home', 'first_half_away',
-    'second_half_total', 'second_half_home', 'second_half_away'
+    'second_half_total', 'second_half_home', 'second_half_away',
+    'remaining_match'
   ];
   const resolved = predictionHistory.filter(row =>
     typeof row.outcome === 'boolean' &&
@@ -1842,7 +1843,7 @@ function calibrationSummary() {
 function performanceSummary(history = predictionHistory) {
   const eligible = history.filter(row =>
     typeof row.outcome === 'boolean' &&
-    ['first_half_total', 'second_half_total'].includes(row.predictionType) &&
+    ['first_half_total', 'second_half_total', 'remaining_match'].includes(row.predictionType) &&
     row.matchId != null &&
     Number.isFinite(Number(row.probability)) &&
     Number(row.probability) >= 0 &&
@@ -2110,6 +2111,7 @@ function finishMatch(m) {
   });
 
   if (goals != null) {
+    resolvePredictions(m.id, 'remaining_match', goals);
     const ht = halfTimeScores.get(m.id);
     if (ht) resolveHalfTimePredictions(m.id, m.homeScore, m.awayScore, ht);
   }
@@ -2298,6 +2300,13 @@ async function analyze(m, live) {
   const closedMarket = reason => ({
     total: unavailable(reason), home: unavailable(reason), away: unavailable(reason)
   });
+  const currentMatchStats = summarizeMatchStats(sources, m);
+  const remainingRaw = live?.stale === true
+    ? unavailable('Canlı istatistik verisi güncel değil; kalan maç tahmini bekletildi.')
+    : predictRemainingMatch(currentMatchStats, m);
+  const remainingMatch = calibratePrediction(
+    remainingRaw, 'remaining_match', m.league
+  );
   const firstHalfStats = marketStatsForHalf(sources, m, 1);
   const secondHalfStats = marketStatsForHalf(sources, m, 2);
   firstHalfStats.leagueStrengthShareAdjustment = leagueAdjustment;
@@ -2379,8 +2388,8 @@ async function analyze(m, live) {
     currentHalf: half,
     firstHalf: calibratedFirstHalf,
     secondHalf: calibratedSecondHalf,
-    remainingMatch: unavailable('Tahminler ilk ve ikinci yarı olarak ayrı hesaplanır.'),
-    statistics: summarizeMatchStats(sources, m),
+    remainingMatch,
+    statistics: currentMatchStats,
     updatedAt: now(),
     dataFreshness: live?.stale === true
       ? 'provider_stale'
@@ -2400,6 +2409,7 @@ async function analyze(m, live) {
   lastPeriod.set(m.id, half);
 
   const ht = halfTimeScores.get(m.id);
+  saveSnapshot(m, 'remaining_match', remainingMatch, totalGoals(m));
   if (half === 1) {
     saveSnapshot(m, 'first_half_total', calibratedFirstHalf.total, totalGoals(m));
     saveSnapshot(m, 'first_half_home', calibratedFirstHalf.home, m.homeScore);
