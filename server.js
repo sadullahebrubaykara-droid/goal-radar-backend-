@@ -1153,13 +1153,30 @@ function predictHalfMarkets(stats, m, half) {
 
   const homeXg = stats.xgHome;
   const awayXg = stats.xgAway;
-  const totalXg = stats.xg != null ? Math.max(0, stats.xg)
+  const splitShotsOnTarget =
+    stats.shotsOnTargetHome != null && stats.shotsOnTargetAway != null
+      ? Math.max(0, Number(stats.shotsOnTargetHome)) +
+        Math.max(0, Number(stats.shotsOnTargetAway))
+      : null;
+  const splitShots =
+    stats.shotsHome != null && stats.shotsAway != null
+      ? Math.max(0, Number(stats.shotsHome)) +
+        Math.max(0, Number(stats.shotsAway))
+      : null;
+  const shotsOnTarget = stats.shotsOnTarget != null
+    ? Math.max(0, Number(stats.shotsOnTarget))
+    : splitShotsOnTarget;
+  const shots = stats.shots != null
+    ? Math.max(0, Number(stats.shots))
+    : splitShots;
+
+  const totalXg = stats.xg != null ? Math.max(0, Number(stats.xg))
     : homeXg != null && awayXg != null
-      ? Math.max(0, homeXg) + Math.max(0, awayXg)
-      : stats.shotsOnTarget != null
-        ? Math.max(0, stats.shotsOnTarget) * 0.30
-        : stats.shots != null
-          ? Math.max(0, stats.shots) * 0.10
+      ? Math.max(0, Number(homeXg)) + Math.max(0, Number(awayXg))
+      : shotsOnTarget != null
+        ? shotsOnTarget * 0.30
+        : shots != null
+          ? shots * 0.10
           : null;
 
   const totalProbability = totalXg == null
