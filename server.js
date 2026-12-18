@@ -1457,15 +1457,19 @@ function contextualTotalGoalAdjustment(stats) {
 
   // League position and recent form describe the strength of both teams
   // together. Missing either team's value means this component is omitted.
-  const leagueStrength = Number(stats.leagueStrengthTotalAdjustment);
-  if (Number.isFinite(leagueStrength)) {
+  const leagueStrength = stats.leagueStrengthTotalAdjustment == null ||
+    stats.leagueStrengthTotalAdjustment === ''
+    ? null : Number(stats.leagueStrengthTotalAdjustment);
+  if (leagueStrength != null && Number.isFinite(leagueStrength)) {
     adjustment += Math.max(-0.04, Math.min(0.04, leagueStrength));
   }
 
   // Player-quality component is supplied only when both squads have usable
   // minutes-weighted ratings; unknown ratings are never treated as zero.
-  const playerStrength = Number(stats.playerStrengthTotalAdjustment);
-  if (Number.isFinite(playerStrength)) {
+  const playerStrength = stats.playerStrengthTotalAdjustment == null ||
+    stats.playerStrengthTotalAdjustment === ''
+    ? null : Number(stats.playerStrengthTotalAdjustment);
+  if (playerStrength != null && Number.isFinite(playerStrength)) {
     adjustment += Math.max(-0.04, Math.min(0.04, playerStrength));
   }
 
@@ -1547,7 +1551,8 @@ function playerStrengthTotalAdjustment(playerStats, match) {
         for (const item of node) visit(item, depth + 1);
         return;
       }
-      const key = String(node.key || '').toLowerCase();
+      // PitchAPI stat rows may identify a metric by either key or type.
+      const key = String(node.key || node.type || '').toLowerCase();
       if (['rating', 'player_rating', 'minutes', 'minutes_played', 'played_minutes'].includes(key)) {
         found[key] = node.value ?? node.total;
       }
