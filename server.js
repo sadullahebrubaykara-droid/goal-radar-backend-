@@ -221,7 +221,10 @@ async function restorePersistentState() {
     );
 
     for (const row of predictionHistory) {
-      const key = row.matchId + ':' + row.predictionType;
+      const minute = Math.max(0, Number(row.minute || 0));
+      const added = Math.max(0, Number(row.addedMinute || 0));
+      const minuteBucket = Math.floor((minute + added / 10) / 5);
+      const key = `${row.matchId}:${row.predictionType}:${minuteBucket}:${row.score}`;
       const timestamp = Date.parse(row.createdAt || '');
       if (Number.isFinite(timestamp)) {
         lastSnapshot.set(key, Math.max(lastSnapshot.get(key) || 0, timestamp));
@@ -1153,14 +1156,24 @@ function predictHalfMarkets(stats, m, half) {
 
   const homeXg = stats.xgHome;
   const awayXg = stats.xgAway;
+  const splitShotsOnTarget = stats.shotsOnTargetHome != null && stats.shotsOnTargetAway != null
+    ? Math.max(0, Number(stats.shotsOnTargetHome)) + Math.max(0, Number(stats.shotsOnTargetAway))
+    : null;
+  const splitShots = stats.shotsHome != null && stats.shotsAway != null
+    ? Math.max(0, Number(stats.shotsHome)) + Math.max(0, Number(stats.shotsAway))
+    : null;
   const totalXg = stats.xg != null ? Math.max(0, stats.xg)
     : homeXg != null && awayXg != null
       ? Math.max(0, homeXg) + Math.max(0, awayXg)
       : stats.shotsOnTarget != null
         ? Math.max(0, stats.shotsOnTarget) * 0.30
-        : stats.shots != null
-          ? Math.max(0, stats.shots) * 0.10
-          : null;
+        : splitShotsOnTarget != null
+          ? splitShotsOnTarget * 0.30
+          : stats.shots != null
+            ? Math.max(0, stats.shots) * 0.10
+            : splitShots != null
+              ? splitShots * 0.10
+              : null;
 
   const totalProbability = totalXg == null
     ? null
@@ -1360,7 +1373,7 @@ function saveSnapshot(m, predictionType, pred, baseline = null) {
   const half = predictionType.startsWith('first_half') ? 1
     : predictionType.startsWith('second_half') ? 2 : 3;
   const goals = baseline == null ? totalGoals(m) : baseline;
-  if (goals == null) return;
+  if (goals == null || !Number.isFinite(Number(goals))) return;
 
   // Record a fresh forecast every five match-minutes and immediately after
   // any score change. This gives calibration a sequence of real forecasts,
@@ -1619,14 +1632,13 @@ async function analyze(m, live) {
 
   const calibratedFirstHalf = {
     total: calibratePrediction(firstMarkets.total, 'first_half_total'),
-    // Team shares are one conditional 100-point split, not two independent events.
-    home: firstMarkets.home,
-    away: firstMarkets.away
+    home: calibratePrediction(firstMarkets.home, 'first_half_home'),
+    away: calibratePrediction(firstMarkets.away, 'first_half_away')
   };
   const calibratedSecondHalf = {
     total: calibratePrediction(secondMarkets.total, 'second_half_total'),
-    home: secondMarkets.home,
-    away: secondMarkets.away
+    home: calibratePrediction(secondMarkets.home, 'second_half_home'),
+    away: calibratePrediction(secondMarkets.away, 'second_half_away')
   };
 
   const goals = totalGoals(m);
@@ -1702,9 +1714,13 @@ async function analyze(m, live) {
   const ht = halfTimeScores.get(m.id);
   if (half === 1) {
     saveSnapshot(m, 'first_half_total', calibratedFirstHalf.total, totalGoals(m));
+    saveSnapshot(m, 'first_half_home', calibratedFirstHalf.home, m.homeScore);
+    saveSnapshot(m, 'first_half_away', calibratedFirstHalf.away, m.awayScore);
   }
   if (half === 2 && ht) {
     saveSnapshot(m, 'second_half_total', calibratedSecondHalf.total, totalGoals(m) - ht.total);
+    saveSnapshot(m, 'second_half_home', calibratedSecondHalf.home, Number(m.homeScore) - ht.home);
+    saveSnapshot(m, 'second_half_away', calibratedSecondHalf.away, Number(m.awayScore) - ht.away);
   }
   const activePrediction = half === 1 ? calibratedFirstHalf.total
     : half === 2 ? calibratedSecondHalf.total : null;
