@@ -560,6 +560,32 @@ test('lig sıralaması ve son beş formu takım gol payına sınırlı etki eder
 
 
 
+test('lig sıralaması ve form düzeltmesi ev/deplasman gol pazarına gerçekten uygulanır', () => {
+  const { predictHalfMarkets } = require('../server');
+  const base = {
+    xg: 1.5, xgHome: 1, xgAway: 0.5,
+    shotsOnTargetHome: 4, shotsOnTargetAway: 2,
+    shotsHome: 7, shotsAway: 4,
+    dangerousAttacksHome: 30, dangerousAttacksAway: 20,
+    attacksHome: 55, attacksAway: 45,
+    possessionHome: 56, possessionAway: 44
+  };
+  const m = match('league-share-applied', 0, 0, 25);
+  const neutral = predictHalfMarkets(base, m, 1);
+  const homeAdvantage = predictHalfMarkets({
+    ...base, leagueStrengthShareAdjustment: 0.04
+  }, m, 1);
+  const awayAdvantage = predictHalfMarkets({
+    ...base, leagueStrengthShareAdjustment: -0.04
+  }, m, 1);
+
+  assert.ok(homeAdvantage.home.olur > neutral.home.olur);
+  assert.ok(homeAdvantage.away.olur < neutral.away.olur);
+  assert.ok(awayAdvantage.home.olur < neutral.home.olur);
+  assert.ok(awayAdvantage.away.olur > neutral.away.olur);
+  assert.equal(homeAdvantage.home.leagueShareAdjustment, 0.04);
+});
+
 test('kalibrasyon yeterli örnekte lig verisini, yetersizde genel veriyi kullanır', () => {
   const { calibratePrediction, predictionHistory } = require('../server');
   const originalLength = predictionHistory.length;
