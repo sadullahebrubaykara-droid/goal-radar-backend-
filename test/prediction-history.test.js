@@ -726,3 +726,78 @@ test('tek takımın devre istatistiği devre toplamı olarak uydurulmaz', () => 
   assert.equal(result.shotsAway, null);
   assert.equal(result.shots, null);
 });
+
+
+test('bağlamsal güç, korner ve sarı kartlar toplam gol yoğunluğunu sınırlı değiştirir', () => {
+  const {
+    contextualTotalGoalAdjustment,
+    predictHalfMarkets
+  } = require('../server');
+  assert.equal(contextualTotalGoalAdjustment({}), 0);
+  assert.ok(contextualTotalGoalAdjustment({
+    leagueStrengthTotalAdjustment: 0.04,
+    playerStrengthTotalAdjustment: 0.04,
+    cornersHome: 5,
+    cornersAway: 4,
+    yellowCardsHome: 0,
+    yellowCardsAway: 0
+  }) > 0);
+  assert.ok(contextualTotalGoalAdjustment({
+    leagueStrengthTotalAdjustment: -0.04,
+    playerStrengthTotalAdjustment: -0.04,
+    cornersHome: 0,
+    cornersAway: 0,
+    yellowCardsHome: 4,
+    yellowCardsAway: 3
+  }) < 0);
+  assert.ok(Math.abs(contextualTotalGoalAdjustment({
+    leagueStrengthTotalAdjustment: 1,
+    playerStrengthTotalAdjustment: 1,
+    cornersHome: 100,
+    cornersAway: 100,
+    yellowCardsHome: 0,
+    yellowCardsAway: 0
+  })) <= 0.10);
+
+  const base = {
+    xg: 1.2,
+    xgHome: 0.7,
+    xgAway: 0.5,
+    shotsOnTargetHome: 3,
+    shotsOnTargetAway: 2,
+    shotsHome: 7,
+    shotsAway: 5
+  };
+  const plain = predictHalfMarkets(base, match('context-total-plain', 0, 0, 25), 1);
+  const contextual = predictHalfMarkets({
+    ...base,
+    cornersHome: 5,
+    cornersAway: 4,
+    leagueStrengthTotalAdjustment: 0.03,
+    playerStrengthTotalAdjustment: 0.02
+  }, match('context-total-adjusted', 0, 0, 25), 1);
+  assert.ok(contextual.total.olur > plain.total.olur);
+});
+
+test('lig ve oyuncu toplam güç düzeltmeleri eksik veriyle tahmin uydurmaz', () => {
+  const {
+    leagueStrengthTotalAdjustment,
+    playerStrengthTotalAdjustment
+  } = require('../server');
+  assert.equal(leagueStrengthTotalAdjustment(null, 'A', 'B'), 0);
+  assert.equal(leagueStrengthTotalAdjustment([
+    { position: 1, team: { name: 'A' }, formGuide: 'WWWWW' }
+  ], 'A', 'B'), 0);
+  assert.equal(playerStrengthTotalAdjustment(null, match('no-player-stats')), 0);
+  assert.equal(playerStrengthTotalAdjustment([
+    { player: { id: 'p1' }, team: { id: 'home' }, groups: [
+      { stats: [
+        { key: 'rating', value: 8 },
+        { key: 'minutes_played', value: 90 }
+      ]}
+    ]}
+  ], {
+    ...match('one-team-player-stats'),
+    providerTeamIds: { pitchapi: { home: 'home', away: 'away' } }
+  }), 0);
+});
