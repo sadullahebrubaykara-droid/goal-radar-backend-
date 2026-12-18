@@ -1724,12 +1724,12 @@ function calibrationSummary() {
     typeof row.outcome === 'boolean' &&
     marketTypes.includes(row.predictionType) &&
     Number.isFinite(Number(row.probability)) &&
+    Number(row.probability) >= 0 &&
+    Number(row.probability) <= 100 &&
     row.matchId != null
   );
 
-  // A match can produce many five-minute snapshots. For performance
-  // reporting, use only its latest resolved forecast per market so one
-  // fixture cannot dominate accuracy or Brier score.
+  // Count only the latest resolved forecast per match and market.
   const latestByMatchMarket = new Map();
   for (const row of resolved) {
     const key = String(row.matchId) + ':' + row.predictionType;
@@ -1746,25 +1746,51 @@ function calibrationSummary() {
   const byMatch = new Map();
   const byMarket = {};
 
-  for (const type of marketTypes) {
-    const marketRows = rows.filter(row => row.predictionType === type);
-    const correct = marketRows.filter(row =>
-      (Number(row.probability) >= 50) === Boolean(row.outcome)
-    ).length;
-    const brier = marketRows.length
-      ? marketRows.reduce((sum, row) =>
-          sum + ((Number(row.probability) / 100) - (row.outcome ? 1 : 0)) ** 2, 0
-        ) / marketRows.length
-      : null;
-    byMarket[type] = {
-      resolved: marketRows.length,
-      correct,
-      accuracy: marketRows.length
-        ? Math.round(correct / marketRows.length * 1000) / 10
-        : null,
-      brier
+  const scoreRows = list => list.map(row => {
+    const p = Number(row.probability) / 100;
+    const y = row.outcome ? 1 : 0;
+    const clipped = Math.max(1e-15, Math.min(1 - 1e-15, p));
+    return {
+      p: p * 100,
+      y,
+      correct: (p >= 0.5) === Boolean(y),
+      brier: (p - y) ** 2,
+      logLoss: -(y * Math.log(clipped) + (1 - y) * Math.log(1 - clipped))
     };
+  });
+  const metrics = scored => ({
+    resolved: scored.length,
+    correct: scored.filter(row => row.correct).length,
+    accuracy: scored.length
+      ? Math.round(scored.filter(row => row.correct).length / scored.length * 1000) / 10
+      : null,
+    brier: scored.length
+      ? scored.reduce((sum, row) => sum + row.brier, 0) / scored.length
+      : null,
+    logLoss: scored.length
+      ? scored.reduce((sum, row) => sum + row.logLoss, 0) / scored.length
+      : null
+  });
+
+  for (const type of marketTypes) {
+    byMarket[type] = metrics(scoreRows(rows.filter(row => row.predictionType === type)));
   }
+  const scored = scoreRows(rows);
+  const reliabilityBuckets = [0, 20, 40, 60, 80].map(from => {
+    const bucket = scored.filter(row =>
+      row.p >= from && (from === 80 ? row.p <= 100 : row.p < from + 20)
+    );
+    return {
+      range: `${from}-${from + 20}`,
+      count: bucket.length,
+      predicted_percent: bucket.length
+        ? Math.round(bucket.reduce((sum, row) => sum + row.p, 0) / bucket.length * 10) / 10
+        : null,
+      actual_percent: bucket.length
+        ? Math.round(bucket.reduce((sum, row) => sum + row.y, 0) / bucket.length * 1000) / 10
+        : null
+    };
+  });
 
   for (const row of rows) {
     if (!byMatch.has(row.matchId)) byMatch.set(row.matchId, []);
@@ -1774,16 +1800,10 @@ function calibrationSummary() {
   const correctMatches = evaluated.filter(group =>
     group.every(row => (Number(row.probability) >= 50) === Boolean(row.outcome))
   ).length;
-  const brier = rows.length
-    ? rows.reduce((sum, row) =>
-        sum + ((Number(row.probability) / 100) - (row.outcome ? 1 : 0)) ** 2, 0
-      ) / rows.length
-    : null;
+  const overall = metrics(scored);
 
   return {
     enabled: true,
-    targetAccuracy: 90,
-    targetAccuracyIsGuarantee: false,
     evaluatedMatches: evaluated.length,
     correctMatches,
     measuredAccuracy: evaluated.length
@@ -1791,9 +1811,11 @@ function calibrationSummary() {
       : null,
     resolvedMarkets: rows.length,
     byMarket,
-    brier,
+    brier: overall.brier,
+    logLoss: overall.logLoss,
+    reliabilityBuckets,
     minimumSamplesPerBand: 20,
-    note: 'Her maç/pazar için yalnızca son çözümlenen tahmin değerlendirilir. 90% hedef değerdir, garanti değildir; yeterli örnek oluşmadan model olasılıkları zorla değiştirilmez.'
+    note: 'Her maç/pazar için yalnızca son çözümlenen tahmin değerlendirilir. Kalibrasyon örnek sayısı yetersizse model olasılıkları zorla değiştirilmez.'
   };
 }
 

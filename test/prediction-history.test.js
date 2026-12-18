@@ -1443,3 +1443,24 @@ test('15 bin günlük API bütçesinde canlı maç kontrol aralığı maç sayı
   assert.equal(livePollInterval(12), 120000);
   assert.equal(livePollInterval(24), 240000);
 });
+
+test('kalibrasyon özeti gerçek güvenilirlik oranını ve log loss değerini raporlar', () => {
+  const { calibrationSummary, predictionHistory } = require('../server');
+  const originalLength = predictionHistory.length;
+  try {
+    predictionHistory.push(
+      { matchId: 'reliability-a', predictionType: 'first_half_total', probability: 35, outcome: true, minute: 25 },
+      { matchId: 'reliability-b', predictionType: 'first_half_total', probability: 38, outcome: false, minute: 30 }
+    );
+    const summary = calibrationSummary();
+    assert.equal(summary.byMarket.first_half_total.resolved, 2);
+    assert.ok(Number.isFinite(summary.byMarket.first_half_total.logLoss));
+    assert.ok(Number.isFinite(summary.logLoss));
+    assert.equal(summary.reliabilityBuckets[1].count, 2);
+    assert.equal(summary.reliabilityBuckets[1].predicted_percent, 36.5);
+    assert.equal(summary.reliabilityBuckets[1].actual_percent, 50);
+    assert.equal(Object.hasOwn(summary, 'targetAccuracy'), false);
+  } finally {
+    predictionHistory.splice(originalLength);
+  }
+});
