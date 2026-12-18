@@ -1623,3 +1623,57 @@ test('canlı maçta eski veya sağlayıcı tarafından bayat işaretlenen istati
   assert.equal(analysisForMatch(scheduled, fresh, now, 1), fresh);
 });
 
+test('kalibrasyon ve performans aynı maç-pazar için yalnızca en yeni çözülmüş tahmini sayar', () => {
+  const { calibrationSummary, performanceSummary, predictionHistory } = require('../server');
+  const originalLength = predictionHistory.length;
+  try {
+    predictionHistory.push(
+      {
+        id: 'dedupe-old', matchId: 'dedupe-match', predictionType: 'remaining_match',
+        probability: 20, outcome: true, minute: 18, addedMinute: 0,
+        createdAt: '2026-12-19T10:18:00.000Z',
+        resolvedAt: '2026-12-19T10:18:10.000Z'
+      },
+      {
+        id: 'dedupe-new', matchId: 'dedupe-match', predictionType: 'remaining_match',
+        probability: 80, outcome: false, minute: 42, addedMinute: 2,
+        createdAt: '2026-12-19T10:42:00.000Z',
+        resolvedAt: '2026-12-19T10:42:10.000Z'
+      },
+      {
+        id: 'dedupe-other-market', matchId: 'dedupe-match', predictionType: 'first_half_total',
+        probability: 60, outcome: true, minute: 35, addedMinute: 0,
+        createdAt: '2026-12-19T10:35:00.000Z',
+        resolvedAt: '2026-12-19T10:35:10.000Z'
+      },
+      {
+        id: 'dedupe-same-minute-older', matchId: 'dedupe-tie', predictionType: 'remaining_match',
+        probability: 25, outcome: false, minute: 50, addedMinute: 1,
+        createdAt: '2026-12-19T10:50:00.000Z',
+        resolvedAt: '2026-12-19T10:50:01.000Z'
+      },
+      {
+        id: 'dedupe-same-minute-newer', matchId: 'dedupe-tie', predictionType: 'remaining_match',
+        probability: 75, outcome: true, minute: 50, addedMinute: 1,
+        createdAt: '2026-12-19T10:50:02.000Z',
+        resolvedAt: '2026-12-19T10:50:03.000Z'
+      }
+    );
+
+    const calibration = calibrationSummary();
+    const performance = performanceSummary();
+    assert.equal(calibration.byMarket.remaining_match.resolved, 2);
+    assert.equal(performance.byMarket.remaining_match.resolved, 2);
+    assert.equal(calibration.byMarket.first_half_total.resolved, 1);
+    assert.equal(performance.byMarket.first_half_total.resolved, 1);
+
+    const latestOnly = calibration.byMarket.remaining_match;
+    assert.equal(latestOnly.correct, 1);
+    assert.equal(performance.byMarket.remaining_match.correct, 1);
+    assert.equal(latestOnly.accuracy, 50);
+    assert.equal(performance.byMarket.remaining_match.accuracy, 50);
+  } finally {
+    predictionHistory.splice(originalLength);
+  }
+});
+
