@@ -11,6 +11,7 @@ const API_KEY = String(env.PITCHAPI_KEY || env.PITCHAPI_API_KEY || '').trim();
 const API_BASE = 'https://api.pitchapi.dev/v1'; // PitchAPI'nin resmi v1 adresi; Render ortam değişkenindeki hatalı base URL 404 üretmesin.
 const GOAL_API_KEY = String(env.GOAL_API_KEY || '').trim();
 const SPORTAPI_KEY = String(env.SPORTAPI_KEY || '').trim();
+const BBS_API_KEY = String(env.BBS_API_KEY || '').trim();
 const ADMIN_KEY = String(env.ADMIN_KEY || '').trim();
 const SUPABASE_URL = String(
   env.SUPABASE_URL || 'https://tqbkdafqozioabjfdutc.supabase.co'
@@ -77,8 +78,8 @@ let goalApiStatsCalls = 0;
 let sportApiStatsDay = new Date().toISOString().slice(0, 10);
 let sportApiStatsCalls = 0;
 
-const providerPollAt = { goal: 0, sport: 0 };
-const providerStatus = { goal: 'not_checked', sportapi: 'not_checked', pitchStats: 'not_checked', pitchStatsOk: 0, pitchStatsErrors: 0, pitchStatsEmpty: 0, pitchFixtures: { status: 'not_checked', lastAttemptAt: null, successfulDates: 0, emptyDates: 0, matchCount: 0, error: null }, snapshotWrites: 0, snapshotWriteErrors: 0 };
+const providerPollAt = { goal: 0, sport: 0, bbs: 0 };
+const providerStatus = { goal: 'not_checked', sportapi: 'not_checked', bigballsdata: 'not_checked', pitchStats: 'not_checked', pitchStatsOk: 0, pitchStatsErrors: 0, pitchStatsEmpty: 0, pitchFixtures: { status: 'not_checked', lastAttemptAt: null, successfulDates: 0, emptyDates: 0, matchCount: 0, error: null }, snapshotWrites: 0, snapshotWriteErrors: 0 };
 
 const state = {
   fixtureAt: null,
@@ -2689,6 +2690,46 @@ async function refreshBackupProviders() {
     }
   } else if (!SPORTAPI_KEY) providerStatus.sportapi = 'missing_key';
 
+  // BigBallsData adds a second fixture discovery feed. PitchAPI remains the
+  // source of truth for score, clock and live match state when both know a match.
+  // Its soccer team-stat endpoints are post-game datasets, so they are never
+  // injected into live goal predictions.
+  if (BBS_API_KEY && time - providerPollAt.bbs >= 300000) {
+    providerPollAt.bbs = time;
+    try {
+      let total = 0;
+      for (const status of ['live', 'scheduled']) {
+        const url = 'https://api.bigballsdata.com/v1/matches?sport=football&status=' +
+          status + '&limit=200';
+        const body = await backupRequest(url, {
+          Authorization: 'Bearer ' + BBS_API_KEY
+        }, 'BigBallsData');
+        const rows = unwrapList(body);
+        for (const row of rows) {
+          if (!row || row.id == null) continue;
+          const adapted = {
+            ...row,
+            home_team: row.home,
+            away_team: row.away,
+            score_home: row.score?.home,
+            score_away: row.score?.away,
+            kickoff_utc: row.kickoff_utc,
+            __provider: 'bigballsdata'
+          };
+          mergeBackupMatch(adapted, 'bigballsdata');
+          total++;
+        }
+      }
+      providerStatus.bigballsdata = 'ok:' + total;
+    } catch (error) {
+      providerStatus.bigballsdata = 'error:' + error.message;
+      errors.push('BigBallsData: ' + error.message);
+      console.warn('BigBallsData fikstür akışı alınamadı:', error.message);
+    }
+  } else if (!BBS_API_KEY) {
+    providerStatus.bigballsdata = 'missing_key';
+  }
+
   return errors;
 }
 
@@ -3873,6 +3914,8 @@ app.get('/health/sportmonks', (req, res) => {
     },
     goal_api_status: providerStatus.goal,
     sportapi_status: providerStatus.sportapi,
+    bigballsdata_status: providerStatus.bigballsdata,
+    bigballsdata_live_stats: 'post_game_only_not_used_for_live_predictions',
     match_count: list.length,
     live_count: liveList.length,
     analyzed_count: analyses.size,
