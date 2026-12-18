@@ -1229,3 +1229,69 @@ test('tamamlanmış maç detayları sonuç istatistiklerini ve mevcut olayları 
   assert.equal(restored.events[0].type, 'Corner');
   assert.equal(restored.events[0].minute, '83');
 });
+
+test('iç içe PitchAPI takım değerleri gol pazarları ve ev/deplasman tahminleri için ayrıştırılır', () => {
+  const {
+    halfStats,
+    summarizeMatchStats,
+    predictHalfMarkets,
+    hasRecognizedPitchStats
+  } = require('../server');
+  const m = match('nested-pitchapi-team-values', 0, 0, 30);
+  const source = {
+    stats_halves: {
+      first: [
+        { key: 'expected_goals', home: { value: '1.2' }, away: { value: '0.4' } },
+        { key: 'shots_on_target', home: { value: 4 }, away: { value: 2 } },
+        { key: 'total_shots', home: { total: 8 }, away: { total: 5 } },
+        { key: 'dangerous_attacks', home: { value: 30 }, away: { value: 21 } },
+        { key: 'attacks', home: { value: 55 }, away: { value: 43 } },
+        { key: 'possession', home: { value: '57%' }, away: { value: '43%' } }
+      ]
+    }
+  };
+
+  assert.equal(hasRecognizedPitchStats(source, m), true);
+  const first = halfStats([source], 1, m);
+  assert.equal(first.xgHome, 1.2);
+  assert.equal(first.xgAway, 0.4);
+  assert.equal(first.shotsOnTargetHome, 4);
+  assert.equal(first.shotsOnTargetAway, 2);
+  assert.equal(first.shotsHome, 8);
+  assert.equal(first.shotsAway, 5);
+  assert.equal(first.dangerousAttacksHome, 30);
+  assert.equal(first.dangerousAttacksAway, 21);
+  assert.equal(first.possessionHome, 57);
+  assert.equal(first.possessionAway, 43);
+
+  const summary = summarizeMatchStats([source], m);
+  assert.equal(summary.xg, 1.6);
+  assert.equal(summary.shots, 13);
+
+  const markets = predictHalfMarkets(first, m, 1);
+  assert.equal(markets.total.available, true);
+  assert.equal(markets.home.available, true);
+  assert.equal(markets.away.available, true);
+  assert.ok(markets.home.olur > markets.away.olur);
+  for (const market of [markets.total, markets.home, markets.away]) {
+    assert.equal(Math.round((market.olur + market.olmaz) * 10) / 10, 100);
+  }
+});
+
+test('iç içe sağlayıcı değerleri maç geneli gol olur/olmaz pazarını da besler', () => {
+  const { summarizeMatchStats, predictHalfMarkets } = require('../server');
+  const m = match('nested-overall-team-values', 0, 0, 28);
+  const source = {
+    stats: [
+      { key: 'expected_goals', home: { value: 0.9 }, away: { value: 0.3 } },
+      { key: 'shots_on_target', home: { value: 3 }, away: { value: 1 } },
+      { key: 'total_shots', home: { value: 7 }, away: { value: 3 } }
+    ]
+  };
+  const stats = summarizeMatchStats([source], m);
+  const markets = predictHalfMarkets(stats, m, 1);
+  assert.equal(markets.total.available, true);
+  assert.equal(markets.home.available, true);
+  assert.equal(markets.away.available, true);
+});
+
