@@ -801,3 +801,41 @@ test('lig ve oyuncu toplam güç düzeltmeleri eksik veriyle tahmin uydurmaz', (
     providerTeamIds: { pitchapi: { home: 'home', away: 'away' } }
   }), 0);
 });
+
+
+test('altı tahmin pazarı ilk ve ikinci yarıda ayrı ayrı üretilir', () => {
+  const { predictHalfMarkets } = require('../server');
+  const stats = {
+    xg: 1.6,
+    xgHome: 1.0,
+    xgAway: 0.6,
+    shotsOnTargetHome: 4,
+    shotsOnTargetAway: 2,
+    shotsHome: 8,
+    shotsAway: 5,
+    dangerousAttacksHome: 24,
+    dangerousAttacksAway: 16,
+    attacksHome: 50,
+    attacksAway: 42,
+    possessionHome: 55,
+    possessionAway: 45
+  };
+  const firstHalf = predictHalfMarkets(stats, match('six-markets-first', 0, 0, 30), 1);
+  const secondHalf = predictHalfMarkets(stats, match('six-markets-second', 1, 0, 60), 2);
+
+  for (const market of [firstHalf.total, firstHalf.home, firstHalf.away,
+    secondHalf.total, secondHalf.home, secondHalf.away]) {
+    assert.equal(market.available, true);
+    assert.ok(Number.isFinite(market.olur));
+    assert.ok(Number.isFinite(market.olmaz));
+    assert.ok(market.olur >= 0 && market.olur <= 100);
+    assert.ok(market.olmaz >= 0 && market.olmaz <= 100);
+    assert.equal(Math.round((market.olur + market.olmaz) * 10) / 10, 100);
+  }
+  assert.equal(firstHalf.total.half, 1);
+  assert.equal(firstHalf.home.half, 1);
+  assert.equal(firstHalf.away.half, 1);
+  assert.equal(secondHalf.total.half, 2);
+  assert.equal(secondHalf.home.half, 2);
+  assert.equal(secondHalf.away.half, 2);
+});
