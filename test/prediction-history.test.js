@@ -629,6 +629,48 @@ test('kalibrasyon yeterli örnekte lig verisini, yetersizde genel veriyi kullan�
 });
 
 
+test('devre arası skor ve istatistik anlık görüntüsü yeniden başlatma için saklanabilir', () => {
+  const {
+    createHalfTimeStateSnapshot,
+    restoreHalfTimeState,
+    halfTimeScores,
+    halfTimeStats
+  } = require('../server');
+  const fixture = match('persisted-halftime', 2, 1, 45);
+  const stats = {
+    shots: 13,
+    shotsHome: 8,
+    shotsAway: 5,
+    cornersHome: 4,
+    cornersAway: 2,
+    xgHome: 1.1,
+    xgAway: 0.6
+  };
+
+  halfTimeScores.delete(fixture.id);
+  halfTimeStats.delete(fixture.id);
+  const saved = createHalfTimeStateSnapshot(fixture, stats, 2, 1);
+  assert.equal(saved.predictionType, 'halftime_state');
+  assert.equal(saved.goalsSoFar, 3);
+
+  assert.equal(restoreHalfTimeState(saved), true);
+  assert.deepEqual(halfTimeScores.get(fixture.id), {
+    home: 2,
+    away: 1,
+    total: 3
+  });
+  assert.deepEqual(halfTimeStats.get(fixture.id), stats);
+
+  assert.equal(restoreHalfTimeState({
+    ...saved,
+    matchId: 'invalid-halftime',
+    score: '{"home":2,"away":1,"total":9,"stats":{}}'
+  }), false);
+
+  halfTimeScores.delete(fixture.id);
+  halfTimeStats.delete(fixture.id);
+});
+
 test('kalibrasyon ve rapor boolean olmayan sonuçları çözülmüş maç saymaz', () => {
   const { calibratePrediction, calibrationSummary, predictionHistory } = require('../server');
   const originalLength = predictionHistory.length;
