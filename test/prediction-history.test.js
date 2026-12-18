@@ -626,3 +626,33 @@ test('kalibrasyon aynı maçın çoklu anlık görüntülerini ayrı maç saymaz
     predictionHistory.splice(originalLength);
   }
 });
+
+
+test('kalibrasyon raporu aynı maçın eski anlık görüntülerini tekrar saymaz', () => {
+  const { calibrationSummary, predictionHistory } = require('../server');
+  const originalLength = predictionHistory.length;
+  try {
+    predictionHistory.push(
+      {
+        matchId: 'report-match-1', predictionType: 'first_half_total',
+        probability: 90, outcome: true, minute: 10, createdAt: '2026-12-18T10:10:00Z'
+      },
+      {
+        matchId: 'report-match-1', predictionType: 'first_half_total',
+        probability: 40, outcome: false, minute: 40, createdAt: '2026-12-18T10:40:00Z'
+      },
+      {
+        matchId: 'report-match-2', predictionType: 'first_half_total',
+        probability: 70, outcome: true, minute: 35, createdAt: '2026-12-18T10:35:00Z'
+      }
+    );
+    const summary = calibrationSummary();
+    assert.equal(summary.byMarket.first_half_total.resolved, 2);
+    assert.equal(summary.byMarket.first_half_total.correct, 1);
+    assert.equal(summary.byMarket.first_half_total.accuracy, 50);
+    assert.equal(summary.resolvedMarkets, 2);
+    assert.equal(summary.evaluatedMatches, 2);
+  } finally {
+    predictionHistory.splice(originalLength);
+  }
+});
