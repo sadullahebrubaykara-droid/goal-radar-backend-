@@ -546,6 +546,24 @@ function teamName(value) {
 function parseClock(value) {
   if (value == null) return { minute: 0, added: 0 };
 
+  // Some live feeds return clock as an object instead of a plain number,
+  // for example { elapsed: 63, added: 4 } or { minute: { value: 63 } }.
+  if (typeof value === 'object') {
+    const minuteValue = pick(
+      value.minute, value.elapsed, value.value, value.current, value.time
+    );
+    const parsed = parseClock(minuteValue);
+    const rawAdded = pick(
+      value.added, value.added_minute, value.addedMinute,
+      value.injury_time, value.extra
+    );
+    const addedNumber = rawAdded == null ? parsed.added : Number(rawAdded);
+    return {
+      minute: parsed.minute,
+      added: Number.isFinite(addedNumber) ? Math.max(0, addedNumber) : parsed.added
+    };
+  }
+
   const text = String(value).trim();
   const match = text.match(/^(\d+)(?:\s*\+\s*(\d+))?$/);
 
@@ -559,7 +577,7 @@ function parseClock(value) {
   const number = Number(text);
 
   return {
-    minute: Number.isFinite(number) ? number : 0,
+    minute: Number.isFinite(number) ? Math.max(0, number) : 0,
     added: 0
   };
 }
@@ -2293,7 +2311,9 @@ async function fetchPitchApiStats(match) {
   if (rawProviderId == null || rawProviderId === '') return null;
   const providerId = String(rawProviderId);
   const cached = pitchApiStatsCache.get(providerId);
-  if (cached && Date.now() - cached.at < 30 * 1000) return cached.data;
+  // Live score/minute snapshots refresh independently; stats are heavier requests.
+  // Cache each fixture's stats for two minutes to stay within the provider's shared rate limit.
+  if (cached && Date.now() - cached.at < 120 * 1000) return cached.data;
   try {
     const data = await pitchGet('/matches/' + enc(providerId) + '/stats');
     pitchApiStatsCache.set(providerId, { at: Date.now(), data });
@@ -4436,6 +4456,7 @@ if (require.main === module) {
 
 module.exports = {
   normalizeMatch,
+  parseClock,
   dateInTimeZone,
   normalizeGoalApiStats,
   normalizeMatchEvents,
