@@ -3868,6 +3868,8 @@ app.get('/health', (req, res) => {
     pitchapi_configured: Boolean(API_KEY),
     pitchapi_fixtures: providerStatus.pitchFixtures,
     pitchapi_requests_today: pitchApiCallsToday,
+    pitchapi_sse_active_streams: pitchLiveStreams.size,
+    pitchapi_sse_connected_streams: [...pitchLiveStreams.values()].filter(stream => stream.connected).length,
     pitchapi_daily_safe_target: 13500,
     pitchapi_daily_rate_ceiling_estimate: 12343,
     pitchapi_live_requests_per_minute: LIVE_REQUESTS_PER_MINUTE,
