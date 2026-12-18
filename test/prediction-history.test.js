@@ -679,7 +679,7 @@ test('kalibrasyon raporu aynı maçın eski anlık görüntülerini tekrar sayma
       },
       {
         matchId: 'report-match-1', predictionType: 'first_half_total',
-        probability: 40, outcome: false, minute: 40, createdAt: '2026-12-18T10:40:00Z'
+        probability: 80, outcome: false, minute: 40, createdAt: '2026-12-18T10:40:00Z'
       },
       {
         matchId: 'report-match-2', predictionType: 'first_half_total',
