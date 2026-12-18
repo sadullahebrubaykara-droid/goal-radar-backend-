@@ -362,6 +362,19 @@ test('PitchAPI fikstür sağlayıcı kimliklerini takım ve lig detayları için
   assert.equal(normalized.providerTeamIds.pitchapi.away, 'away-team-1');
 });
 
+test('eski devre tahmini gerçek xG olmadan şutlardan sahte xG üretmez', () => {
+  const { predict } = require('../server');
+  const result = predict({
+    shots: 16,
+    shotsOnTarget: 6
+  }, match('legacy-half-no-xg', 0, 0, 35), 1);
+  assert.equal(result.available, false);
+  assert.match(result.reason, /Gerçek xG/);
+
+  const zeroXg = predict({ xg: 0 }, match('legacy-half-zero-xg', 0, 0, 35), 1);
+  assert.equal(zeroXg.available, true);
+});
+
 test('kalan maç tahmini gerçek xG olmadan şutlardan sahte xG üretmez', () => {
   const { predictRemainingMatch } = require('../server');
   const result = predictRemainingMatch({

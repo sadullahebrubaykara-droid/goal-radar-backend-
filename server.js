@@ -1256,30 +1256,26 @@ function predictRemainingMatch(stats, m) {
 }
 
 function predict(stats, m, half) {
-  const hasXg = stats.xg != null;
-  const hasShotsOnTarget = stats.shotsOnTarget != null;
-  const hasShots = stats.shots != null;
-
-  if (!hasXg && !hasShotsOnTarget && !hasShots) {
+  // This legacy half-market helper must never synthesize xG from shots.
+  // The six-weight market model is handled by predictHalfMarkets().
+  const rawXg = stats?.xg;
+  const xg = rawXg == null || rawXg === '' ? null : Number(rawXg);
+  if (xg == null || !Number.isFinite(xg) || xg < 0) {
     return {
       available: false,
-      reason: 'Bu devreye ait gerçek istatistik henüz gelmedi.'
+      reason: 'Gerçek xG verisi gelmediği için devre gol tahmini üretilemiyor.'
     };
   }
 
-  const xg = hasXg
-    ? Math.max(0, stats.xg)
-    : hasShotsOnTarget
-      ? Math.max(0, stats.shotsOnTarget) * 0.30
-      : Math.max(0, stats.shots) * 0.10;
-
+  const minute = Math.max(0, Number(m.minute || 0));
+  const addedMinute = Math.max(0, Number(m.addedMinute || 0));
   const elapsed = half === 1
-    ? Math.max(1, m.minute + m.addedMinute)
-    : Math.max(1, m.minute - 45 + m.addedMinute);
+    ? Math.max(1, minute + addedMinute)
+    : Math.max(1, minute - 45 + addedMinute);
 
   const halfLength = half === 1
-    ? (m.minute >= 45 ? 45 + m.addedMinute + 2 : 47)
-    : (m.minute >= 90 ? 45 + m.addedMinute + 2 : 50);
+    ? (minute >= 45 ? 45 + addedMinute + 2 : 47)
+    : (minute >= 90 ? 45 + addedMinute + 2 : 50);
   const remaining = Math.max(0, halfLength - elapsed);
 
   if (remaining <= 0) {
@@ -1289,14 +1285,13 @@ function predict(stats, m, half) {
     };
   }
 
-  // Geçici Poisson modeli; geçmiş maçlarla kalibre edilmemiştir.
+  // Provisional Poisson baseline; calibration is not claimed.
   const prior = 1.3;
   const rate = (xg + prior * 15 / 45) / (elapsed + 15);
   const probability = Math.max(
     0.01,
     Math.min(0.99, 1 - Math.exp(-rate * remaining))
   );
-
   const olur = Math.round(probability * 1000) / 10;
 
   return {
@@ -1306,9 +1301,7 @@ function predict(stats, m, half) {
     olmaz: Math.round((100 - olur) * 10) / 10,
     raw: probability,
     remainingMinutes: remaining,
-    method: hasXg
-      ? 'xG'
-      : 'şut temelli geçici model',
+    method: 'Gerçek xG',
     provisional: true,
     calibrated: false
   };
