@@ -2849,15 +2849,10 @@ function findBackupFixtureMatch(candidates, normalized, currentTime = Date.now()
   const eligible = candidates.filter(candidate => {
     if (!sameFixtureTeams(candidate, normalized)) return false;
     const oldStart = startOf(candidate);
-    if (start != null && oldStart != null) {
-      return Math.abs(start - oldStart) <= 6 * 60 * 60 * 1000;
-    }
-    if (start == null && oldStart != null) {
-      return Math.abs(currentTime - oldStart) <= 24 * 60 * 60 * 1000;
-    }
-    // If either kickoff is missing, retain the candidate only when the
-    // team pair is unique. Ambiguous same-team fixtures must never be merged.
-    return true;
+    // Cross-provider identity requires two known kickoff times. Team names
+    // alone are insufficient: the same clubs can meet more than once.
+    if (start == null || oldStart == null) return false;
+    return Math.abs(start - oldStart) <= 6 * 60 * 60 * 1000;
   });
 
   return eligible.length === 1 ? eligible[0] : null;
