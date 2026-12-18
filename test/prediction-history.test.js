@@ -1186,3 +1186,14 @@ test('PitchAPI sağlık kontrolü istatistikleri iç içe sağlayıcı yanıtlar
     events: [{ type: 'yellow_card', minute: 25 }]
   }), false);
 });
+
+
+test('günlük maç tarihi Türkiye saat dilimine göre bitiş gününü esas alır', () => {
+  const { dateInTimeZone } = require('../server');
+  // 20:30 UTC is 23:30 in Türkiye; 21:30 UTC is the next local day.
+  assert.equal(dateInTimeZone('2026-12-18T20:30:00.000Z'), '2026-12-18');
+  assert.equal(dateInTimeZone('2026-12-18T21:30:00.000Z'), '2026-12-19');
+  assert.equal(dateInTimeZone('2026-12-18T21:30:00.000Z', 'UTC'), '2026-12-18');
+  assert.equal(dateInTimeZone('not-a-date'), null);
+  assert.equal(dateInTimeZone('2026-12-18T21:30:00.000Z', 'Invalid/Timezone'), null);
+});
