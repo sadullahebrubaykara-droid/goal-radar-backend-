@@ -3410,7 +3410,11 @@ async function fetchPitchApiStandings(match) {
 async function buildMatchDetails(match) {
   const cached = matchDetailsCache.get(match.id);
   if (cached) {
-    const ttl = cached.data.lineups ? 30 * 60 * 1000 : 15 * 60 * 1000;
+    // Live event timelines must refresh quickly; pre-match squad/table data
+    // can remain cached for longer to avoid unnecessary provider requests.
+    const ttl = isLive(match)
+      ? 30 * 1000
+      : cached.data.lineups ? 30 * 60 * 1000 : 15 * 60 * 1000;
     if (Date.now() - cached.at < ttl) return cached.data;
   }
 
