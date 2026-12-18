@@ -1894,6 +1894,9 @@ test('bildirim yalnızca aynı skor, dakika, devre ve güncel tahmin snapshotı 
     match, analysis, { ...payload, score: '0-0' }, currentTime, 1
   ), false);
   assert.equal(isCurrentPredictionNotification(
+    match, analysis, { ...payload, probability: 71 }, currentTime, 1
+  ), false);
+  assert.equal(isCurrentPredictionNotification(
     match, analysis, { ...payload, analysisUpdatedAt: 'older-snapshot' },
     currentTime, 1
   ), false);

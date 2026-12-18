@@ -2214,9 +2214,16 @@ function isCurrentPredictionNotification(match, analysis, data, currentTime = Da
   const currentAnalysis = analysisForMatch(
     match, analysis, currentTime, activeLiveCount
   );
+  const activeMarket = Number(analysis.currentHalf) === 1
+    ? analysis.firstHalf?.total
+    : Number(analysis.currentHalf) === 2
+      ? analysis.secondHalf?.total
+      : null;
   if (currentAnalysis !== analysis || analysis.dataFreshness !== 'current' ||
+      !activeMarket?.available ||
       String(data.analysisUpdatedAt || '') !== String(analysis.updatedAt || '') ||
       Number(data.half) !== Number(analysis.currentHalf) ||
+      Number(data.probability) !== Number(activeMarket.olur) ||
       String(data.score || '') !== `${match.homeScore}-${match.awayScore}` ||
       Number(data.minute) !== Number(match.minute)) return false;
 
