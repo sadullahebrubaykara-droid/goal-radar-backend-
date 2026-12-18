@@ -803,11 +803,11 @@ function extractStats(node, out, side = '', depth = 0, match = null) {
   // Providers may send a generic key/type alongside the useful label
   // (or put the type name inside an object). Inspect every candidate so an
   // unrecognized first field cannot hide a valid statistic name.
-  const typeLabel = node.type && typeof node.type === 'object'
-    ? pick(node.type.key, node.type.name, node.type.label, node.type.type)
-    : node.type;
+  const typeLabels = node.type && typeof node.type === 'object'
+    ? [node.type.key, node.type.name, node.type.label, node.type.type]
+    : [node.type];
   const labels = [
-    node.key, node.stat_name, typeLabel, node.name, node.label,
+    node.key, node.stat_name, ...typeLabels, node.name, node.label,
     node.statistic, node.description
   ].filter(value => value != null).map(squash);
 
