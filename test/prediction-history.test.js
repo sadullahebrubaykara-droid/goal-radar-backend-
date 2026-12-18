@@ -600,3 +600,29 @@ test('kalibrasyon yeterli örnekte lig verisini, yetersizde genel veriyi kullan�
     predictionHistory.splice(originalLength);
   }
 });
+
+
+test('kalibrasyon aynı maçın çoklu anlık görüntülerini ayrı maç saymaz', () => {
+  const { calibratePrediction, predictionHistory } = require('../server');
+  const originalLength = predictionHistory.length;
+  try {
+    for (let i = 0; i < 30; i++) {
+      predictionHistory.push({
+        matchId: 'single-match-many-snapshots',
+        league: 'Tek Maç Ligi',
+        predictionType: 'second_half_total',
+        probability: 62 + (i % 3),
+        outcome: i % 2 === 0
+      });
+    }
+    const result = calibratePrediction(
+      { available: true, olur: 62, olmaz: 38 },
+      'second_half_total',
+      'Tek Maç Ligi'
+    );
+    assert.equal(result.calibrated, false);
+    assert.equal(result.calibrationSamples, 1);
+  } finally {
+    predictionHistory.splice(originalLength);
+  }
+});
