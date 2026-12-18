@@ -1428,6 +1428,7 @@ function predictHalfMarkets(stats, m, half) {
     }
     weightedHome += (homeValue / (homeValue + awayValue)) * weight;
     weightTotal += weight;
+    availableShareWeight += weight;
     usedMetrics.push(metric);
   }
 
