@@ -66,6 +66,7 @@ const sportApiStatsCache = new Map();
 const pitchApiStatsCache = new Map();
 const goalApiStatsCache = new Map();
 const matchDetailsCache = new Map();
+const matchSquadCache = new Map();
 const goalLeagueLookupCache = new Map();
 const goalLeagueDetailsCache = new Map();
 const pitchLeagueSeasonCache = new Map();
@@ -3793,16 +3794,30 @@ async function buildMatchDetails(match) {
   let lineupSource = null;
   let playerStats = null;
   let events = unwrapEvents(match.events);
+
+  // Kadro ve oyuncu puanları maç detayında ihtiyaç oldukça alınır ve
+  // canlı maçta 10 dakika, başlamamış maçta 30 dakika önbellekte tutulur.
+  // Olay akışı ise detay endpoint'i her çağrıldığında tazelenmeye devam eder.
+  const squadCached = matchSquadCache.get(match.id);
+  const squadTtl = isLive(match) ? 10 * 60 * 1000 : 30 * 60 * 1000;
+  const squadFresh = squadCached && Date.now() - squadCached.at < squadTtl;
+  if (squadFresh) {
+    lineups = squadCached.lineups;
+    lineupSource = squadCached.lineupSource;
+    playerStats = squadCached.playerStats;
+  }
+
   if (pitchId) {
     try {
       const eventBody = await pitchGet('/matches/' + enc(pitchId) + '/events');
       const fetchedEvents = unwrapEvents(eventBody);
-      // Keep incidents already present on the fixture if the events endpoint
-      // responds with an empty or differently wrapped payload.
       if (fetchedEvents.length) events = fetchedEvents;
     } catch (error) {
       console.warn('PitchAPI maç olayları alınamadı:', match.id, error.message);
     }
+  }
+
+  if (!squadFresh && pitchId) {
     try {
       lineups = unwrap(await pitchGet('/matches/' + enc(pitchId) + '/lineups'));
       lineupSource = 'PitchAPI';
@@ -3816,7 +3831,7 @@ async function buildMatchDetails(match) {
     }
   }
 
-  if (!lineups && goalId && GOAL_API_KEY) {
+  if (!squadFresh && !lineups && goalId && GOAL_API_KEY) {
     try {
       const body = await backupRequest(
         'https://api.goal-api.com/v1/fixtures/' + enc(goalId) + '/lineups',
@@ -3828,6 +3843,22 @@ async function buildMatchDetails(match) {
     } catch (error) {
       console.warn('GOAL API ilk 11 verisi alınamadı:', match.id, error.message);
     }
+  }
+
+  if (!squadFresh) {
+    // Boş yanıt da TTL boyunca hatırlanır; böylece sağlayıcı boş döndüğünde
+    // her detay yenilemesinde aynı pahalı istek tekrar edilmez.
+    const previous = squadCached || {};
+    matchSquadCache.set(match.id, {
+      at: Date.now(),
+      lineups: lineups ?? previous.lineups ?? null,
+      lineupSource: lineupSource ?? previous.lineupSource ?? null,
+      playerStats: playerStats ?? previous.playerStats ?? null
+    });
+    const stored = matchSquadCache.get(match.id);
+    lineups = stored.lineups;
+    lineupSource = stored.lineupSource;
+    playerStats = stored.playerStats;
   }
 
   let standings = null;
