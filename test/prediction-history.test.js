@@ -559,6 +559,46 @@ test('lig sıralaması ve son beş formu takım gol payına sınırlı etki eder
 });
 
 
+
+test('oyuncu kalitesi dakika ağırlıklı hesaplanır ve eksik takım puanında sıfır etki verir', () => {
+  const { playerStrengthShareAdjustment } = require('../server');
+  const m = {
+    ...match('player-quality'),
+    providerTeamIds: { pitchapi: { home: 'home-id', away: 'away-id' } }
+  };
+  const stats = [
+    { player: { id: 'h1' }, team: { id: 'home-id' }, groups: [
+      { key: 'top_stats', stats: [
+        { key: 'rating', type: 'double', value: 8.0 },
+        { key: 'minutes_played', type: 'integer', value: 90 }
+      ]}
+    ]},
+    { player: { id: 'h2' }, team: { id: 'home-id' }, groups: [
+      { key: 'top_stats', stats: [
+        { key: 'rating', type: 'double', value: 6.0 },
+        { key: 'minutes_played', type: 'integer', value: 30 }
+      ]}
+    ]},
+    { player: { id: 'a1' }, team: { id: 'away-id' }, groups: [
+      { key: 'top_stats', stats: [
+        { key: 'rating', type: 'double', value: 6.0 },
+        { key: 'minutes_played', type: 'integer', value: 90 }
+      ]}
+    ]}
+  ];
+  const adjustment = playerStrengthShareAdjustment(stats, null, m);
+  assert.ok(adjustment > 0);
+  assert.ok(adjustment <= 0.025);
+  assert.equal(playerStrengthShareAdjustment(stats.slice(0, 2), null, m), 0);
+  assert.equal(playerStrengthShareAdjustment(null, null, m), 0);
+});
+
+test('oyuncu kalite düzeltmesi ev/deplasman payına sınırlı eklenir', () => {
+  const { liveEventShareAdjustment } = require('../server');
+  assert.equal(liveEventShareAdjustment({ playerStrengthShareAdjustment: 0.08 }), 0.025);
+  assert.equal(liveEventShareAdjustment({ playerStrengthShareAdjustment: -0.08 }), -0.025);
+});
+
 test('kalibrasyon yeterli örnekte lig verisini, yetersizde genel veriyi kullanır', () => {
   const { calibratePrediction, predictionHistory } = require('../server');
   const originalLength = predictionHistory.length;
