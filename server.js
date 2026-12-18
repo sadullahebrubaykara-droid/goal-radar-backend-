@@ -1326,13 +1326,10 @@ function predictHalfMarkets(stats, m, half) {
     const away = finiteNonNegative(stats[metric + 'Away']);
     return home != null && away != null ? home + away : null;
   };
-  // xG is the primary signal (50%). Never manufacture a substitute
-  // from shots when the provider has not supplied real xG. A missing xG
-  // value means the six-market model is not sufficiently grounded.
-  if (metricTotal('xg') == null) {
-    const missingXg = unavailable('Gerçek xG verisi gelmediği için güvenilir gol tahmini üretilemiyor.');
-    return { total: missingXg, home: missingXg, away: missingXg };
-  }
+  // xG is the primary signal (50%). Never manufacture xG from shots.
+  // Without real xG, the overall total-goal market is withheld. The separate
+  // home/away share markets may still use the existing pressure-based fallback.
+  const hasRealXg = metricTotal('xg') != null;
 
   const weightedGoalMetrics = [
     ['xg', 0.50, 1.00],
@@ -1368,9 +1365,11 @@ function predictHalfMarkets(stats, m, half) {
         -(-Math.log(Math.max(1e-9, 1 - baseTotalProbability))) *
           totalHazardMultiplier
       );
-  const total = totalProbability == null
-    ? unavailable('Bu devre için gerçek şut/xG verisi yok.')
-    : (() => {
+  const total = !hasRealXg
+    ? unavailable('Gerçek xG verisi gelmediği için toplam gol tahmini üretilemiyor.')
+    : totalProbability == null
+      ? unavailable('Bu devre için yeterli canlı istatistik verisi yok.')
+      : (() => {
         const olur = Math.round(totalProbability * 1000) / 10;
         return {
           available: true,
@@ -1417,7 +1416,7 @@ function predictHalfMarkets(stats, m, half) {
   let home = unavailable('Ev sahibi için eşleşen xG, şut veya baskı verisi bekleniyor.');
   let away = unavailable('Deplasman için eşleşen xG, şut veya baskı verisi bekleniyor.');
 
-  if (totalProbability != null && weightTotal > 0) {
+  if (baseTotalProbability != null && weightTotal > 0) {
     const baseHomeShare = Math.max(0, Math.min(1, weightedHome / weightTotal));
     // Existing six weights remain the base. Live event context is a separate,
     // tightly bounded adjustment and never invents missing event values.
