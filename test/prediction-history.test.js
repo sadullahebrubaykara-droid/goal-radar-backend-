@@ -1226,6 +1226,6 @@ test('tamamlanmış maç detayları sonuç istatistiklerini ve mevcut olayları 
     events: [{ type: 'Corner', minute: 83, team: { name: 'Home FC' } }]
   });
   assert.equal(restored.events.length, 1);
-  assert.equal(restored.events[0].type, 'corner');
+  assert.equal(restored.events[0].type, 'Corner');
   assert.equal(restored.events[0].minute, '83');
 });
