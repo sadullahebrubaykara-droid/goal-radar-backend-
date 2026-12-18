@@ -894,7 +894,12 @@ test('oyuncu istatistiklerinde type nesnesi içindeki metric adı doğru okunur'
       ]
     }
   ];
-  const m = match('object-player-stat-types');
+  const m = {
+    ...match('object-player-stat-types'),
+    providerTeamIds: { pitchapi: { home: 'home-object-id', away: 'away-object-id' } }
+  };
+  players[0].team.id = 'home-object-id';
+  players[1].team.id = 'away-object-id';
   assert.ok(playerStrengthShareAdjustment(players, [], m) > 0);
   assert.ok(playerStrengthTotalAdjustment(players, m) > 0);
   assert.equal(playerStrengthTotalAdjustment(players.slice(0, 1), m), 0);
