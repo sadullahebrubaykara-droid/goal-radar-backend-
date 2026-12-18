@@ -1556,26 +1556,35 @@ function playerStrengthTotalAdjustment(playerStats, match) {
   const teamIds = match.providerTeamIds?.pitchapi || {};
   const weighted = { home: { sum: 0, minutes: 0 }, away: { sum: 0, minutes: 0 } };
   const readStats = row => {
-    const found = {};
+    const entries = [];
+    const seen = new Set();
     const visit = (node, depth = 0) => {
       if (!node || typeof node !== 'object' || depth > 10) return;
       if (Array.isArray(node)) {
         for (const item of node) visit(item, depth + 1);
         return;
       }
-      // PitchAPI stat rows may identify a metric by either key or type.
       const key = playerStatMetricKey(node);
-      if (['rating', 'player_rating', 'minutes', 'minutes_played', 'played_minutes'].includes(key)) {
-        found[key] = node.value ?? node.total;
+      if (key && !seen.has(node) && [
+        'rating', 'player_rating', 'minutes', 'minutes_played', 'played_minutes'
+      ].includes(key)) {
+        seen.add(node);
+        entries.push({ ...node, key });
       }
       for (const value of Object.values(node)) {
         if (value && typeof value === 'object') visit(value, depth + 1);
       }
     };
     visit(row);
-    const rating = Number(found.rating ?? found.player_rating);
-    const minutes = Number(found.minutes_played ?? found.minutes ?? found.played_minutes);
-    return Number.isFinite(rating) && Number.isFinite(minutes) && minutes > 0
+    const read = keys => {
+      const entry = entries.find(item => keys.includes(item.key));
+      if (!entry || String(entry.type || '').toLowerCase() === 'boolean') return null;
+      const value = Number(entry.value ?? entry.total);
+      return Number.isFinite(value) ? value : null;
+    };
+    const rating = read(['rating', 'player_rating']);
+    const minutes = read(['minutes_played', 'minutes', 'played_minutes']);
+    return rating != null && minutes != null && minutes > 0
       ? { rating, minutes }
       : null;
   };
