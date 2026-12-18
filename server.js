@@ -1280,22 +1280,34 @@ function predictHalfMarkets(stats, m, half) {
 function calibratePrediction(pred, predictionType) {
   if (!pred?.available) return pred;
 
-  const resolved = predictionHistory.filter(row =>
-    row.predictionType === predictionType &&
-    row.outcome !== null &&
-    Number.isFinite(Number(row.probability))
-  );
-  const nearby = resolved.filter(row =>
-    Math.abs(Number(row.probability) - Number(pred.olur)) <= 10
-  );
+  // A match creates several snapshots during play. They are not independent
+  // calibration samples: count at most one resolved forecast per match/market.
+  const closestByMatch = new Map();
+  for (const row of predictionHistory) {
+    if (row.predictionType !== predictionType ||
+        row.outcome === null ||
+        !Number.isFinite(Number(row.probability)) ||
+        !row.matchId) continue;
+    const distance = Math.abs(Number(row.probability) - Number(pred.olur));
+    const previous = closestByMatch.get(String(row.matchId));
+    const timestamp = Date.parse(row.createdAt || '') || 0;
+    const previousTimestamp = previous ? (Date.parse(previous.createdAt || '') || 0) : -1;
+    if (!previous || distance < previous.distance ||
+        (distance === previous.distance && timestamp > previousTimestamp)) {
+      closestByMatch.set(String(row.matchId), { row, distance });
+    }
+  }
+  const nearby = [...closestByMatch.values()]
+    .filter(item => item.distance <= 10)
+    .map(item => item.row);
 
-  // Az örneklemle modeli aşırı oynatma: en az 20 tamamlanmış örnek gerekir.
+  // Require 20 different completed matches in this probability band.
   if (nearby.length < 20) {
     return {
       ...pred,
       calibrated: false,
       calibrationSamples: nearby.length,
-      calibrationNotice: 'Kalibrasyon için en az 20 benzer sonuç bekleniyor.'
+      calibrationNotice: 'Kalibrasyon için en az 20 farklı tamamlanmış maç bekleniyor.'
     };
   }
 
