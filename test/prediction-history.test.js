@@ -899,3 +899,56 @@ test('oyuncu istatistiklerinde type nesnesi içindeki metric adı doğru okunur'
   assert.ok(playerStrengthTotalAdjustment(players, m) > 0);
   assert.equal(playerStrengthTotalAdjustment(players.slice(0, 1), m), 0);
 });
+
+
+test('korner ve kart olayları ilk ve ikinci yarının ev/deplasman pazarlarına aktarılır', () => {
+  const { predictHalfMarkets } = require('../server');
+  const base = {
+    xg: 1.4,
+    xgHome: 0.8,
+    xgAway: 0.6,
+    shotsOnTargetHome: 4,
+    shotsOnTargetAway: 3,
+    shotsHome: 8,
+    shotsAway: 7,
+    dangerousAttacksHome: 25,
+    dangerousAttacksAway: 22,
+    attacksHome: 50,
+    attacksAway: 48,
+    possessionHome: 52,
+    possessionAway: 48
+  };
+  for (const half of [1, 2]) {
+    const minute = half === 1 ? 25 : 65;
+    const m = match('event-market-half-' + half, 0, 0, minute);
+    const plain = predictHalfMarkets(base, m, half);
+    const homePressure = predictHalfMarkets({
+      ...base, cornersHome: 8, cornersAway: 2,
+      yellowCardsHome: 0, yellowCardsAway: 0,
+      redCardsHome: 0, redCardsAway: 0
+    }, m, half);
+    const homeRedCard = predictHalfMarkets({
+      ...base, cornersHome: 0, cornersAway: 0,
+      yellowCardsHome: 0, yellowCardsAway: 0,
+      redCardsHome: 1, redCardsAway: 0
+    }, m, half);
+    const awayRedCard = predictHalfMarkets({
+      ...base, cornersHome: 0, cornersAway: 0,
+      yellowCardsHome: 0, yellowCardsAway: 0,
+      redCardsHome: 0, redCardsAway: 1
+    }, m, half);
+
+    assert.equal(plain.home.available, true);
+    assert.equal(plain.away.available, true);
+    assert.ok(homePressure.home.olur > plain.home.olur);
+    assert.ok(homePressure.away.olur < plain.away.olur);
+    assert.ok(homeRedCard.home.olur < plain.home.olur);
+    assert.ok(awayRedCard.home.olur > plain.home.olur);
+    for (const result of [homePressure, homeRedCard, awayRedCard]) {
+      for (const market of [result.total, result.home, result.away]) {
+        assert.equal(market.half, half);
+        assert.equal(Math.round((market.olur + market.olmaz) * 10) / 10, 100);
+      }
+    }
+  }
+});
