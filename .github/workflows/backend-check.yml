@@ -31,7 +31,7 @@ jobs:
     steps:
       - name: Wait for Render deployment and initial fixture refresh
         env:
-          EXPECTED_BUILD_ID: gp-2026-12-18-live-stats-v5
+          EXPECTED_BUILD_ID: gp-2026-12-18-live-stats-v7
         run: |
           set -euo pipefail
           BASE_URL="https://goal-radar-backend.onrender.com"
