@@ -1745,11 +1745,16 @@ function resolvePredictions(matchId, predictionType, finalTotalGoals) {
 }
 
 function resolveHalfTimePredictions(matchId, finalHomeScore, finalAwayScore, halfTime) {
+  const rawScores = [finalHomeScore, finalAwayScore,
+    halfTime?.home, halfTime?.away, halfTime?.total];
+  if (rawScores.some(value => value == null ||
+      (typeof value === 'string' && value.trim() === ''))) return false;
+
   const home = Number(finalHomeScore);
   const away = Number(finalAwayScore);
-  const htHome = Number(halfTime?.home);
-  const htAway = Number(halfTime?.away);
-  const htTotal = Number(halfTime?.total);
+  const htHome = Number(halfTime.home);
+  const htAway = Number(halfTime.away);
+  const htTotal = Number(halfTime.total);
 
   // Son skor ve devre arası kaydı eksik/uyumsuzsa hiçbir pazarı çözme.
   if (![home, away, htHome, htAway, htTotal].every(Number.isFinite) ||
