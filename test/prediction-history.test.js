@@ -16,6 +16,58 @@ const {
   halfStats
 } = require('../server');
 
+test('gerçek xG yoksa hiçbir canlı gol pazarı tahmin üretmez', () => {
+  const { predictHalfMarkets } = require('../server');
+  const stats = {
+    shots: 18,
+    shotsHome: 11,
+    shotsAway: 7,
+    shotsOnTarget: 7,
+    shotsOnTargetHome: 5,
+    shotsOnTargetAway: 2,
+    dangerousAttacks: 64,
+    dangerousAttacksHome: 39,
+    dangerousAttacksAway: 25,
+    attacks: 110,
+    attacksHome: 62,
+    attacksAway: 48,
+    possession: 56,
+    possessionHome: 56,
+    possessionAway: 44
+  };
+  const result = predictHalfMarkets(stats, match('missing-real-xg'), 1);
+  assert.equal(result.total.available, false);
+  assert.equal(result.home.available, false);
+  assert.equal(result.away.available, false);
+  assert.match(result.total.reason, /xG/);
+});
+
+test('xG değeri sıfırsa eksik veri sayılmaz', () => {
+  const { predictHalfMarkets } = require('../server');
+  const stats = {
+    xg: 0,
+    xgHome: 0,
+    xgAway: 0,
+    shots: 8,
+    shotsHome: 5,
+    shotsAway: 3,
+    shotsOnTarget: 2,
+    shotsOnTargetHome: 1,
+    shotsOnTargetAway: 1,
+    dangerousAttacks: 20,
+    dangerousAttacksHome: 12,
+    dangerousAttacksAway: 8,
+    attacks: 50,
+    attacksHome: 28,
+    attacksAway: 22,
+    possession: 50,
+    possessionHome: 50,
+    possessionAway: 50
+  };
+  const result = predictHalfMarkets(stats, match('zero-real-xg'), 1);
+  assert.equal(result.total.available, true);
+});
+
 function resetHistory() {
   predictionHistory.splice(0, predictionHistory.length);
   lastSnapshot.clear();
