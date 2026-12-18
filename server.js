@@ -219,11 +219,16 @@ async function restorePersistentState() {
       supabaseRequest('goal_radar_notification_devices?select=token,enabled&limit=1000')
     ]);
 
-    predictionHistory.splice(
-      0,
-      predictionHistory.length,
-      ...(Array.isArray(predictions) ? predictions.map(snapshotFromDatabase).reverse() : [])
-    );
+    const restoredSnapshots = Array.isArray(predictions)
+      ? predictions.map(snapshotFromDatabase).reverse()
+      : [];
+    for (const row of restoredSnapshots) {
+      if (row.predictionType === 'halftime_state') {
+        restoreHalfTimeState(row);
+      } else {
+        predictionHistory.push(row);
+      }
+    }
 
     for (const row of predictionHistory) {
       const minute = Math.max(0, Number(row.minute || 0));
@@ -1619,6 +1624,61 @@ function pushBounded(list, item, limit = HISTORY_LIMIT) {
   }
 }
 
+function createHalfTimeStateSnapshot(m, stats, homeScore, awayScore) {
+  const home = Number(homeScore);
+  const away = Number(awayScore);
+  if (!Number.isFinite(home) || !Number.isFinite(away) ||
+      home < 0 || away < 0) return null;
+  const safeStats = {};
+  if (stats && typeof stats === 'object') {
+    for (const [key, value] of Object.entries(stats)) {
+      if (value == null || value === '') {
+        safeStats[key] = null;
+        continue;
+      }
+      const number = Number(value);
+      safeStats[key] = Number.isFinite(number) ? number : null;
+    }
+  }
+  const total = home + away;
+  return {
+    id: 'halftime-state:' + m.id,
+    matchId: m.id,
+    home: m.home,
+    away: m.away,
+    league: m.league,
+    half: 0,
+    predictionType: 'halftime_state',
+    minute: 45,
+    addedMinute: 0,
+    score: JSON.stringify({ home, away, total, stats: safeStats }),
+    goalsSoFar: total,
+    probability: 0,
+    outcome: null,
+    createdAt: now()
+  };
+}
+
+function restoreHalfTimeState(row) {
+  if (!row || row.predictionType !== 'halftime_state' || !row.matchId) return false;
+  try {
+    const state = JSON.parse(row.score || '');
+    const home = Number(state.home);
+    const away = Number(state.away);
+    const total = Number(state.total);
+    if (![home, away, total].every(Number.isFinite) ||
+        home < 0 || away < 0 || total !== home + away) return false;
+    halfTimeScores.set(row.matchId, { home, away, total });
+    halfTimeGoals.set(row.matchId, total);
+    if (state.stats && typeof state.stats === 'object') {
+      halfTimeStats.set(row.matchId, state.stats);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function saveSnapshot(m, predictionType, pred, baseline = null) {
   if (!pred?.available) return;
   const half = predictionType.startsWith('first_half') ? 1
@@ -1958,6 +2018,13 @@ async function analyze(m, live) {
         home: Number(m.homeScore || 0),
         away: Number(m.awayScore || 0)
       });
+      const stateSnapshot = createHalfTimeStateSnapshot(
+        m,
+        halfTimeStats.get(m.id) || summarizeMatchStats(sources, m),
+        m.homeScore,
+        m.awayScore
+      );
+      if (stateSnapshot) persistSnapshot(stateSnapshot);
     }
     const ht = halfTimeScores.get(m.id);
     resolvePredictions(m.id, 'first_half_total', ht.total);
@@ -4118,6 +4185,10 @@ module.exports = {
   predictRemainingMatch,
   combineMatchStats,
   saveSnapshot,
+  createHalfTimeStateSnapshot,
+  restoreHalfTimeState,
+  halfTimeScores,
+  halfTimeStats,
   resolvePredictions,
   totalGoals,
   predictionHistory,
