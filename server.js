@@ -1672,7 +1672,7 @@ async function analyze(m, live) {
     scoreChanged,
     periodChanged,
     modelNotice:
-      'İlk ve ikinci yarı toplam gol olasılığı ayrı hesaplanır. Ev/deplasman yüzdeleri, gol olması halinde takımın golü atma payını xG, şut ve baskı verileriyle gösterir.'
+      'İlk ve ikinci yarı toplam gol olasılığı ayrı hesaplanır. Ev sahibi gol atar/atamaz ve deplasman gol atar/atamaz pazarları birbirinden bağımsız hesaplanır; takımın gol atma payı değildir.'
   };
 
   analyses.set(m.id, analysis);
