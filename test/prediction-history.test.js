@@ -1567,3 +1567,57 @@ test('kalibrasyon özeti gerçek güvenilirlik oranını ve log loss değerini r
     predictionHistory.splice(originalLength);
   }
 });
+
+test('canlı maçta eski veya sağlayıcı tarafından bayat işaretlenen istatistikler tahmin ve ham veri olarak sunulmaz', () => {
+  const { analysisForMatch } = require('../server');
+  const now = Date.parse('2026-12-19T12:00:00.000Z');
+  const liveMatch = { ...match('stale-live-analysis'), live: true, status: '1H' };
+  const fresh = {
+    updatedAt: new Date(now - 60000).toISOString(),
+    firstHalf: { total: { available: true, olur: 68 } },
+    secondHalf: { total: { available: true, olur: 54 } },
+    remainingMatch: { available: true, olur: 72 },
+    statistics: { xg: 1.1, shotsOnTarget: 5 }
+  };
+
+  assert.equal(analysisForMatch(liveMatch, fresh, now, 1), fresh);
+
+  const stale = analysisForMatch(liveMatch, {
+    ...fresh,
+    updatedAt: new Date(now - 120001).toISOString()
+  }, now, 1);
+  for (const market of [
+    stale.firstHalf.total,
+    stale.firstHalf.home,
+    stale.firstHalf.away,
+    stale.secondHalf.total,
+    stale.secondHalf.home,
+    stale.secondHalf.away,
+    stale.remainingMatch
+  ]) {
+    assert.equal(market.available, false);
+  }
+  assert.deepEqual(stale.statistics, {});
+  assert.equal(stale.statisticsStale, true);
+  assert.equal(stale.dataFreshness, 'provider_stale');
+  assert.equal(stale.dataFreshnessAgeMs, 120001);
+
+  const providerMarkedStale = analysisForMatch(liveMatch, {
+    ...fresh,
+    updatedAt: new Date(now).toISOString(),
+    statisticsStale: true
+  }, now, 1);
+  assert.equal(providerMarkedStale.remainingMatch.available, false);
+  assert.deepEqual(providerMarkedStale.statistics, {});
+
+  const noTimestamp = analysisForMatch(liveMatch, {
+    firstHalf: { total: { available: true, olur: 90 } },
+    statistics: { xg: 2 }
+  }, now, 1);
+  assert.equal(noTimestamp.firstHalf.total.available, false);
+  assert.deepEqual(noTimestamp.statistics, {});
+
+  const scheduled = { ...liveMatch, live: false, status: 'NS' };
+  assert.equal(analysisForMatch(scheduled, fresh, now, 1), fresh);
+});
+
