@@ -22,9 +22,9 @@ const SUPABASE_SERVICE_ROLE_KEY = String(
 
 
 const FIXTURE_MS = 180000;
-// Canlı skor/gol kontrolü: her turdan sonra en fazla 15 sn bekle.
-// Çok sayıda canlı maçta PitchAPI istek limiti nedeniyle tur daha uzun sürebilir.
-const LIVE_MS = 15000;
+// Canlı skor/gol kontrolü: tarama döngüsünü 5 sn'de bir çalıştır.
+// Maç başına gerçek sağlayıcı sorgusu aşağıdaki dakika bütçesiyle ayrıca sınırlandırılır.
+const LIVE_MS = 5000;
 const PREMATCH_MS = 900000;
 const REQUEST_GAP_MS = 1100;
 const HISTORY_LIMIT = 5000;
@@ -48,7 +48,7 @@ const LIVE = [
 
 const matches = new Map();
 // PitchAPI Free live snapshots are capped at 60 requests/minute.
-// Keep a rolling safety budget below the provider limit.
+// Keep a rolling safety budget at 50/min; REQUEST_GAP_MS adds a second guard.
 const liveRequestTimestamps = [];
 const analyses = new Map();
 const completed = new Map();
@@ -2990,7 +2990,7 @@ async function refreshLive() {
     const activeLiveCount = [...matches.values()].filter(isLive).length;
     const perMatchLiveInterval = Math.max(
       10000,
-      Math.ceil(Math.max(1, activeLiveCount) / 45 * 60000)
+      Math.ceil(Math.max(1, activeLiveCount) / 50 * 60000)
     );
     const candidates = [...matches.values()]
       .filter(match => {
@@ -3068,8 +3068,8 @@ async function refreshLive() {
           liveRequestTimestamps[0] < cutoff) {
           liveRequestTimestamps.shift();
         }
-        // PitchAPI Free live snapshot limiti 60/dk; 45/dk güvenlik payı.
-        if (liveRequestTimestamps.length >= 45) break;
+        // PitchAPI Free live snapshot limiti 60/dk; 50/dk güvenlik payı.
+        if (liveRequestTimestamps.length >= 50) break;
         liveRequestTimestamps.push(Date.now());
 
         const live = await pitchGet(`/matches/${enc(previous.id)}/live`);
