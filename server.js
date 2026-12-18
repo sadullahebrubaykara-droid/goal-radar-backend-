@@ -1329,6 +1329,110 @@ function leagueStrengthShareAdjustment(standings, homeName, awayName) {
   return Math.max(-0.04, Math.min(0.04, adjustment));
 }
 
+
+function playerStrengthShareAdjustment(playerStats, lineups, match) {
+  if (!playerStats || !match) return 0;
+
+  const finite = value => {
+    if (value == null || value === '') return null;
+    const n = Number(value);
+    return Number.isFinite(n) ? n : null;
+  };
+  const normId = value => value == null ? '' : String(value);
+  const sideForTeam = team => {
+    const id = normId(typeof team === 'object' ? team.id : team);
+    const name = typeof team === 'object'
+      ? String(team.name || team.title || '')
+      : String(team || '');
+    const ids = match.providerTeamIds?.pitchapi || {};
+    if (id && id === normId(ids.home)) return 'home';
+    if (id && id === normId(ids.away)) return 'away';
+    if (name && teamMatchKey(name) === teamMatchKey(match.home)) return 'home';
+    if (name && teamMatchKey(name) === teamMatchKey(match.away)) return 'away';
+    return '';
+  };
+
+  const rosterSide = new Map();
+  const addRoster = (team, players) => {
+    const side = sideForTeam(team);
+    if (!side || !Array.isArray(players)) return;
+    for (const item of players) {
+      const player = item?.player || item;
+      const id = normId(player?.id || player?.player_id || item?.player_id);
+      if (id) rosterSide.set(id, side);
+    }
+  };
+  const lineupRows = Array.isArray(lineups) ? lineups
+    : Array.isArray(lineups?.lineups) ? lineups.lineups
+    : Array.isArray(lineups?.teams) ? lineups.teams
+    : [];
+  for (const lineup of lineupRows) {
+    const team = lineup.team || lineup.participant || {
+      id: lineup.team_id,
+      name: lineup.team_name
+    };
+    addRoster(team, lineup.starters || lineup.starting_xi ||
+      lineup.startXI || lineup.startingXI || lineup.starting || []);
+    addRoster(team, lineup.substitutes || lineup.bench || lineup.subs || []);
+  }
+
+  const rows = Array.isArray(playerStats) ? playerStats
+    : Array.isArray(playerStats?.players) ? playerStats.players
+    : Array.isArray(playerStats?.data) ? playerStats.data
+    : [];
+  const weighted = { home: { sum: 0, minutes: 0 }, away: { sum: 0, minutes: 0 } };
+
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    const player = row.player || row.participant || row;
+    const playerId = normId(player.id || player.player_id || row.player_id);
+    const team = row.team || row.participant_team || player.team || {
+      id: row.team_id || player.team_id,
+      name: row.team_name || player.team_name
+    };
+    const side = sideForTeam(team) || rosterSide.get(playerId) || '';
+    if (!side) continue;
+
+    const entries = [];
+    const seen = new Set();
+    const visit = (node, depth = 0) => {
+      if (!node || typeof node !== 'object' || depth > 10) return;
+      if (Array.isArray(node)) {
+        for (const item of node) visit(item, depth + 1);
+        return;
+      }
+      const key = String(node.key || '').toLowerCase();
+      if (key && !seen.has(node) && (
+        ['rating', 'player_rating'].includes(key) ||
+        ['minutes', 'minutes_played', 'played_minutes'].includes(key)
+      )) {
+        seen.add(node);
+        entries.push(node);
+      }
+      for (const value of Object.values(node)) {
+        if (value && typeof value === 'object') visit(value, depth + 1);
+      }
+    };
+    visit(row);
+    const statValue = keys => {
+      const entry = entries.find(item => keys.includes(String(item.key).toLowerCase()));
+      if (!entry || String(entry.type || '').toLowerCase() === 'boolean') return null;
+      return finite(entry.value ?? entry.total);
+    };
+    const rating = statValue(['rating', 'player_rating']);
+    const minutes = statValue(['minutes_played', 'minutes', 'played_minutes']);
+    if (rating == null || minutes == null || minutes <= 0) continue;
+    weighted[side].sum += rating * minutes;
+    weighted[side].minutes += minutes;
+  }
+
+  if (!weighted.home.minutes || !weighted.away.minutes) return 0;
+  const homeRating = weighted.home.sum / weighted.home.minutes;
+  const awayRating = weighted.away.sum / weighted.away.minutes;
+  const difference = homeRating - awayRating;
+  return Math.max(-0.025, Math.min(0.025, difference * 0.008));
+}
+
 function liveEventShareAdjustment(stats) {
   const finite = value => {
     if (value == null || value === '') return null;
@@ -1336,6 +1440,10 @@ function liveEventShareAdjustment(stats) {
     return Number.isFinite(number) && number >= 0 ? number : null;
   };
   let adjustment = 0;
+  const playerAdjustment = finite(stats.playerStrengthShareAdjustment);
+  if (playerAdjustment != null) {
+    adjustment += Math.max(-0.025, Math.min(0.025, playerAdjustment));
+  }
   const leagueAdjustment = finite(stats.leagueStrengthShareAdjustment);
   if (leagueAdjustment != null) {
     adjustment += Math.max(-0.04, Math.min(0.04, leagueAdjustment));
@@ -1775,6 +1883,9 @@ async function analyze(m, live) {
   const leagueAdjustment = leagueStrengthShareAdjustment(
     cachedDetails?.standings, m.home, m.away
   );
+  const playerAdjustment = playerStrengthShareAdjustment(
+    cachedDetails?.playerStats, cachedDetails?.lineups, m
+  );
 
   const unavailable = reason => ({
     available: false,
@@ -1788,6 +1899,8 @@ async function analyze(m, live) {
   const secondHalfStats = marketStatsForHalf(sources, m, 2);
   firstHalfStats.leagueStrengthShareAdjustment = leagueAdjustment;
   secondHalfStats.leagueStrengthShareAdjustment = leagueAdjustment;
+  firstHalfStats.playerStrengthShareAdjustment = playerAdjustment;
+  secondHalfStats.playerStrengthShareAdjustment = playerAdjustment;
   const firstMarkets = half === 1
     ? predictHalfMarkets(firstHalfStats, m, 1)
     : closedMarket('İlk yarı tahmin dönemi kapandı.');
@@ -3970,6 +4083,7 @@ module.exports = {
   localAiReply,
   predictHalfMarkets,
   liveEventShareAdjustment,
+  playerStrengthShareAdjustment,
   leagueStrengthShareAdjustment,
   calibratePrediction,
   calibrationSummary,
