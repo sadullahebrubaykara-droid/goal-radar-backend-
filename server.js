@@ -1222,8 +1222,12 @@ function predictHalfMarkets(stats, m, half) {
   const usedMetrics = [];
 
   for (const [metric, weight] of metrics) {
-    const homeValue = Number(stats[metric + 'Home']);
-    const awayValue = Number(stats[metric + 'Away']);
+    const rawHome = stats[metric + 'Home'];
+    const rawAway = stats[metric + 'Away'];
+    // Eksik takım verisini Number(null) ile sıfıra çevirmeyin.
+    if (rawHome == null || rawHome === '' || rawAway == null || rawAway === '') continue;
+    const homeValue = Number(rawHome);
+    const awayValue = Number(rawAway);
     if (!Number.isFinite(homeValue) || !Number.isFinite(awayValue) ||
         homeValue < 0 || awayValue < 0 || homeValue + awayValue <= 0) continue;
     weightedHome += (homeValue / (homeValue + awayValue)) * weight;
@@ -1800,7 +1804,13 @@ async function fetchPitchApiStats(match) {
     pitchApiStatsCache.set(providerId, { at: Date.now(), data });
     const hasRows = Array.isArray(data?.stats) && data.stats.length > 0;
     const hasPeriods = Array.isArray(data?.periods) && data.periods.length > 0;
-    if (hasRows || hasPeriods) {
+    const halfStats = data?.stats_halves;
+    const hasHalfStats = Boolean(halfStats && typeof halfStats === 'object' &&
+      Object.values(halfStats).some(value =>
+        Array.isArray(value) ? value.length > 0 :
+          Boolean(value && typeof value === 'object' && Object.keys(value).length > 0)
+      ));
+    if (hasRows || hasPeriods || hasHalfStats) {
       providerStatus.pitchStats = 'ok';
       providerStatus.pitchStatsOk += 1;
     } else {
