@@ -459,3 +459,58 @@ test('PitchAPI canlı stats toplamları devre ayrımı yoksa kullanılır', () =
 
   assert.equal(combineMatchStats([source]).shots, 16);
 });
+
+
+test('korner ve sarı/kırmızı kart istatistikleri devre bazında ayrı korunur', () => {
+  const { halfStats } = require('../server');
+  const m = match('half-context-events');
+  const source = {
+    stats_halves: {
+      first: [
+        { type: 'Corners', home: 4, away: 1 },
+        { type: 'Yellow Cards', home: 1, away: 2 },
+        { type: 'Red Cards', home: 0, away: 0 }
+      ],
+      second: [
+        { type: 'Corners', home: 3, away: 2 },
+        { type: 'Yellow Cards', home: 2, away: 1 },
+        { type: 'Red Cards', home: 1, away: 0 }
+      ]
+    }
+  };
+
+  const first = halfStats([source], 1, m);
+  const second = halfStats([source], 2, m);
+
+  assert.equal(first.cornersHome, 4);
+  assert.equal(first.cornersAway, 1);
+  assert.equal(first.yellowCardsHome, 1);
+  assert.equal(first.yellowCardsAway, 2);
+  assert.equal(first.redCardsHome, 0);
+  assert.equal(first.redCardsAway, 0);
+
+  assert.equal(second.cornersHome, 3);
+  assert.equal(second.cornersAway, 2);
+  assert.equal(second.yellowCardsHome, 2);
+  assert.equal(second.yellowCardsAway, 1);
+  assert.equal(second.redCardsHome, 1);
+  assert.equal(second.redCardsAway, 0);
+});
+
+test('maç geneli korner ve kart verileri ev/deplasman ayrımıyla korunur', () => {
+  const { summarizeMatchStats } = require('../server');
+  const summary = summarizeMatchStats([{
+    stats: [
+      { type: 'Corners', home: 7, away: 3 },
+      { type: 'Yellow Cards', home: 2, away: 4 },
+      { type: 'Red Cards', home: 1, away: 0 }
+    ]
+  }], match('full-context-events'));
+
+  assert.equal(summary.cornersHome, 7);
+  assert.equal(summary.cornersAway, 3);
+  assert.equal(summary.yellowCardsHome, 2);
+  assert.equal(summary.yellowCardsAway, 4);
+  assert.equal(summary.redCardsHome, 1);
+  assert.equal(summary.redCardsAway, 0);
+});
