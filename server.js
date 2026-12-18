@@ -1157,61 +1157,91 @@ function combineMatchStats(sources) {
   const overall = summarizeMatchStats(sources);
   const combined = {};
 
-  for (const key of ['shots', 'shotsOnTarget', 'xg']) {
+  for (const key of [
+    'xg', 'shotsOnTarget', 'shots', 'dangerousAttacks', 'attacks',
+    'possession', 'corners', 'yellowCards', 'redCards'
+  ]) {
     const a = first[key];
     const b = second[key];
 
-    // Prefer explicit first/second-half totals. If the provider only
-    // supplies match-level statistics, use those rather than hiding
-    // a usable remaining-match estimate.
-    combined[key] = a != null && b != null
-      ? a + b
-      : (overall[key] ?? (a ?? b ?? null));
+    // Cumulative counters can be added across explicit periods. Possession
+    // is a percentage: use the current overall value, never add halves.
+    if (key === 'possession') {
+      combined[key] = overall[key] ?? a ?? b ?? null;
+    } else {
+      combined[key] = a != null && b != null
+        ? a + b
+        : (overall[key] ?? (a ?? b ?? null));
+    }
   }
 
   return combined;
 }
 
 function predictRemainingMatch(stats, m) {
-  const hasXg = stats.xg != null;
-  const hasShotsOnTarget = stats.shotsOnTarget != null;
-  const hasShots = stats.shots != null;
-
-  if (!hasXg && !hasShotsOnTarget && !hasShots) {
-    return {
-      available: false,
-      reason: 'Maçın kalan süresi için yeterli maç istatistiği henüz gelmedi.'
-    };
-  }
-
-  const xg = hasXg
-    ? Math.max(0, stats.xg)
-    : hasShotsOnTarget
-      ? Math.max(0, stats.shotsOnTarget) * 0.30
-      : Math.max(0, stats.shots) * 0.10;
-
   const minute = Math.max(0, Number(m.minute || 0));
   const added = Math.max(0, Number(m.addedMinute || 0));
   const elapsed = minute + added;
-  // Maç 90+ uzatmadayken canlı statüsü sürdüğü müddetçe
-  // tahmini kısa bir ek pencere açık tut; FT statüsü geldiğinde
-  // finishMatch tahmini kapatır.
   const expectedEnd = minute >= 90 ? 90 + added + 2 : 95;
   const remaining = Math.max(0, expectedEnd - elapsed);
 
   if (remaining <= 0) {
+    return { available: false, reason: 'Normal maç süresi tamamlandı.' };
+  }
+
+  const finiteNonNegative = value => {
+    if (value == null || value === '') return null;
+    const number = Number(value);
+    return Number.isFinite(number) && number >= 0 ? number : null;
+  };
+  const metricTotal = metric => {
+    const direct = finiteNonNegative(stats[metric]);
+    if (direct != null) return direct;
+    const home = finiteNonNegative(stats[metric + 'Home']);
+    const away = finiteNonNegative(stats[metric + 'Away']);
+    return home != null && away != null ? home + away : null;
+  };
+
+  // The remaining-match market uses the same six fixed weights as the
+  // half markets. No shot-only synthetic xG and no weight redistribution.
+  const metrics = [
+    ['xg', 0.50, 1.00],
+    ['shotsOnTarget', 0.25, 0.30],
+    ['shots', 0.15, 0.10],
+    ['dangerousAttacks', 0.07, 0.03],
+    ['attacks', 0.02, 0.013],
+    ['possession', 0.01, 0.013]
+  ];
+  let weightedValue = 0;
+  let availableWeight = 0;
+  for (const [metric, weight, conversion] of metrics) {
+    const value = metricTotal(metric);
+    if (value == null) continue;
+    weightedValue += value * conversion * weight;
+    availableWeight += weight;
+  }
+
+  if (metricTotal('xg') == null) {
     return {
       available: false,
-      reason: 'Normal maç süresi tamamlandı.'
+      reason: 'Gerçek xG verisi gelmediği için kalan maç gol tahmini üretilemiyor.'
+    };
+  }
+  const coverage = availableWeight;
+  if (coverage < 0.75) {
+    return {
+      available: false,
+      reason: 'Kalan maç tahmini için canlı istatistik kapsamı düşük; daha fazla veri bekleniyor.',
+      metricCoverage: Math.round(coverage * 100)
     };
   }
 
-  // Geçici Poisson modeli; geçmiş maçlarla kalibre edilmemiştir.
-  const prior = 1.3;
-  const rate = (xg + prior * 15 / 45) / (elapsed + 15);
-  const probability = Math.max(
-    0.01,
-    Math.min(0.99, 1 - Math.exp(-rate * remaining))
+  const weightedXg = weightedValue; // weights sum to exactly 1.00; missing metrics stay neutral at zero
+  const baseProbability = poissonGoalProbability(weightedXg, elapsed, remaining);
+  const contextAdjustment = contextualTotalGoalAdjustment(stats);
+  const hazardMultiplier = Math.max(0.85, Math.min(1.15, 1 + contextAdjustment));
+  const probability = 1 - Math.exp(
+    -(-Math.log(Math.max(1e-9, 1 - baseProbability))) * hazardMultiplier
   );
   const olur = Math.round(probability * 1000) / 10;
 
@@ -1222,7 +1252,8 @@ function predictRemainingMatch(stats, m) {
     olmaz: Math.round((100 - olur) * 10) / 10,
     raw: probability,
     remainingMinutes: remaining,
-    method: hasXg ? 'maç geneli xG' : 'maç geneli şut temelli geçici model',
+    method: 'Altı ağırlıklı canlı istatistik modeli',
+    metricCoverage: Math.round(coverage * 100),
     provisional: true,
     calibrated: false
   };
