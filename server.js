@@ -1348,121 +1348,6 @@ function leagueStrengthShareAdjustment(standings, homeName, awayName) {
 }
 
 
-function playerStatMetricKey(node) {
-  if (!node || typeof node !== 'object') return '';
-  const type = node.type;
-  const raw = node.key || (
-    typeof type === 'string' ? type :
-      type && typeof type === 'object'
-        ? type.key || type.name || type.label || type.type
-        : ''
-  );
-  return String(raw || '').trim().toLowerCase();
-}
-
-function playerStrengthShareAdjustment(playerStats, lineups, match) {
-  if (!playerStats || !match) return 0;
-
-  const finite = value => {
-    if (value == null || value === '') return null;
-    const n = Number(value);
-    return Number.isFinite(n) ? n : null;
-  };
-  const normId = value => value == null ? '' : String(value);
-  const sideForTeam = team => {
-    const id = normId(typeof team === 'object' ? team.id : team);
-    const name = typeof team === 'object'
-      ? String(team.name || team.title || '')
-      : String(team || '');
-    const ids = match.providerTeamIds?.pitchapi || {};
-    if (id && id === normId(ids.home)) return 'home';
-    if (id && id === normId(ids.away)) return 'away';
-    if (name && teamMatchKey(name) === teamMatchKey(match.home)) return 'home';
-    if (name && teamMatchKey(name) === teamMatchKey(match.away)) return 'away';
-    return '';
-  };
-
-  const rosterSide = new Map();
-  const addRoster = (team, players) => {
-    const side = sideForTeam(team);
-    if (!side || !Array.isArray(players)) return;
-    for (const item of players) {
-      const player = item?.player || item;
-      const id = normId(player?.id || player?.player_id || item?.player_id);
-      if (id) rosterSide.set(id, side);
-    }
-  };
-  const lineupRows = Array.isArray(lineups) ? lineups
-    : Array.isArray(lineups?.lineups) ? lineups.lineups
-    : Array.isArray(lineups?.teams) ? lineups.teams
-    : [];
-  for (const lineup of lineupRows) {
-    const team = lineup.team || lineup.participant || {
-      id: lineup.team_id,
-      name: lineup.team_name
-    };
-    addRoster(team, lineup.starters || lineup.starting_xi ||
-      lineup.startXI || lineup.startingXI || lineup.starting || []);
-    addRoster(team, lineup.substitutes || lineup.bench || lineup.subs || []);
-  }
-
-  const rows = Array.isArray(playerStats) ? playerStats
-    : Array.isArray(playerStats?.players) ? playerStats.players
-    : Array.isArray(playerStats?.data) ? playerStats.data
-    : [];
-  const weighted = { home: { sum: 0, minutes: 0 }, away: { sum: 0, minutes: 0 } };
-
-  for (const row of rows) {
-    if (!row || typeof row !== 'object') continue;
-    const player = row.player || row.participant || row;
-    const playerId = normId(player.id || player.player_id || row.player_id);
-    const team = row.team || row.participant_team || player.team || {
-      id: row.team_id || player.team_id,
-      name: row.team_name || player.team_name
-    };
-    const side = sideForTeam(team) || rosterSide.get(playerId) || '';
-    if (!side) continue;
-
-    const entries = [];
-    const seen = new Set();
-    const visit = (node, depth = 0) => {
-      if (!node || typeof node !== 'object' || depth > 10) return;
-      if (Array.isArray(node)) {
-        for (const item of node) visit(item, depth + 1);
-        return;
-      }
-      const key = playerStatMetricKey(node);
-      if (key && !seen.has(node) && (
-        ['rating', 'player_rating'].includes(key) ||
-        ['minutes', 'minutes_played', 'played_minutes'].includes(key)
-      )) {
-        seen.add(node);
-        entries.push({ ...node, key });
-      }
-      for (const value of Object.values(node)) {
-        if (value && typeof value === 'object') visit(value, depth + 1);
-      }
-    };
-    visit(row);
-    const statValue = keys => {
-      const entry = entries.find(item => keys.includes(String(item.key || item.type).toLowerCase()));
-      if (!entry || String(entry.type || '').toLowerCase() === 'boolean') return null;
-      return finite(entry.value ?? entry.total);
-    };
-    const rating = statValue(['rating', 'player_rating']);
-    const minutes = statValue(['minutes_played', 'minutes', 'played_minutes']);
-    if (rating == null || minutes == null || minutes <= 0) continue;
-    weighted[side].sum += rating * minutes;
-    weighted[side].minutes += minutes;
-  }
-
-  if (!weighted.home.minutes || !weighted.away.minutes) return 0;
-  const homeRating = weighted.home.sum / weighted.home.minutes;
-  const awayRating = weighted.away.sum / weighted.away.minutes;
-  const difference = homeRating - awayRating;
-  return Math.max(-0.025, Math.min(0.025, difference * 0.008));
-}
-
 function contextualTotalGoalAdjustment(stats) {
   if (!stats || typeof stats !== 'object') return 0;
   let adjustment = 0;
@@ -1535,73 +1420,6 @@ function leagueStrengthTotalAdjustment(standings, homeName, awayName) {
         Math.max(1, standings.length - 1)) * 0.04
     : 0;
   return Math.max(-0.04, Math.min(0.04, formAdjustment + positionAdjustment));
-}
-
-
-function playerStrengthTotalAdjustment(playerStats, match) {
-  if (!playerStats || !match) return 0;
-  const rows = Array.isArray(playerStats) ? playerStats
-    : Array.isArray(playerStats.players) ? playerStats.players
-    : Array.isArray(playerStats.data) ? playerStats.data
-    : [];
-  const teamIds = match.providerTeamIds?.pitchapi || {};
-  const weighted = { home: { sum: 0, minutes: 0 }, away: { sum: 0, minutes: 0 } };
-  const readStats = row => {
-    const entries = [];
-    const seen = new Set();
-    const visit = (node, depth = 0) => {
-      if (!node || typeof node !== 'object' || depth > 10) return;
-      if (Array.isArray(node)) {
-        for (const item of node) visit(item, depth + 1);
-        return;
-      }
-      const key = playerStatMetricKey(node);
-      if (key && !seen.has(node) && [
-        'rating', 'player_rating', 'minutes', 'minutes_played', 'played_minutes'
-      ].includes(key)) {
-        seen.add(node);
-        entries.push({ ...node, key });
-      }
-      for (const value of Object.values(node)) {
-        if (value && typeof value === 'object') visit(value, depth + 1);
-      }
-    };
-    visit(row);
-    const read = keys => {
-      const entry = entries.find(item => keys.includes(item.key));
-      if (!entry || String(entry.type || '').toLowerCase() === 'boolean') return null;
-      const value = Number(entry.value ?? entry.total);
-      return Number.isFinite(value) ? value : null;
-    };
-    const rating = read(['rating', 'player_rating']);
-    const minutes = read(['minutes_played', 'minutes', 'played_minutes']);
-    return rating != null && minutes != null && minutes > 0
-      ? { rating, minutes }
-      : null;
-  };
-  for (const row of rows) {
-    if (!row || typeof row !== 'object') continue;
-    const player = row.player || row.participant || row;
-    const team = row.team || row.participant_team || player.team || {};
-    const id = String(team.id ?? row.team_id ?? player.team_id ?? '');
-    const name = team.name || team.title || row.team_name || player.team_name || '';
-    const side = id && id === String(teamIds.home) ? 'home'
-      : id && id === String(teamIds.away) ? 'away'
-      : name && teamMatchKey(name) === teamMatchKey(match.home) ? 'home'
-      : name && teamMatchKey(name) === teamMatchKey(match.away) ? 'away'
-      : '';
-    if (!side) continue;
-    const stat = readStats(row);
-    if (!stat) continue;
-    weighted[side].sum += stat.rating * stat.minutes;
-    weighted[side].minutes += stat.minutes;
-  }
-  if (!weighted.home.minutes || !weighted.away.minutes) return 0;
-  const average = (
-    weighted.home.sum + weighted.away.sum
-  ) / (weighted.home.minutes + weighted.away.minutes);
-  // Provider rating scale is 0-10. Keep its influence small and bounded.
-  return Math.max(-0.04, Math.min(0.04, (average - 6.5) * 0.01));
 }
 
 
@@ -3961,10 +3779,9 @@ async function buildMatchDetails(match) {
 
   let lineups = null;
   let lineupSource = null;
-  let playerStats = null;
   let events = unwrapEvents(match.events);
 
-  // Kadro ve oyuncu puanları maç detayında ihtiyaç oldukça alınır ve
+  // Kadro bilgisi maç detayında ihtiyaç oldukça alınır ve
   // canlı maçta 10 dakika, başlamamış maçta 30 dakika önbellekte tutulur.
   // Olay akışı ise detay endpoint'i her çağrıldığında tazelenmeye devam eder.
   const squadCached = matchSquadCache.get(match.id);
@@ -3973,7 +3790,6 @@ async function buildMatchDetails(match) {
   if (squadFresh) {
     lineups = squadCached.lineups;
     lineupSource = squadCached.lineupSource;
-    playerStats = squadCached.playerStats;
   }
 
   if (pitchId) {
@@ -3992,11 +3808,6 @@ async function buildMatchDetails(match) {
       lineupSource = 'PitchAPI';
     } catch (error) {
       console.warn('PitchAPI ilk 11 verisi alınamadı:', match.id, error.message);
-    }
-    try {
-      playerStats = unwrap(await pitchGet('/matches/' + enc(pitchId) + '/players'));
-    } catch (error) {
-      console.warn('PitchAPI oyuncu istatistikleri alınamadı:', match.id, error.message);
     }
   }
 
@@ -4022,12 +3833,10 @@ async function buildMatchDetails(match) {
       at: Date.now(),
       lineups: lineups ?? previous.lineups ?? null,
       lineupSource: lineupSource ?? previous.lineupSource ?? null,
-      playerStats: playerStats ?? previous.playerStats ?? null
     });
     const stored = matchSquadCache.get(match.id);
     lineups = stored.lineups;
     lineupSource = stored.lineupSource;
-    playerStats = stored.playerStats;
   }
 
   let standings = null;
@@ -4076,7 +3885,6 @@ async function buildMatchDetails(match) {
     matchId: match.id,
     lineups,
     lineupSource,
-    playerStats,
     events,
     standings,
     form,
@@ -4103,7 +3911,6 @@ app.get('/api/matches/:matchId/details', async (req, res) => {
       success: true,
       matchId: id,
       lineups: null,
-      playerStats: null,
       standings: null,
       form: null,
       updatedAt: now(),
@@ -4290,8 +4097,6 @@ module.exports = {
   liveEventShareAdjustment,
   contextualTotalGoalAdjustment,
   leagueStrengthTotalAdjustment,
-  playerStrengthTotalAdjustment,
-  playerStrengthShareAdjustment,
   leagueStrengthShareAdjustment,
   calibratePrediction,
   calibrationSummary,
