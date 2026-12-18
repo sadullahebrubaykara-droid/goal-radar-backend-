@@ -3937,6 +3937,7 @@ module.exports = {
   predictHalfMarkets,
   liveEventShareAdjustment,
   leagueStrengthShareAdjustment,
+  calibratePrediction,
   summarizeMatchStats,
   currentHalf,
   hasReliableHalfTimeBoundary,
