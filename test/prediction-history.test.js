@@ -187,6 +187,23 @@ test('xG yoksa isabetli şut ve baskı metrikleri takım payına entegre edilir'
   assert.match(prediction.home.method, /tehlikeli atak/);
 });
 
+test('geçersiz şut ve xG değerleri NaN olasılık üretmez', () => {
+  const prediction = require('../server').predictHalfMarkets({
+    xg: 'veri-yok',
+    xgHome: 'NaN',
+    xgAway: 'bilinmiyor',
+    shotsOnTargetHome: 'NaN',
+    shotsOnTargetAway: 'bilinmiyor',
+    shotsHome: '—',
+    shotsAway: 'bilinmiyor'
+  }, match('invalid-numeric-stats', 0, 0, 30), 1);
+
+  assert.equal(prediction.total.available, false);
+  assert.equal(prediction.home.available, false);
+  assert.equal(prediction.away.available, false);
+  assert.equal(Number.isFinite(prediction.total.olur), false);
+});
+
 test('PitchAPI takım dizisindeki istatistikler ev ve deplasmana ayrılır', () => {
   const { summarizeMatchStats } = require('../server');
   const source = {
