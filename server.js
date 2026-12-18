@@ -1427,13 +1427,32 @@ function calibrationSummary() {
     'first_half_total', 'first_half_home', 'first_half_away',
     'second_half_total', 'second_half_home', 'second_half_away'
   ];
-  const rows = predictionHistory.filter(row =>
+  const resolved = predictionHistory.filter(row =>
     row.outcome !== null &&
     marketTypes.includes(row.predictionType) &&
-    Number.isFinite(Number(row.probability))
+    Number.isFinite(Number(row.probability)) &&
+    row.matchId != null
   );
+
+  // A match can produce many five-minute snapshots. For performance
+  // reporting, use only its latest resolved forecast per market so one
+  // fixture cannot dominate accuracy or Brier score.
+  const latestByMatchMarket = new Map();
+  for (const row of resolved) {
+    const key = String(row.matchId) + ':' + row.predictionType;
+    const minute = Math.max(0, Number(row.minute || 0)) +
+      Math.max(0, Number(row.addedMinute || 0)) / 10;
+    const timestamp = Date.parse(row.resolvedAt || row.createdAt || '') || 0;
+    const previous = latestByMatchMarket.get(key);
+    if (!previous || minute > previous.minute ||
+        (minute === previous.minute && timestamp > previous.timestamp)) {
+      latestByMatchMarket.set(key, { row, minute, timestamp });
+    }
+  }
+  const rows = [...latestByMatchMarket.values()].map(item => item.row);
   const byMatch = new Map();
   const byMarket = {};
+
   for (const type of marketTypes) {
     const marketRows = rows.filter(row => row.predictionType === type);
     const correct = marketRows.filter(row =>
@@ -1453,11 +1472,12 @@ function calibrationSummary() {
       brier
     };
   }
+
   for (const row of rows) {
     if (!byMatch.has(row.matchId)) byMatch.set(row.matchId, []);
     byMatch.get(row.matchId).push(row);
   }
-  const evaluated = [...byMatch.values()].filter(group => group.length > 0);
+  const evaluated = [...byMatch.values()];
   const correctMatches = evaluated.filter(group =>
     group.every(row => (Number(row.probability) >= 50) === Boolean(row.outcome))
   ).length;
@@ -1480,7 +1500,7 @@ function calibrationSummary() {
     byMarket,
     brier,
     minimumSamplesPerBand: 20,
-    note: '90% hedef değerdir, garanti değildir. Her pazar ayrı kalibre edilir; yeterli örnek oluşmadan model olasılıkları zorla değiştirilmez.'
+    note: 'Her maç/pazar için yalnızca son çözümlenen tahmin değerlendirilir. 90% hedef değerdir, garanti değildir; yeterli örnek oluşmadan model olasılıkları zorla değiştirilmez.'
   };
 }
 
