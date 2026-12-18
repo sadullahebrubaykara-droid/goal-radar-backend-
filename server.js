@@ -1608,8 +1608,19 @@ async function analyze(m, live) {
   let sportStats = null;
   let goalStats = null;
   const provider = m.provider || 'pitchapi';
-  if (!m.backupOnly && provider === 'pitchapi') {
-    stats = await fetchPitchApiStats(m);
+  // A fixture can be displayed through a backup provider while still carrying
+  // its verified PitchAPI fixture ID. Query PitchAPI by that ID as well;
+  // never fall back to a GOAL/SportAPI ID for a PitchAPI request.
+  const pitchApiProviderId = m.providerMatchIds?.pitchapi ||
+    (provider === 'pitchapi' ? (m.providerMatchId || m.id) : null);
+  if (!m.backupOnly && pitchApiProviderId) {
+    stats = await fetchPitchApiStats({
+      ...m,
+      providerMatchIds: {
+        ...(m.providerMatchIds || {}),
+        pitchapi: String(pitchApiProviderId)
+      }
+    });
   }
 
   // Multi-provider merge: PitchAPI remains first priority. SportAPI and
