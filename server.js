@@ -2647,6 +2647,7 @@ async function fetchPitchApiStats(match) {
 
 function normalizeGoalApiStats(payload, match, requestedHalf = 0) {
   const rows = [];
+  const providerTimestamp = extractProviderStatsTimestamp(payload);
   const homeKey = teamMatchKey(match.home);
   const awayKey = teamMatchKey(match.away);
   const homeId = String(match.providerTeamIds?.goal?.home || '');
@@ -2704,9 +2705,10 @@ function normalizeGoalApiStats(payload, match, requestedHalf = 0) {
   if (requestedHalf === 1) {
     const firstRows = rowsForPeriod(firstHalf);
     const selectedHalfRows = firstRows.length ? firstRows : rowsForPeriod(fullTime);
-    const timestamp = extractProviderStatsTimestamp(payload);
     return {
-      ...(timestamp === undefined ? {} : { providerUpdatedAt: timestamp == null ? 'invalid' : new Date(timestamp).toISOString() }),
+      ...(providerTimestamp === undefined ? {} : {
+        providerUpdatedAt: providerTimestamp == null ? 'invalid' : new Date(providerTimestamp).toISOString()
+      }),
       stats: selectedHalfRows,
       periods: [{ period: 'FirstHalf', stats: selectedHalfRows }]
         };
@@ -2716,9 +2718,10 @@ function normalizeGoalApiStats(payload, match, requestedHalf = 0) {
     // expose a second-half period only when the provider actually supplied it.
     // marketStatsForHalf may derive the half by subtracting a saved HT baseline.
     const secondRows = rowsForPeriod(secondHalf);
-    const timestamp = extractProviderStatsTimestamp(payload);
     return {
-      ...(timestamp === undefined ? {} : { providerUpdatedAt: timestamp == null ? 'invalid' : new Date(timestamp).toISOString() }),
+      ...(providerTimestamp === undefined ? {} : {
+        providerUpdatedAt: providerTimestamp == null ? 'invalid' : new Date(providerTimestamp).toISOString()
+      }),
       stats: rowsForPeriod(fullTime),
       periods: secondRows.length ? [{ period: 'SecondHalf', stats: secondRows }] : []
         };
@@ -2807,7 +2810,12 @@ function normalizeGoalApiStats(payload, match, requestedHalf = 0) {
   }
 
   walk(payload);
-  return { stats: rows };
+  return {
+    ...(providerTimestamp === undefined ? {} : {
+      providerUpdatedAt: providerTimestamp == null ? 'invalid' : new Date(providerTimestamp).toISOString()
+    }),
+    stats: rows
+  };
 }
 
 async function fetchGoalApiStats(match) {
