@@ -72,7 +72,7 @@ test('GOAL API generic provider keys do not hide nested statistic labels', () =>
 });
 
 test('GOAL API full-time totals are not mislabeled as second-half statistics', () => {
-  const { normalizeGoalApiStats, halfStats } = require('../server');
+  const { normalizeGoalApiStats, halfStats, summarizeMatchStats } = require('../server');
   const m = match('goal-fulltime-not-second-half', 0, 0, 60);
   const normalized = normalizeGoalApiStats({
     match: {
@@ -84,10 +84,15 @@ test('GOAL API full-time totals are not mislabeled as second-half statistics', (
     }
   }, m, 2);
   const second = halfStats([normalized], 2, m);
+  const overall = summarizeMatchStats([normalized], m);
   assert.equal(second.shots, null);
   assert.equal(second.shotsHome, null);
   assert.equal(second.cornersHome, null);
   assert.equal(second.xg, null);
+  assert.equal(overall.shotsHome, 12);
+  assert.equal(overall.shotsAway, 5);
+  assert.equal(overall.cornersHome, 7);
+  assert.equal(overall.xgHome, 1.4);
 });
 
 test('GOAL API fullTime home-away statistics payload is normalized into team splits', () => {
