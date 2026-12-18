@@ -29,42 +29,81 @@ jobs:
     needs: check
     runs-on: ubuntu-latest
     steps:
-      - name: Wait for the expected Render build
+      - name: Wait for Render deployment and initial fixture refresh
         env:
           EXPECTED_BUILD_ID: gp-2026-12-18-live-stats-v5
         run: |
-          set -e
-          BASE_URL=""
-          for candidate in "https://goal-radar-backend.onrender.com" "https://goal-radar-backend-ont2.onrender.com"; do
-            echo "Checking $candidate for build $EXPECTED_BUILD_ID"
-            for attempt in $(seq 1 8); do
-              if curl --max-time 20 -fsS "$candidate/health" -o /tmp/health.json; then
-                if EXPECTED_BUILD_ID="$EXPECTED_BUILD_ID" node -e "const h=require('/tmp/health.json'); process.exit(h.success===true && h.build_id===process.env.EXPECTED_BUILD_ID ? 0 : 1)"; then
-                  BASE_URL="$candidate"
-                  break 2
-                fi
-                echo "Render is healthy but still serving an older build."
-              else
-                echo "Render is waking up or deploying."
+          set -euo pipefail
+          BASE_URL="https://goal-radar-backend.onrender.com"
+          READY=0
+          for attempt in $(seq 1 16); do
+            echo "Waiting for expected build and first fixture refresh ($attempt/16)"
+            if curl --max-time 20 -fsS "$BASE_URL/health" -o /tmp/health.json; then
+              if EXPECTED_BUILD_ID="$EXPECTED_BUILD_ID" node -e "
+                const h=require('/tmp/health.json');
+                process.exit(
+                  h.success===true &&
+                  h.build_id===process.env.EXPECTED_BUILD_ID &&
+                  Boolean(h.last_fixture_refresh) &&
+                  Number(h.match_count)>0 ? 0 : 1
+                );
+              "; then
+                READY=1
+                break
               fi
-              sleep 15
-            done
+              node -e "const h=require('/tmp/health.json'); console.log(JSON.stringify({build:h.build_id,match_count:h.match_count,last_fixture_refresh:h.last_fixture_refresh,errors:h.errors}));"
+            else
+              echo "Render is waking up or deploying."
+            fi
+            sleep 10
           done
-          if [ -z "$BASE_URL" ]; then
-            echo "Neither known Render host served the expected build."
+          if [ "$READY" -ne 1 ]; then
+            echo "::error::Render did not finish its initial fixture refresh within 160 seconds."
+            cat /tmp/health.json || true
             exit 1
           fi
-          echo "Active Render host with expected build: $BASE_URL"
+          echo "Render build and fixture feed are ready."
           cat /tmp/health.json
-          node -e "const h=require('/tmp/health.json'); if(h.success!==true) process.exit(1); console.log('Render healthy:', h.status, 'matches:', h.match_count, 'live:', h.live_count, 'build:', h.build_sha || 'not exposed');"
-          curl --retry 3 --retry-delay 10 --retry-max-time 60 --retry-all-errors -fsS "$BASE_URL/api/matches" -o /tmp/matches.json
-          MATCH_ID=$(node -e "const d=require('/tmp/matches.json'); const live=(d.matches||[]).filter(x=>x.live||['live','started','in_play','1h','2h','first_half','second_half'].includes(String(x.status||'').toLowerCase())); console.error('LIVE MATCH DATA SUMMARY:',JSON.stringify(live.map(m=>({id:m.id,provider:m.provider,sources:m.sources,providerMatchIds:m.providerMatchIds,home:m.home,away:m.away,minute:m.minute,statistics:m.analysis?.statistics,firstHalf:m.analysis?.firstHalf,secondHalf:m.analysis?.secondHalf})))); const m=live.find(x=>{const a=x.analysis||{};return a.firstHalf?.total?.available||a.secondHalf?.total?.available||a.firstHalf?.home?.available||a.secondHalf?.home?.available;})||live[0]; if(m) process.stdout.write(encodeURIComponent(m.id));")
-          if [ -n "$MATCH_ID" ]; then
-            curl --retry 2 --retry-delay 5 --retry-max-time 30 --retry-all-errors -fsS "$BASE_URL/api/analysis/$MATCH_ID" -o /tmp/analysis.json
-            node -e "const d=require('/tmp/analysis.json'); const a=d.analysis||{}; console.log('LIVE ANALYSIS SAMPLE:', JSON.stringify({matchId:d.matchId,statistics:a.statistics||d.statistics,firstHalf:a.firstHalf,secondHalf:a.secondHalf,updatedAt:d.updatedAt}));"
-            curl --retry 2 --retry-delay 5 --retry-max-time 30 --retry-all-errors -fsS "$BASE_URL/api/matches/$MATCH_ID/details" -o /tmp/details.json
-            node -e "const d=require('/tmp/details.json'); console.log('MATCH DETAILS SAMPLE:',JSON.stringify({lineupSource:d.lineupSource,hasLineups:!!d.lineups,hasPlayerStats:!!d.playerStats,standingsSource:d.standingsSource,hasStandings:!!d.standings,hasForm:!!d.form,warning:d.warning||null}));"
-          else
-            echo "No live match was available for the analysis smoke check."
-          fi
-          echo "Render /api/matches endpoint responded successfully."
+          node -e "const h=require('/tmp/health.json'); if(!h.pitchapi_configured) process.exit(1); console.log('PitchAPI key configured:',h.pitchapi_configured,'matches:',h.match_count,'live:',h.live_count,'build:',h.build_sha);"
+
+      - name: Verify primary PitchAPI fixtures and inspect live statistics
+        run: |
+          set -euo pipefail
+          BASE_URL="https://goal-radar-backend.onrender.com"
+          curl --retry 3 --retry-delay 5 --retry-max-time 60 --retry-all-errors -fsS "$BASE_URL/health/sportmonks" -o /tmp/provider-health.json
+          curl --retry 3 --retry-delay 5 --retry-max-time 60 --retry-all-errors -fsS "$BASE_URL/api/matches" -o /tmp/matches.json
+          node <<'NODE'
+          const h = require('/tmp/provider-health.json');
+          const d = require('/tmp/matches.json');
+          const all = Array.isArray(d.matches) ? d.matches : [];
+          const primary = all.filter(m => m.provider === 'pitchapi' || (m.sources || []).includes('pitchapi'));
+          const live = primary.filter(m => m.live === true || ['live','started','in_play','inplay','1h','2h','first_half','second_half'].includes(String(m.status || '').toLowerCase()));
+          console.log('PITCHAPI PROVIDER DIAGNOSTICS:', JSON.stringify({
+            pitchapi_configured: h.pitchapi_configured,
+            pitchapi_stats: h.pitchapi_stats,
+            prediction_snapshot_writes: h.prediction_snapshot_writes,
+            match_count: h.match_count,
+            live_count: h.live_count,
+            primary_fixture_count: primary.length,
+            live_primary_fixture_count: live.length,
+            errors: h.errors
+          }));
+          if (!primary.length) {
+            console.error('No primary PitchAPI fixtures were loaded; only backup-provider matches may be available.');
+            process.exit(1);
+          }
+          if (live.length) {
+            const m = live[0];
+            console.log('LIVE PITCHAPI MATCH:', JSON.stringify({
+              id: m.id, home: m.home, away: m.away, minute: m.minute,
+              statistics: m.analysis?.statistics || null,
+              firstHalf: m.analysis?.firstHalf || null,
+              secondHalf: m.analysis?.secondHalf || null
+            }));
+            if (!h.pitchapi_stats || (!h.pitchapi_stats.successful_responses && !h.pitchapi_stats.errors && !h.pitchapi_stats.empty_responses)) {
+              console.log('::warning::A live PitchAPI fixture exists but no stats fetch has been recorded yet.');
+            }
+          } else {
+            console.log('No live primary PitchAPI fixture at smoke-test time; live stats verification is deferred.');
+          }
+          NODE
