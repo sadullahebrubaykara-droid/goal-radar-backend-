@@ -869,3 +869,33 @@ test('PitchAPI type alanındaki oyuncu puanı ve dakika verileri iki güç düze
   assert.ok(playerStrengthTotalAdjustment(players, m) > 0);
   assert.equal(playerStrengthTotalAdjustment(players.slice(0, 1), m), 0);
 });
+
+
+test('oyuncu istatistiklerinde type nesnesi içindeki metric adı doğru okunur', () => {
+  const {
+    playerStrengthShareAdjustment,
+    playerStrengthTotalAdjustment
+  } = require('../server');
+  const players = [
+    {
+      player: { id: 'home-object-type' },
+      team: { name: 'Ev Sahibi' },
+      statistics: [
+        { type: { name: 'rating' }, value: 8.2 },
+        { type: { key: 'minutes_played' }, value: 75 }
+      ]
+    },
+    {
+      player: { id: 'away-object-type' },
+      team: { name: 'Deplasman' },
+      statistics: [
+        { type: { label: 'rating' }, value: 6.4 },
+        { type: { type: 'minutes' }, value: 90 }
+      ]
+    }
+  ];
+  const m = match('object-player-stat-types');
+  assert.ok(playerStrengthShareAdjustment(players, [], m) > 0);
+  assert.ok(playerStrengthTotalAdjustment(players, m) > 0);
+  assert.equal(playerStrengthTotalAdjustment(players.slice(0, 1), m), 0);
+});
