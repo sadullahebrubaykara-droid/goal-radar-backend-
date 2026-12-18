@@ -384,6 +384,83 @@ function unwrapEvents(data) {
   return [];
 }
 
+function normalizeMatchEvents(events, match = {}) {
+  const homeName = teamMatchKey(match.home || '');
+  const awayName = teamMatchKey(match.away || '');
+  const homeId = String(match.providerTeamIds?.pitchapi?.home ||
+    match.providerTeamIds?.goal?.home || '');
+  const awayId = String(match.providerTeamIds?.pitchapi?.away ||
+    match.providerTeamIds?.goal?.away || '');
+
+  const rows = unwrapEvents(events).map((event, index) => {
+    const team = event.team || event.participant || event.club || {};
+    const teamName = typeof team === 'string'
+      ? team
+      : pick(team.name, team.title, event.team_name, event.teamName,
+        event.participant_name, '');
+    const teamId = String(pick(
+      typeof team === 'object' ? team.id : null,
+      event.team_id, event.teamId, event.participant_id, ''
+    ));
+    const explicitSide = norm(pick(event.side, event.team_side,
+      event.teamSide, event.participant_side, ''));
+    const side = explicitSide.includes('home') || explicitSide === '1' ||
+      (homeId && teamId === homeId) ||
+      (homeName && teamMatchKey(teamName) === homeName)
+      ? 'home'
+      : explicitSide.includes('away') || explicitSide === '2' ||
+        (awayId && teamId === awayId) ||
+        (awayName && teamMatchKey(teamName) === awayName)
+        ? 'away' : null;
+
+    const rawType = event.type && typeof event.type === 'object'
+      ? pick(event.type.name, event.type.label, event.type.key,
+        event.type.type, '')
+      : pick(event.type, event.kind, event.incident, event.event_type,
+        event.eventType, event.category, '');
+    const detail = pick(
+      event.detail, event.description, event.comments, event.sub_type,
+      event.subType, event.event_detail, ''
+    );
+    const player = event.player && typeof event.player === 'object'
+      ? event.player
+      : { name: pick(event.player_name, event.playerName,
+          typeof event.player === 'string' ? event.player : '', '') };
+    const assist = event.assist && typeof event.assist === 'object'
+      ? event.assist
+      : { name: pick(event.assist_name, event.assistName, '') };
+    const clock = event.time && typeof event.time === 'object'
+      ? event.time : {};
+    const minute = pick(
+      event.minute, event.elapsed, event.elapsed_time, event.elapsedTime,
+      clock.minute, clock.elapsed, null
+    );
+    const added = pick(event.added, event.added_time, event.addedTime,
+      clock.added, clock.injury_time, null);
+
+    return {
+      ...event,
+      ...(side ? { side, teamSide: side } : {}),
+      ...(teamName ? { team: { ...(typeof team === 'object' ? team : {}), name: teamName } } : {}),
+      ...(rawType ? { type: String(rawType) } : {}),
+      ...(detail ? { detail: String(detail) } : {}),
+      ...(player.name ? { player } : {}),
+      ...(assist.name ? { assist } : {}),
+      ...(minute == null ? {} : { minute: String(minute) }),
+      ...(added == null ? {} : { addedMinute: String(added) }),
+      _eventOrder: index
+    };
+  });
+
+  return rows.sort((a, b) => {
+    const minute = value => {
+      const match = String(value.minute || '').match(/\\d+/);
+      return match ? Number(match[0]) : Number.MAX_SAFE_INTEGER;
+    };
+    return minute(a) - minute(b) || a._eventOrder - b._eventOrder;
+  }).map(({ _eventOrder, ...event }) => event);
+}
+
 function retrySeconds(header) {
   if (!header) return 60;
 
@@ -2865,7 +2942,7 @@ async function refreshLive() {
           // Live snapshots already carry the match timeline. Preserve it on
           // the fixture so details remain useful even if /events is delayed.
           events: unwrapEvents(live?.events).length
-            ? unwrapEvents(live.events)
+            ? normalizeMatchEvents(live.events, previous)
             : previous.events,
           updatedAt: now(),
           lastProviderCheckAt: now(),
@@ -3912,7 +3989,7 @@ async function buildMatchDetails(match) {
 
   let lineups = null;
   let lineupSource = null;
-  let events = unwrapEvents(match.events);
+  let events = normalizeMatchEvents(match.events, match);
 
   // Kadro bilgisi maç detayında ihtiyaç oldukça alınır ve
   // canlı maçta 10 dakika, başlamamış maçta 30 dakika önbellekte tutulur.
@@ -3929,7 +4006,7 @@ async function buildMatchDetails(match) {
     try {
       const eventBody = await pitchGet('/matches/' + enc(pitchId) + '/events');
       const fetchedEvents = unwrapEvents(eventBody);
-      if (fetchedEvents.length) events = fetchedEvents;
+      if (fetchedEvents.length) events = normalizeMatchEvents(fetchedEvents, match);
     } catch (error) {
       console.warn('PitchAPI maç olayları alınamadı:', match.id, error.message);
     }
@@ -4224,6 +4301,7 @@ if (require.main === module) {
 module.exports = {
   normalizeMatch,
   normalizeGoalApiStats,
+  normalizeMatchEvents,
   buildPitchApiTable,
   localAiReply,
   predictHalfMarkets,
