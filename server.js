@@ -3165,11 +3165,13 @@ app.get('/api/matches', (req, res) => {
 });
 
 app.get('/api/matches/today', (req, res) => {
-  let timeZone = String(req.query.tz || 'UTC');
+  // The daily list follows Türkiye local midnight by default. Clients may
+  // override the timezone explicitly using a valid IANA timezone.
+  let timeZone = String(req.query.tz || 'Europe/Istanbul');
   try {
     new Intl.DateTimeFormat('en-US', { timeZone }).format(new Date());
   } catch {
-    timeZone = 'UTC';
+    timeZone = 'Europe/Istanbul';
   }
 
   const localDate = value => {
@@ -3186,16 +3188,48 @@ app.get('/api/matches/today', (req, res) => {
   };
   const today = localDate(Date.now());
 
-  const list = [...matches.values()].filter(
+  const activeToday = [...matches.values()].filter(
     m => !m.kickoff || localDate(m.kickoff) === today
+  ).map(matchView);
+
+  // Completed matches are persisted in goal_radar_results and restored into
+  // resultHistory on startup. Use finished_at (not kickoff) for the daily
+  // results tab so matches ending after midnight are assigned to the day
+  // they actually finished. Historical rows remain stored for later review.
+  const completedToday = resultHistory
+    .filter(result => localDate(result.finishedAt) === today)
+    .map(result => ({
+      id: String(result.matchId),
+      home: result.home,
+      away: result.away,
+      league: result.league || '',
+      homeScore: result.homeScore,
+      awayScore: result.awayScore,
+      status: result.status || 'FT',
+      live: false,
+      minute: 0,
+      kickoff: null,
+      finishedAt: result.finishedAt,
+      statistics: result.statistics || null
+    }));
+
+  const byId = new Map();
+  for (const match of [...activeToday, ...completedToday]) {
+    byId.set(String(match.id), match);
+  }
+  const list = [...byId.values()].sort(
+    (a, b) => Date.parse(a.kickoff || a.finishedAt || 0) -
+      Date.parse(b.kickoff || b.finishedAt || 0)
   );
 
   res.json({
     success: true,
     total: list.length,
+    live: list.filter(m => m.live).length,
+    completed: completedToday.length,
     time_zone: timeZone,
     local_date: today,
-    matches: list.map(matchView)
+    matches: list
   });
 });
 
