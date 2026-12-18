@@ -629,6 +629,48 @@ test('kalibrasyon yeterli örnekte lig verisini, yetersizde genel veriyi kullan�
 });
 
 
+test('kalibrasyon ve rapor boolean olmayan sonuçları çözülmüş maç saymaz', () => {
+  const { calibratePrediction, calibrationSummary, predictionHistory } = require('../server');
+  const originalLength = predictionHistory.length;
+  try {
+    for (let i = 0; i < 19; i++) {
+      predictionHistory.push({
+        matchId: 'boolean-outcome-' + i,
+        league: 'Boolean Test Ligi',
+        predictionType: 'first_half_total',
+        probability: 60,
+        outcome: true
+      });
+    }
+    predictionHistory.push({
+      matchId: 'unresolved-undefined',
+      league: 'Boolean Test Ligi',
+      predictionType: 'first_half_total',
+      probability: 60
+    });
+    predictionHistory.push({
+      matchId: 'unresolved-string',
+      league: 'Boolean Test Ligi',
+      predictionType: 'first_half_total',
+      probability: 60,
+      outcome: 'pending'
+    });
+
+    const calibrated = calibratePrediction(
+      { available: true, olur: 60, olmaz: 40 },
+      'first_half_total',
+      'Boolean Test Ligi'
+    );
+    assert.equal(calibrated.calibrated, false);
+    assert.equal(calibrated.calibrationSamples, 19);
+
+    const summary = calibrationSummary();
+    assert.equal(summary.byMarket.first_half_total.resolved, 19);
+  } finally {
+    predictionHistory.splice(originalLength);
+  }
+});
+
 test('kalibrasyon aynı maçın çoklu anlık görüntülerini ayrı maç saymaz', () => {
   const { calibratePrediction, predictionHistory } = require('../server');
   const originalLength = predictionHistory.length;
