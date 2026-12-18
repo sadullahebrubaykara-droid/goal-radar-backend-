@@ -2053,6 +2053,12 @@ async function backupRequest(url, headers, label) {
   return body;
 }
 
+function hasRecognizedPitchStats(data, match = null) {
+  const parsed = {};
+  extractStats(data, parsed, '', 0, match);
+  return Object.keys(parsed).length > 0;
+}
+
 async function fetchPitchApiStats(match) {
   const providerId = String(match.providerMatchIds?.pitchapi || match.providerMatchId || match.id);
   if (!providerId) return null;
@@ -2061,15 +2067,10 @@ async function fetchPitchApiStats(match) {
   try {
     const data = await pitchGet('/matches/' + enc(providerId) + '/stats');
     pitchApiStatsCache.set(providerId, { at: Date.now(), data });
-    const hasRows = Array.isArray(data?.stats) && data.stats.length > 0;
-    const hasPeriods = Array.isArray(data?.periods) && data.periods.length > 0;
-    const halfStats = data?.stats_halves;
-    const hasHalfStats = Boolean(halfStats && typeof halfStats === 'object' &&
-      Object.values(halfStats).some(value =>
-        Array.isArray(value) ? value.length > 0 :
-          Boolean(value && typeof value === 'object' && Object.keys(value).length > 0)
-      ));
-    if (hasRows || hasPeriods || hasHalfStats) {
+    // Health status must use the same recursive parser as predictions.
+    // Some provider responses wrap or rename the stats collection; checking
+    // only top-level stats/periods arrays can falsely report an empty payload.
+    if (hasRecognizedPitchStats(data, match)) {
       providerStatus.pitchStats = 'ok';
       providerStatus.pitchStatsOk += 1;
     } else {
@@ -4094,6 +4095,7 @@ module.exports = {
   buildPitchApiTable,
   localAiReply,
   predictHalfMarkets,
+  hasRecognizedPitchStats,
   liveEventShareAdjustment,
   contextualTotalGoalAdjustment,
   leagueStrengthTotalAdjustment,
