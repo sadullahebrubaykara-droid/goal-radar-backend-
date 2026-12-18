@@ -2844,6 +2844,25 @@ function sameFixtureTeams(a, b) {
   return ah === bh && aa === ba;
 }
 
+function findBackupFixtureMatch(candidates, normalized, currentTime = Date.now()) {
+  const start = startOf(normalized);
+  const eligible = candidates.filter(candidate => {
+    if (!sameFixtureTeams(candidate, normalized)) return false;
+    const oldStart = startOf(candidate);
+    if (start != null && oldStart != null) {
+      return Math.abs(start - oldStart) <= 6 * 60 * 60 * 1000;
+    }
+    if (start == null && oldStart != null) {
+      return Math.abs(currentTime - oldStart) <= 24 * 60 * 60 * 1000;
+    }
+    // If either kickoff is missing, retain the candidate only when the
+    // team pair is unique. Ambiguous same-team fixtures must never be merged.
+    return true;
+  });
+
+  return eligible.length === 1 ? eligible[0] : null;
+}
+
 function mergeBackupMatch(raw, provider) {
   const normalized = normalizeMatch({ ...raw, __provider: provider });
   if (!normalized || !normalized.home || !normalized.away) return null;
@@ -2854,16 +2873,7 @@ function mergeBackupMatch(raw, provider) {
   normalized.providerLeagueIds = { ...(normalized.providerLeagueIds || {}) };
   normalized.providerTeamIds = { ...(normalized.providerTeamIds || {}) };
   normalized.sources = [provider];
-  const start = startOf(normalized);
-  let old = null;
-  for (const candidate of matches.values()) {
-    if (!sameFixtureTeams(candidate, normalized)) continue;
-    const oldStart = startOf(candidate);
-    if (start != null && oldStart != null && Math.abs(start - oldStart) > 6 * 60 * 60 * 1000) continue;
-    if (start == null && oldStart != null && Math.abs(Date.now() - oldStart) > 24 * 60 * 60 * 1000) continue;
-    old = candidate;
-    break;
-  }
+  const old = findBackupFixtureMatch([...matches.values()], normalized);
   if (old) {
     const sources = [...new Set([...(old.sources || [old.provider || 'pitchapi']), provider])];
     const providerMatchIds = { ...(old.providerMatchIds || {}), [provider]: providerId };
@@ -4765,6 +4775,7 @@ module.exports = {
   normalizeMatch,
   teamMatchKey,
   sameFixtureTeams,
+  findBackupFixtureMatch,
   parseClock,
   dateInTimeZone,
   normalizeGoalApiStats,
