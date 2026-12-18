@@ -24,7 +24,7 @@ const SUPABASE_SERVICE_ROLE_KEY = String(
 const FIXTURE_MS = 180000;
 // Canlı skor/gol kontrolü: her turdan sonra en fazla 15 sn bekle.
 // Çok sayıda canlı maçta PitchAPI istek limiti nedeniyle tur daha uzun sürebilir.
-const LIVE_MS = 15000;
+const LIVE_MS = 10000;
 const PREMATCH_MS = 900000;
 // 15,000/day plan: leave a safety reserve and cap average provider traffic
 // at about 8.6 requests/minute (12,343/day at a continuous 7-second gap).
@@ -2439,7 +2439,9 @@ async function fetchPitchApiStats(match) {
     providerStatus.pitchStatsErrors += 1;
     console.warn('PitchAPI maç istatistiği alınamadı:', providerId,
       error.status || 'network_error', error.message);
-    return cached?.data || null;
+    // Never feed an old cached statistics payload into a fresh prediction after a provider error.
+    // Missing current stats must make the market unavailable rather than silently reuse stale values.
+    return null;
   }
 }
 
