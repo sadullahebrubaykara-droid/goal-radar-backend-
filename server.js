@@ -807,6 +807,14 @@ function toNumber(value) {
     return Number.isFinite(value) ? value : null;
   }
 
+  // PitchAPI ve bazı yedek sağlayıcılar takım değerlerini
+  // { value: 8 }, { total: 8 } veya { value: "57%" } biçiminde döndürür.
+  // Nesneyi doğrudan Number'a çevirmek null üretir ve tüm gol pazarlarını kapatır.
+  if (value && typeof value === 'object') {
+    const nested = pick(value.value, value.total, value.amount, value.raw, value.display);
+    return nested == null || nested === value ? null : toNumber(nested);
+  }
+
   if (typeof value !== 'string') return null;
 
   const match = value.match(/-?\d+(?:[.,]\d+)?/);
