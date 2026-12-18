@@ -2428,6 +2428,15 @@ function normalizeGoalApiStats(payload, match, requestedHalf = 0) {
         const childSide = normalizedKey === 'home' ? 'home'
           : normalizedKey === 'away' ? 'away' : side;
         walk(child, childSide, depth + 1);
+      } else {
+        // Also accept team-grouped objects such as { home: { shots: 4 } }.
+        const stat = Object.keys(STAT_NAMES).find(name =>
+          STAT_NAMES[name].includes(squash(key))
+        );
+        const value = toNumber(child);
+        if (side && stat && value != null) {
+          rows.push({ key: STAT_NAMES[stat][0], value, side });
+        }
       }
     }
   }
