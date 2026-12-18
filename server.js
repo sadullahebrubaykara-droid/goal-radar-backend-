@@ -52,8 +52,8 @@ const LIVE = [
 ];
 
 const matches = new Map();
-// PitchAPI Free live snapshots are capped at 60 requests/minute.
-// Keep a rolling safety budget below the provider limit.
+// Reserve most of the daily quota for fixtures and statistics.
+// Live snapshots are capped at six/minute; the global request gap applies to all PitchAPI calls.
 const liveRequestTimestamps = [];
 const analyses = new Map();
 const completed = new Map();
@@ -3395,7 +3395,10 @@ app.get('/health', (req, res) => {
     pitchapi_configured: Boolean(API_KEY),
     pitchapi_fixtures: providerStatus.pitchFixtures,
     pitchapi_requests_today: pitchApiCallsToday,
-    pitchapi_daily_budget_target: 13500,
+    pitchapi_daily_safe_target: 13500,
+    pitchapi_daily_rate_ceiling_estimate: 12343,
+    pitchapi_live_requests_per_minute: LIVE_REQUESTS_PER_MINUTE,
+    pitchapi_request_gap_ms: REQUEST_GAP_MS,
     providers: {
       pitchapi: API_KEY ? 'configured' : 'missing_key',
       goal_api: providerStatus.goal,
