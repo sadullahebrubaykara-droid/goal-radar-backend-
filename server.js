@@ -1276,7 +1276,13 @@ function predictHalfMarkets(stats, m, half) {
     // Existing six weights remain the base. Live event context is a separate,
     // tightly bounded adjustment and never invents missing event values.
     const eventAdjustment = liveEventShareAdjustment(stats);
-    const homeShare = Math.max(0, Math.min(1, baseHomeShare + eventAdjustment));
+    const leagueShareAdjustment = Number.isFinite(Number(stats.leagueStrengthShareAdjustment))
+      ? Math.max(-0.04, Math.min(0.04, Number(stats.leagueStrengthShareAdjustment)))
+      : 0;
+    const combinedShareAdjustment = Math.max(-0.15, Math.min(
+      0.15, eventAdjustment + leagueShareAdjustment
+    ));
+    const homeShare = Math.max(0, Math.min(1, baseHomeShare + combinedShareAdjustment));
     const totalHazard = -Math.log(Math.max(1e-9, 1 - totalProbability));
     const homeProbability = 1 - Math.exp(-totalHazard * homeShare);
     const awayProbability = 1 - Math.exp(-totalHazard * (1 - homeShare));
@@ -1298,8 +1304,10 @@ function predictHalfMarkets(stats, m, half) {
         olmaz: Math.round((100 - olur) * 10) / 10,
         remainingMinutes: remaining,
         method: sideLabel + ' • ' + method +
-          (eventAdjustment !== 0 ? ' + canlı olay düzeltmesi' : ''),
+          (eventAdjustment !== 0 ? ' + canlı olay düzeltmesi' : '') +
+          (leagueShareAdjustment !== 0 ? ' + lig durumu düzeltmesi' : ''),
         eventAdjustment: Math.round(eventAdjustment * 1000) / 1000,
+        leagueShareAdjustment: Math.round(leagueShareAdjustment * 1000) / 1000,
         independentMarket: true,
         provisional: true,
         calibrated: false
