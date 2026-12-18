@@ -2573,7 +2573,9 @@ function teamMatchKey(value) {
     .toLowerCase()
     .replace(/&/g, 'and')
     .replace(/\\b(football club|fc|cf|sc|afc|club|calcio|fk|sk)\\b/g, '')
-    .replace(/[^a-z0-9]/g, '');
+    .replace(/[^a-z0-9]/g, '')
+    // Turkish provider feeds may spell the same club as Amedspor or Amed Sport.
+    .replace(/sport$/, 'spor');
 }
 
 function sameFixtureTeams(a, b) {
