@@ -5092,6 +5092,7 @@ if (require.main === module) {
 
 module.exports = {
   normalizeMatch,
+  parsePitchSseFrame,
   teamMatchKey,
   sameFixtureTeams,
   findBackupFixtureMatch,

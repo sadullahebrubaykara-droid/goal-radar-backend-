@@ -1966,3 +1966,13 @@ test('GOAL ve SportAPI normalizasyonu sağlayıcı istatistik zamanını korur',
   });
   assert.equal(sport.providerUpdatedAt, updatedAt);
 });
+
+
+test('PitchAPI SSE snapshot olayı CRLF ve çok satırlı data alanlarını doğru ayrıştırır', () => {
+  const { parsePitchSseFrame } = require('../server');
+  const parsed = parsePitchSseFrame(
+    'event: snapshot\\r\\ndata: {"minute":45}\\r\\n\\r\\n'
+  );
+  assert.equal(parsed.event, 'snapshot');
+  assert.equal(parsed.data, '{"minute":45}');
+});
