@@ -981,6 +981,24 @@ test('korner ve kart olayları ilk ve ikinci yarının ev/deplasman pazarlarına
 });
 
 
+test('istatistik ayrıştırıcı genel anahtar yerine geçerli sağlayıcı etiketini bulur', () => {
+  const { summarizeMatchStats } = require('../server');
+  const m = match('provider-label-fallback');
+  const summary = summarizeMatchStats([{
+    stats: [
+      { key: 'stat_17', name: 'Total Shots', home: 9, away: 4 },
+      { key: 'metric_2', type: { id: 8, name: 'Corners' }, home: 6, away: 2 },
+      { key: 'unknown', stat_name: 'Expected Goals', home: 1.25, away: 0.45 }
+    ]
+  }], m);
+  assert.equal(summary.shotsHome, 9);
+  assert.equal(summary.shotsAway, 4);
+  assert.equal(summary.cornersHome, 6);
+  assert.equal(summary.cornersAway, 2);
+  assert.equal(summary.xgHome, 1.25);
+  assert.equal(summary.xgAway, 0.45);
+});
+
 test('PitchAPI sağlık kontrolü istatistikleri iç içe sağlayıcı yanıtlarında da tanır', () => {
   const { hasRecognizedPitchStats } = require('../server');
 
