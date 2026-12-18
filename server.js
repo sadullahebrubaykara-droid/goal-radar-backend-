@@ -1781,6 +1781,57 @@ function calibrationSummary() {
   };
 }
 
+function performanceSummary(history = predictionHistory) {
+  const eligible = history.filter(row =>
+    typeof row.outcome === 'boolean' &&
+    ['first_half_total', 'second_half_total'].includes(row.predictionType) &&
+    row.matchId != null &&
+    Number.isFinite(Number(row.probability))
+  );
+  // Keep the latest observation separately for each match and market.
+  // Averaging every five-minute snapshot hides market-level errors and
+  // lets frequently refreshed fixtures dominate the report.
+  const latest = new Map();
+  for (const row of eligible) {
+    const key = String(row.matchId) + ':' + row.predictionType;
+    const minute = Math.max(0, Number(row.minute || 0)) +
+      Math.max(0, Number(row.addedMinute || 0)) / 10;
+    const timestamp = Date.parse(row.resolvedAt || row.createdAt || '') || 0;
+    const previous = latest.get(key);
+    if (!previous || minute > previous.minute ||
+        (minute === previous.minute && timestamp > previous.timestamp)) {
+      latest.set(key, { row, minute, timestamp });
+    }
+  }
+  const rows = [...latest.values()].map(item => item.row);
+  const marketRows = rows.map(row => ({
+    probability: Number(row.probability),
+    success: (Number(row.probability) >= 50) === row.outcome,
+    brier: ((Number(row.probability) / 100) - (row.outcome ? 1 : 0)) ** 2
+  }));
+  const buckets = [0, 20, 40, 60, 80].map(from => {
+    const bucket = marketRows.filter(row =>
+      row.probability >= from &&
+      (from === 80 ? row.probability <= 100 : row.probability < from + 20)
+    );
+    return {
+      range: `${from}-${from + 20}`,
+      count: bucket.length,
+      actual_percent: bucket.length
+        ? Math.round(1000 * bucket.filter(row => row.success).length / bucket.length) / 10
+        : null
+    };
+  });
+  return {
+    count: rows.length,
+    resolvedMarkets: eligible.length,
+    brier: marketRows.length
+      ? marketRows.reduce((sum, row) => sum + row.brier, 0) / marketRows.length
+      : null,
+    buckets
+  };
+}
+
 function pushBounded(list, item, limit = HISTORY_LIMIT) {
   list.push(item);
 
@@ -3521,51 +3572,7 @@ app.get('/api/calibration', (req, res) => {
 });
 
 app.get('/api/performance', (req, res) => {
-  const rows = predictionHistory.filter(r =>
-    r.outcome !== null &&
-    ['first_half_total', 'second_half_total'].includes(r.predictionType)
-  );
-  const grouped = new Map();
-  for (const row of rows) {
-    if (!grouped.has(row.matchId)) grouped.set(row.matchId, []);
-    grouped.get(row.matchId).push(row);
-  }
-  const matchRows = [...grouped.values()].map(group => ({
-    probability: group.reduce((sum, row) => sum + Number(row.probability || 0), 0) / group.length,
-    success: group.every(row =>
-      (Number(row.probability) >= 50) === Boolean(row.outcome)
-    ),
-    brier: group.reduce((sum, row) =>
-      sum + ((Number(row.probability) / 100) - (row.outcome ? 1 : 0)) ** 2, 0
-    ) / group.length
-  }));
-
-  const buckets = [0, 20, 40, 60, 80].map(from => {
-    const bucket = matchRows.filter(row =>
-      row.probability >= from &&
-      (from === 80 ? row.probability <= 100 : row.probability < from + 20)
-    );
-    return {
-      range: `${from}-${from + 20}`,
-      count: bucket.length,
-      actual_percent: bucket.length
-        ? Math.round(1000 * bucket.filter(row => row.success).length / bucket.length) / 10
-        : null
-    };
-  });
-
-  const brier = matchRows.length
-    ? matchRows.reduce((sum, row) => sum + row.brier, 0) / matchRows.length
-    : null;
-
-  res.json({
-    success: true,
-    count: matchRows.length,
-    resolvedMarkets: rows.length,
-    brier,
-    buckets,
-    persistence: persistenceMode()
-  });
+  res.json({ success: true, ...performanceSummary() });
 });
 
 // Yapay zekâ servis durumunu Android uygulamasına bildirir.
@@ -4590,6 +4597,7 @@ module.exports = {
   leagueStrengthTotalAdjustment,
   leagueStrengthShareAdjustment,
   calibratePrediction,
+  performanceSummary,
   calibrationSummary,
   summarizeMatchStats,
   currentHalf,
