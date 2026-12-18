@@ -498,7 +498,7 @@ test('eksik takım istatistiği sıfır kabul edilerek sahte gol payı üretmez'
     xgAway: 1
   }, match('missing-home-split', 0, 0, 30), 1);
 
-  assert.equal(prediction.total.available, true);
+  assert.equal(prediction.total.available, false);
   assert.equal(prediction.home.available, false);
   assert.equal(prediction.away.available, false);
 });
@@ -1036,7 +1036,7 @@ test('performans raporu aynı maçın her pazarında yalnızca son tahmini sayar
   const summary = performanceSummary(rows);
   assert.equal(summary.count, 2);
   assert.equal(summary.resolvedMarkets, 3);
-  assert.equal(summary.brier, 0.25);
+  assert.ok(Math.abs(summary.brier - 0.25) < 1e-12);
   assert.equal(summary.buckets[3].count, 1);
   assert.equal(summary.buckets[3].actual_percent, 0);
   assert.equal(summary.buckets[4].count, 1);
