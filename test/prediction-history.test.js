@@ -150,6 +150,40 @@ test('ilk yarı gol tahmini devre arasındaki toplam skorla çözülür', () => 
   assert.equal(predictionHistory[0].outcome, true);
 });
 
+test('altı pazarın tamamı kendi devre ve takım skoruyla ayrı çözülür', () => {
+  resetHistory();
+  const m = match('six-market-resolution', 1, 1, 70);
+  const markets = [
+    ['first_half_total', 1, 2, true],
+    ['first_half_home', 0, 1, true],
+    ['first_half_away', 1, 1, false],
+    ['second_half_total', 0, 1, true],
+    ['second_half_home', 0, 0, false],
+    ['second_half_away', 0, 1, true]
+  ];
+
+  for (const [type, baseline, finalScore, expected] of markets) {
+    saveSnapshot(m, type, { available: true, olur: 60 }, baseline);
+    resolvePredictions(m.id, type, finalScore);
+    const row = predictionHistory.find(item => item.predictionType === type);
+    assert.equal(row.outcome, expected, type);
+  }
+});
+
+test('eksik veya bozuk dönem bitiş skoru tahmini yanlışlıkla olmaz diye çözmez', () => {
+  resetHistory();
+  saveSnapshot(match('missing-final-score'), 'first_half_total', {
+    available: true,
+    olur: 60
+  }, 0);
+
+  resolvePredictions('missing-final-score', 'first_half_total', null);
+  resolvePredictions('missing-final-score', 'first_half_total', 'not-a-score');
+
+  assert.equal(predictionHistory[0].outcome, null);
+  assert.equal(predictionHistory[0].resolvedAt, undefined);
+});
+
 test('toplam gol olasılığı ayrı, ev/deplasman takım payları gol olursa birbirini tamamlar', () => {
   const prediction = require('../server').predictHalfMarkets({
     xg: 2,
