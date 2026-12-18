@@ -4525,7 +4525,7 @@ app.get('/api/debug/pitch/:id', requireAdmin, async (req, res) => {
   res.json({ live, stats });
 });
 // ============================================
-// GOL PUSULA - ANDROID API UYUMLULUK KATMANI
+// GOL RADAR - ANDROID API UYUMLULUK KATMANI
 // Mevcut PitchAPI ve tahmin sistemini değiştirmez.
 // ============================================
 
