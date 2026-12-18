@@ -51,6 +51,26 @@ test('PitchAPI season results produce a points table and last-five form', () => 
   assert.equal(table[2].points, 1);
 });
 
+test('GOAL API generic provider keys do not hide nested statistic labels', () => {
+  const { normalizeGoalApiStats, summarizeMatchStats } = require('../server');
+  const normalized = normalizeGoalApiStats({
+    match: {
+      fullTime: [
+        { key: 'metric_1', name: 'Total Shots', home: 8, away: 3 },
+        { key: 'metric_2', type: { key: 'type_8', name: 'Corners' }, home: 5, away: 2 },
+        { key: 'metric_3', stat_name: 'Expected Goals', home: 1.1, away: 0.4 }
+      ]
+    }
+  }, match('goal-generic-labels'), 0);
+  const summary = summarizeMatchStats([normalized]);
+  assert.equal(summary.shotsHome, 8);
+  assert.equal(summary.shotsAway, 3);
+  assert.equal(summary.cornersHome, 5);
+  assert.equal(summary.cornersAway, 2);
+  assert.equal(summary.xgHome, 1.1);
+  assert.equal(summary.xgAway, 0.4);
+});
+
 test('GOAL API fullTime home-away statistics payload is normalized into team splits', () => {
   const { normalizeGoalApiStats, summarizeMatchStats } = require('../server');
   const m = match('goal-pair-payload');
