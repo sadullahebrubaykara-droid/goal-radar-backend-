@@ -2937,7 +2937,13 @@ function normalizeGoalApiStats(payload, match, requestedHalf = 0) {
   if (firstRows.length) periods.push({ period: 'FirstHalf', stats: firstRows });
   if (secondRows.length) periods.push({ period: 'SecondHalf', stats: secondRows });
   if (overallRows.length) {
-    return { stats: overallRows, periods };
+    return {
+      ...(providerTimestamp === undefined ? {} : {
+        providerUpdatedAt: providerTimestamp == null ? 'invalid' : new Date(providerTimestamp).toISOString()
+      }),
+      stats: overallRows,
+      periods
+    };
   }
 
   function walk(node, inheritedSide = '', depth = 0) {

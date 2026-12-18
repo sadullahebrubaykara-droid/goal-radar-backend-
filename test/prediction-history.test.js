@@ -794,7 +794,7 @@ test('tek devre istatistiği varsa maç toplamı eksik devre verisinin yerine ku
 
 test('maç 90+7 uzatmadayken kalan maç tahmini kapanmaz', () => {
   const prediction = predictRemainingMatch(
-    { xg: 1.1 },
+    { xg: 1.1, shotsOnTarget: 3, shots: 8 },
     { ...match('stoppage-1', 1, 0, 90), addedMinute: 7 }
   );
 
