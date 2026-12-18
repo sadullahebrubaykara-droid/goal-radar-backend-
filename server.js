@@ -924,7 +924,10 @@ function halfStats(sources, half, match = null) {
     xg: null, xgHome: null, xgAway: null,
     dangerousAttacks: null, dangerousAttacksHome: null, dangerousAttacksAway: null,
     attacks: null, attacksHome: null, attacksAway: null,
-    possession: null, possessionHome: null, possessionAway: null
+    possession: null, possessionHome: null, possessionAway: null,
+    corners: null, cornersHome: null, cornersAway: null,
+    yellowCards: null, yellowCardsHome: null, yellowCardsAway: null,
+    redCards: null, redCardsHome: null, redCardsAway: null
   };
 
   for (const source of sources) {
@@ -939,7 +942,10 @@ function halfStats(sources, half, match = null) {
     const found = {};
     extractStats(node, found, '', 0, match);
 
-    for (const stat of ['shots', 'shotsOnTarget', 'xg', 'dangerousAttacks', 'attacks', 'possession']) {
+    for (const stat of [
+      'shots', 'shotsOnTarget', 'xg', 'dangerousAttacks', 'attacks',
+      'possession', 'corners', 'yellowCards', 'redCards'
+    ]) {
       const home = found[stat + 'Home'];
       const away = found[stat + 'Away'];
       if (home != null) out[stat + 'Home'] = home;
@@ -968,7 +974,10 @@ function marketStatsForHalf(sources, match, half) {
       'xg', 'xgHome', 'xgAway',
       'dangerousAttacks', 'dangerousAttacksHome', 'dangerousAttacksAway',
       'attacks', 'attacksHome', 'attacksAway',
-      'possession', 'possessionHome', 'possessionAway']) {
+      'possession', 'possessionHome', 'possessionAway',
+      'corners', 'cornersHome', 'cornersAway',
+      'yellowCards', 'yellowCardsHome', 'yellowCardsAway',
+      'redCards', 'redCardsHome', 'redCardsAway']) {
       if (result[key] == null && overall[key] != null) {
         result[key] = overall[key];
       }
@@ -986,7 +995,10 @@ function marketStatsForHalf(sources, match, half) {
         'xg', 'xgHome', 'xgAway',
         'dangerousAttacks', 'dangerousAttacksHome', 'dangerousAttacksAway',
         'attacks', 'attacksHome', 'attacksAway',
-        'possession', 'possessionHome', 'possessionAway']) {
+        'possession', 'possessionHome', 'possessionAway',
+      'corners', 'cornersHome', 'cornersAway',
+      'yellowCards', 'yellowCardsHome', 'yellowCardsAway',
+      'redCards', 'redCardsHome', 'redCardsAway']) {
         if (result[key] == null &&
             overall[key] != null &&
             atHalfTime[key] != null) {
