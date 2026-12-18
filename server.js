@@ -1280,22 +1280,34 @@ function predictHalfMarkets(stats, m, half) {
 function calibratePrediction(pred, predictionType) {
   if (!pred?.available) return pred;
 
-  const resolved = predictionHistory.filter(row =>
-    row.predictionType === predictionType &&
-    row.outcome !== null &&
-    Number.isFinite(Number(row.probability))
-  );
-  const nearby = resolved.filter(row =>
-    Math.abs(Number(row.probability) - Number(pred.olur)) <= 10
-  );
+  // A match creates several snapshots during play. They are not independent
+  // calibration samples: count at most one resolved forecast per match/market.
+  const closestByMatch = new Map();
+  for (const row of predictionHistory) {
+    if (row.predictionType !== predictionType ||
+        row.outcome === null ||
+        !Number.isFinite(Number(row.probability)) ||
+        !row.matchId) continue;
+    const distance = Math.abs(Number(row.probability) - Number(pred.olur));
+    const previous = closestByMatch.get(String(row.matchId));
+    const timestamp = Date.parse(row.createdAt || '') || 0;
+    const previousTimestamp = previous ? (Date.parse(previous.createdAt || '') || 0) : -1;
+    if (!previous || distance < previous.distance ||
+        (distance === previous.distance && timestamp > previousTimestamp)) {
+      closestByMatch.set(String(row.matchId), { row, distance });
+    }
+  }
+  const nearby = [...closestByMatch.values()]
+    .filter(item => item.distance <= 10)
+    .map(item => item.row);
 
-  // Az örneklemle modeli aşırı oynatma: en az 20 tamamlanmış örnek gerekir.
+  // Require 20 different completed matches in this probability band.
   if (nearby.length < 20) {
     return {
       ...pred,
       calibrated: false,
       calibrationSamples: nearby.length,
-      calibrationNotice: 'Kalibrasyon için en az 20 benzer sonuç bekleniyor.'
+      calibrationNotice: 'Kalibrasyon için en az 20 farklı tamamlanmış maç bekleniyor.'
     };
   }
 
@@ -1321,11 +1333,25 @@ function calibrationSummary() {
     'first_half_total', 'first_half_home', 'first_half_away',
     'second_half_total', 'second_half_home', 'second_half_away'
   ];
-  const rows = predictionHistory.filter(row =>
-    row.outcome !== null &&
-    marketTypes.includes(row.predictionType) &&
-    Number.isFinite(Number(row.probability))
-  );
+  // Evaluate one latest resolved snapshot per match and market. Counting
+  // every five-minute snapshot would inflate the sample size and accuracy.
+  const latestByMatchMarket = new Map();
+  for (const row of predictionHistory) {
+    if (row.outcome === null ||
+        !marketTypes.includes(row.predictionType) ||
+        !Number.isFinite(Number(row.probability)) ||
+        !row.matchId) continue;
+    const key = String(row.matchId) + ':' + row.predictionType;
+    const previous = latestByMatchMarket.get(key);
+    const timestamp = Date.parse(row.createdAt || '') || 0;
+    const previousTimestamp = previous
+      ? (Date.parse(previous.createdAt || '') || 0)
+      : -1;
+    if (!previous || timestamp > previousTimestamp) {
+      latestByMatchMarket.set(key, row);
+    }
+  }
+  const rows = [...latestByMatchMarket.values()];
   const byMatch = new Map();
   const byMarket = {};
   for (const type of marketTypes) {
@@ -1814,20 +1840,42 @@ async function backupRequest(url, headers, label) {
 async function fetchPitchApiStats(match) {
   const providerId = String(match.providerMatchIds?.pitchapi || match.providerMatchId || match.id);
   if (!providerId) return null;
+
+  // Live fixtures are refreshed no more than once per minute per match.
+  // This keeps stats + live fallback comfortably below PitchAPI's free live cap.
   const cached = pitchApiStatsCache.get(providerId);
-  if (cached && Date.now() - cached.at < 30 * 1000) return cached.data;
-  try {
-    const data = await pitchGet('/matches/' + enc(providerId) + '/stats');
-    pitchApiStatsCache.set(providerId, { at: Date.now(), data });
-    const hasRows = Array.isArray(data?.stats) && data.stats.length > 0;
-    const hasPeriods = Array.isArray(data?.periods) && data.periods.length > 0;
-    const halfStats = data?.stats_halves;
-    const hasHalfStats = Boolean(halfStats && typeof halfStats === 'object' &&
-      Object.values(halfStats).some(value =>
+  if (cached && Date.now() - cached.at < 60 * 1000) return cached.data;
+
+  const hasStatistics = data => {
+    if (!data || typeof data !== 'object') return false;
+    const hasRows = Array.isArray(data.stats) && data.stats.length > 0;
+    const hasPeriods = Array.isArray(data.periods) && data.periods.length > 0;
+    const halves = data.stats_halves;
+    const hasHalfStats = Boolean(halves && typeof halves === 'object' &&
+      Object.values(halves).some(value =>
         Array.isArray(value) ? value.length > 0 :
           Boolean(value && typeof value === 'object' && Object.keys(value).length > 0)
       ));
-    if (hasRows || hasPeriods || hasHalfStats) {
+    return hasRows || hasPeriods || hasHalfStats;
+  };
+
+  try {
+    let data = await pitchGet('/matches/' + enc(providerId) + '/stats');
+
+    // PitchAPI's stats endpoint can return an empty envelope for a live match.
+    // Its live endpoint contains the current snapshot and half-specific stats.
+    if (!hasStatistics(data) && isLive(match)) {
+      try {
+        const liveData = await pitchGet('/matches/' + enc(providerId) + '/live');
+        if (hasStatistics(liveData)) data = liveData;
+      } catch (liveError) {
+        console.warn('PitchAPI canlı istatistik yedeği alınamadı:', providerId,
+          liveError.status || 'network_error', liveError.message);
+      }
+    }
+
+    pitchApiStatsCache.set(providerId, { at: Date.now(), data });
+    if (hasStatistics(data)) {
       providerStatus.pitchStats = 'ok';
       providerStatus.pitchStatsOk += 1;
     } else {
@@ -2713,11 +2761,13 @@ app.get('/api/matches', (req, res) => {
 });
 
 app.get('/api/matches/today', (req, res) => {
-  let timeZone = String(req.query.tz || 'UTC');
+  // The daily list follows Türkiye local midnight by default. Clients may
+  // override the timezone explicitly using a valid IANA timezone.
+  let timeZone = String(req.query.tz || 'Europe/Istanbul');
   try {
     new Intl.DateTimeFormat('en-US', { timeZone }).format(new Date());
   } catch {
-    timeZone = 'UTC';
+    timeZone = 'Europe/Istanbul';
   }
 
   const localDate = value => {
@@ -2734,16 +2784,48 @@ app.get('/api/matches/today', (req, res) => {
   };
   const today = localDate(Date.now());
 
-  const list = [...matches.values()].filter(
+  const activeToday = [...matches.values()].filter(
     m => !m.kickoff || localDate(m.kickoff) === today
+  ).map(matchView);
+
+  // Completed matches are persisted in goal_radar_results and restored into
+  // resultHistory on startup. Use finished_at (not kickoff) for the daily
+  // results tab so matches ending after midnight are assigned to the day
+  // they actually finished. Historical rows remain stored for later review.
+  const completedToday = resultHistory
+    .filter(result => localDate(result.finishedAt) === today)
+    .map(result => ({
+      id: String(result.matchId),
+      home: result.home,
+      away: result.away,
+      league: result.league || '',
+      homeScore: result.homeScore,
+      awayScore: result.awayScore,
+      status: result.status || 'FT',
+      live: false,
+      minute: 0,
+      kickoff: null,
+      finishedAt: result.finishedAt,
+      statistics: result.statistics || null
+    }));
+
+  const byId = new Map();
+  for (const match of [...activeToday, ...completedToday]) {
+    byId.set(String(match.id), match);
+  }
+  const list = [...byId.values()].sort(
+    (a, b) => Date.parse(a.kickoff || a.finishedAt || 0) -
+      Date.parse(b.kickoff || b.finishedAt || 0)
   );
 
   res.json({
     success: true,
     total: list.length,
+    live: list.filter(m => m.live).length,
+    completed: completedToday.length,
     time_zone: timeZone,
     local_date: today,
-    matches: list.map(matchView)
+    matches: list
   });
 });
 
