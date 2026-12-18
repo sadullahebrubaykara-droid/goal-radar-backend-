@@ -1208,9 +1208,20 @@ function predictHalfMarkets(stats, m, half) {
           ? shots * 0.10
           : null);
 
-  const totalProbability = totalXg == null
+  const baseTotalProbability = totalXg == null
     ? null
     : poissonGoalProbability(totalXg, elapsed, remaining);
+  const totalContextAdjustment = contextualTotalGoalAdjustment(stats);
+  // Apply contextual signals to the total-goal hazard, not by adding raw
+  // percentage points. The base xG/shot model and its six weights stay intact.
+  const totalHazardMultiplier = Math.max(0.85,
+    Math.min(1.15, 1 + totalContextAdjustment));
+  const totalProbability = baseTotalProbability == null
+    ? null
+    : 1 - Math.exp(
+        -(-Math.log(Math.max(1e-9, 1 - baseTotalProbability))) *
+          totalHazardMultiplier
+      );
   const total = totalProbability == null
     ? unavailable('Bu devre için gerçek şut/xG verisi yok.')
     : (() => {
@@ -1439,6 +1450,143 @@ function playerStrengthShareAdjustment(playerStats, lineups, match) {
   const difference = homeRating - awayRating;
   return Math.max(-0.025, Math.min(0.025, difference * 0.008));
 }
+
+function contextualTotalGoalAdjustment(stats) {
+  if (!stats || typeof stats !== 'object') return 0;
+  let adjustment = 0;
+
+  // League position and recent form describe the strength of both teams
+  // together. Missing either team's value means this component is omitted.
+  const leagueStrength = Number(stats.leagueStrengthTotalAdjustment);
+  if (Number.isFinite(leagueStrength)) {
+    adjustment += Math.max(-0.04, Math.min(0.04, leagueStrength));
+  }
+
+  // Player-quality component is supplied only when both squads have usable
+  // minutes-weighted ratings; unknown ratings are never treated as zero.
+  const playerStrength = Number(stats.playerStrengthTotalAdjustment);
+  if (Number.isFinite(playerStrength)) {
+    adjustment += Math.max(-0.04, Math.min(0.04, playerStrength));
+  }
+
+  const finite = value => {
+    if (value == null || value === '') return null;
+    const n = Number(value);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  };
+  const homeCorners = finite(stats.cornersHome);
+  const awayCorners = finite(stats.cornersAway);
+  if (homeCorners != null && awayCorners != null) {
+    // More combined corners indicate sustained attacking pressure.
+    const cornerDelta = homeCorners + awayCorners - 4;
+    adjustment += Math.max(-3, Math.min(3, cornerDelta)) * 0.01;
+  }
+
+  const homeYellow = finite(stats.yellowCardsHome);
+  const awayYellow = finite(stats.yellowCardsAway);
+  if (homeYellow != null && awayYellow != null) {
+    // High combined yellow-card counts modestly reduce the attacking tempo.
+    const excessCards = Math.max(0, homeYellow + awayYellow - 3);
+    adjustment -= Math.min(3, excessCards) * 0.005;
+  }
+
+  // Red cards and one-sided card counts affect the team-share calculation;
+  // their net effect on total goals is ambiguous, so they are not guessed here.
+  return Math.max(-0.10, Math.min(0.10, adjustment));
+}
+
+
+function leagueStrengthTotalAdjustment(standings, homeName, awayName) {
+  if (!Array.isArray(standings) || standings.length < 2) return 0;
+  const find = name => standings.find(row =>
+    teamMatchKey(row?.team?.name || row?.team_name || row?.name) === teamMatchKey(name)
+  );
+  const home = find(homeName);
+  const away = find(awayName);
+  if (!home || !away) return 0;
+
+  const formScore = value => {
+    const form = String(value || '').toUpperCase().replace(/[^WDL]/g, '').slice(-5);
+    if (!form) return null;
+    return [...form].reduce((sum, result) =>
+      sum + (result === 'W' ? 1 : result === 'D' ? 0.5 : 0), 0) / form.length;
+  };
+  const forms = [
+    formScore(home.formGuide || home.form || home.recent_form),
+    formScore(away.formGuide || away.form || away.recent_form)
+  ];
+  const formAdjustment = forms.every(Number.isFinite)
+    ? ((forms[0] + forms[1]) / 2 - 0.5) * 0.04
+    : 0;
+
+  const position = row => Number(row.position ?? row.overallLeaguePosition);
+  const positions = [position(home), position(away)];
+  const positionAdjustment = positions.every(value =>
+    Number.isFinite(value) && value > 0
+  )
+    ? (0.5 - ((positions[0] + positions[1]) / 2 - 1) /
+        Math.max(1, standings.length - 1)) * 0.04
+    : 0;
+  return Math.max(-0.04, Math.min(0.04, formAdjustment + positionAdjustment));
+}
+
+
+function playerStrengthTotalAdjustment(playerStats, match) {
+  if (!playerStats || !match) return 0;
+  const rows = Array.isArray(playerStats) ? playerStats
+    : Array.isArray(playerStats.players) ? playerStats.players
+    : Array.isArray(playerStats.data) ? playerStats.data
+    : [];
+  const teamIds = match.providerTeamIds?.pitchapi || {};
+  const weighted = { home: { sum: 0, minutes: 0 }, away: { sum: 0, minutes: 0 } };
+  const readStats = row => {
+    const found = {};
+    const visit = (node, depth = 0) => {
+      if (!node || typeof node !== 'object' || depth > 10) return;
+      if (Array.isArray(node)) {
+        for (const item of node) visit(item, depth + 1);
+        return;
+      }
+      const key = String(node.key || '').toLowerCase();
+      if (['rating', 'player_rating', 'minutes', 'minutes_played', 'played_minutes'].includes(key)) {
+        found[key] = node.value ?? node.total;
+      }
+      for (const value of Object.values(node)) {
+        if (value && typeof value === 'object') visit(value, depth + 1);
+      }
+    };
+    visit(row);
+    const rating = Number(found.rating ?? found.player_rating);
+    const minutes = Number(found.minutes_played ?? found.minutes ?? found.played_minutes);
+    return Number.isFinite(rating) && Number.isFinite(minutes) && minutes > 0
+      ? { rating, minutes }
+      : null;
+  };
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    const player = row.player || row.participant || row;
+    const team = row.team || row.participant_team || player.team || {};
+    const id = String(team.id ?? row.team_id ?? player.team_id ?? '');
+    const name = team.name || team.title || row.team_name || player.team_name || '';
+    const side = id && id === String(teamIds.home) ? 'home'
+      : id && id === String(teamIds.away) ? 'away'
+      : name && teamMatchKey(name) === teamMatchKey(match.home) ? 'home'
+      : name && teamMatchKey(name) === teamMatchKey(match.away) ? 'away'
+      : '';
+    if (!side) continue;
+    const stat = readStats(row);
+    if (!stat) continue;
+    weighted[side].sum += stat.rating * stat.minutes;
+    weighted[side].minutes += stat.minutes;
+  }
+  if (!weighted.home.minutes || !weighted.away.minutes) return 0;
+  const average = (
+    weighted.home.sum + weighted.away.sum
+  ) / (weighted.home.minutes + weighted.away.minutes);
+  // Provider rating scale is 0-10. Keep its influence small and bounded.
+  return Math.max(-0.04, Math.min(0.04, (average - 6.5) * 0.01));
+}
+
 
 function liveEventShareAdjustment(stats) {
   const finite = value => {
@@ -1900,6 +2048,12 @@ async function analyze(m, live) {
   const playerAdjustment = playerStrengthShareAdjustment(
     cachedDetails?.playerStats, cachedDetails?.lineups, m
   );
+  const leagueTotalAdjustment = leagueStrengthTotalAdjustment(
+    cachedDetails?.standings, m.home, m.away
+  );
+  const playerTotalAdjustment = playerStrengthTotalAdjustment(
+    cachedDetails?.playerStats, m
+  );
 
   const unavailable = reason => ({
     available: false,
@@ -1915,6 +2069,10 @@ async function analyze(m, live) {
   secondHalfStats.leagueStrengthShareAdjustment = leagueAdjustment;
   firstHalfStats.playerStrengthShareAdjustment = playerAdjustment;
   secondHalfStats.playerStrengthShareAdjustment = playerAdjustment;
+  firstHalfStats.leagueStrengthTotalAdjustment = leagueTotalAdjustment;
+  secondHalfStats.leagueStrengthTotalAdjustment = leagueTotalAdjustment;
+  firstHalfStats.playerStrengthTotalAdjustment = playerTotalAdjustment;
+  secondHalfStats.playerStrengthTotalAdjustment = playerTotalAdjustment;
   const firstMarkets = half === 1
     ? predictHalfMarkets(firstHalfStats, m, 1)
     : closedMarket('İlk yarı tahmin dönemi kapandı.');
@@ -4127,6 +4285,9 @@ module.exports = {
   localAiReply,
   predictHalfMarkets,
   liveEventShareAdjustment,
+  contextualTotalGoalAdjustment,
+  leagueStrengthTotalAdjustment,
+  playerStrengthTotalAdjustment,
   playerStrengthShareAdjustment,
   leagueStrengthShareAdjustment,
   calibratePrediction,
