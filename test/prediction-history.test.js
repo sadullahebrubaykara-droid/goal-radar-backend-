@@ -1913,3 +1913,32 @@ test('bildirim yalnızca aynı skor, dakika, devre ve güncel tahmin snapshotı 
     { ...match, providerStale: true }, analysis, payload, currentTime, 1
   ), false);
 });
+
+
+test('sağlayıcının kendi istatistik zaman damgası eski veya geçersizse kaynak tahminden çıkarılır', () => {
+  const { freshStatsSources, extractProviderStatsTimestamp } = require('../server');
+  const now = Date.parse('2026-12-19T12:00:00.000Z');
+  const freshIso = new Date(now - 60000).toISOString();
+  const oldIso = new Date(now - 6 * 60 * 1000).toISOString();
+
+  assert.equal(extractProviderStatsTimestamp({
+    meta: { stats_updated_at: freshIso }
+  }), now - 60000);
+  assert.equal(extractProviderStatsTimestamp({
+    data: { metadata: { updated_at: 'invalid-date' } }
+  }), null);
+
+  const accepted = freshStatsSources([
+    { stats: [{ key: 'xg', value: 1 }], providerUpdatedAt: freshIso },
+    { stats: [{ key: 'shots', value: 8 }] }
+  ], now);
+  assert.equal(accepted.length, 2);
+
+  const filtered = freshStatsSources([
+    { stats: [{ key: 'xg', value: 1 }], providerUpdatedAt: oldIso },
+    { stats: [{ key: 'shots', value: 8 }], providerUpdatedAt: 'invalid' },
+    { stats: [{ key: 'corners', value: 3 }], statsStale: true },
+    { stats: [{ key: 'cards', value: 1 }], providerUpdatedAt: new Date(now + 180000).toISOString() }
+  ], now);
+  assert.equal(filtered.length, 0);
+});

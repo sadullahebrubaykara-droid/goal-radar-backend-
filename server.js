@@ -2548,6 +2548,37 @@ function hasRecognizedPitchStats(data, match = null) {
   return Object.keys(parsed).length > 0;
 }
 
+function extractProviderStatsTimestamp(source) {
+  if (!source || typeof source !== 'object') return undefined;
+  const containers = [
+    source,
+    source.meta,
+    source.metadata,
+    source.stats_metadata,
+    source.data?.meta,
+    source.data?.metadata
+  ].filter(value => value && typeof value === 'object' && !Array.isArray(value));
+  const keys = [
+    'stats_updated_at', 'statsUpdatedAt', 'statistics_updated_at',
+    'statisticsUpdatedAt', 'last_stats_update', 'lastStatsUpdate',
+    'updated_at', 'updatedAt', 'last_updated', 'lastUpdated',
+    'timestamp', 'generated_at', 'generatedAt'
+  ];
+  for (const container of containers) {
+    for (const key of keys) {
+      if (!Object.prototype.hasOwnProperty.call(container, key)) continue;
+      const raw = container[key];
+      if (raw == null || raw === '') return null;
+      const numeric = Number(raw);
+      const parsed = Number.isFinite(numeric) && numeric > 0
+        ? new Date(numeric < 1e12 ? numeric * 1000 : numeric).getTime()
+        : Date.parse(String(raw));
+      return Number.isFinite(parsed) ? parsed : null;
+    }
+  }
+  return undefined;
+}
+
 function markCachedStatsStale(data, cachedAt) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return data;
   return {
@@ -2557,10 +2588,19 @@ function markCachedStatsStale(data, cachedAt) {
   };
 }
 
-function freshStatsSources(sources) {
-  return sources.filter(source =>
-    source && source.statsStale !== true && source.stale !== true
-  );
+function freshStatsSources(sources, currentTime = Date.now()) {
+  return sources.filter(source => {
+    if (!source || source.statsStale === true || source.stale === true) return false;
+    const timestamp = source.providerUpdatedAt != null
+      ? (Date.parse(String(source.providerUpdatedAt)) || null)
+      : extractProviderStatsTimestamp(source);
+    if (timestamp === undefined) return true;
+    // If a provider publishes its own stats timestamp, require it to be recent.
+    // A timestamp over two minutes in the future is invalid clock/data metadata.
+    return timestamp != null &&
+      timestamp <= currentTime + 120000 &&
+      currentTime - timestamp <= 5 * 60 * 1000;
+  });
 }
 
 async function fetchPitchApiStats(match) {
@@ -2664,20 +2704,24 @@ function normalizeGoalApiStats(payload, match, requestedHalf = 0) {
   if (requestedHalf === 1) {
     const firstRows = rowsForPeriod(firstHalf);
     const selectedHalfRows = firstRows.length ? firstRows : rowsForPeriod(fullTime);
+    const timestamp = extractProviderStatsTimestamp(payload);
     return {
+      ...(timestamp === undefined ? {} : { providerUpdatedAt: timestamp == null ? 'invalid' : new Date(timestamp).toISOString() }),
       stats: selectedHalfRows,
       periods: [{ period: 'FirstHalf', stats: selectedHalfRows }]
-    };
+        };
   }
   if (requestedHalf === 2) {
     // Keep cumulative full-time stats available to the overall parser, but
     // expose a second-half period only when the provider actually supplied it.
     // marketStatsForHalf may derive the half by subtracting a saved HT baseline.
     const secondRows = rowsForPeriod(secondHalf);
+    const timestamp = extractProviderStatsTimestamp(payload);
     return {
+      ...(timestamp === undefined ? {} : { providerUpdatedAt: timestamp == null ? 'invalid' : new Date(timestamp).toISOString() }),
       stats: rowsForPeriod(fullTime),
       periods: secondRows.length ? [{ period: 'SecondHalf', stats: secondRows }] : []
-    };
+        };
   }
 
   const overallRows = rowsForPeriod(fullTime);
@@ -2838,7 +2882,14 @@ function normalizeSportApiStats(payload) {
     }
   }
 
-  return rows.length ? { stats: rows } : null;
+  if (!rows.length) return null;
+  const timestamp = extractProviderStatsTimestamp(payload);
+  return {
+    stats: rows,
+    ...(timestamp === undefined ? {} : {
+      providerUpdatedAt: timestamp == null ? 'invalid' : new Date(timestamp).toISOString()
+    })
+  };
 }
 
 async function fetchSportApiStats(match) {
@@ -4835,6 +4886,7 @@ module.exports = {
   isCurrentPredictionNotification,
   markCachedStatsStale,
   freshStatsSources,
+  extractProviderStatsTimestamp,
   liveEventShareAdjustment,
   contextualTotalGoalAdjustment,
   leagueStrengthTotalAdjustment,
