@@ -2145,8 +2145,12 @@ function hasRecognizedPitchStats(data, match = null) {
 }
 
 async function fetchPitchApiStats(match) {
-  const providerId = String(match.providerMatchIds?.pitchapi || match.providerMatchId || match.id);
-  if (!providerId) return null;
+  // Never send a GOAL/SportAPI fixture ID to PitchAPI. Only a verified
+  // PitchAPI ID (or a match explicitly sourced from PitchAPI) is valid.
+  const rawProviderId = match.providerMatchIds?.pitchapi ||
+    (match.provider === 'pitchapi' ? (match.providerMatchId || match.id) : null);
+  if (rawProviderId == null || rawProviderId === '') return null;
+  const providerId = String(rawProviderId);
   const cached = pitchApiStatsCache.get(providerId);
   if (cached && Date.now() - cached.at < 30 * 1000) return cached.data;
   try {
@@ -2194,10 +2198,17 @@ function normalizeGoalApiStats(payload, match, requestedHalf = 0) {
     const output = [];
     if (!Array.isArray(list)) return output;
     for (const stat of list) {
-      const type = typeof stat.type === 'object' && stat.type
-        ? pick(stat.type.name, stat.type.label, stat.type.type, stat.type.key)
-        : stat.type;
-      const label = pick(stat.key, stat.stat_name, type, stat.name, stat.label);
+      const typeLabels = stat.type && typeof stat.type === 'object'
+        ? [stat.type.key, stat.type.name, stat.type.label, stat.type.type]
+        : [stat.type];
+      const labelCandidates = [
+        stat.key, stat.stat_name, ...typeLabels, stat.name, stat.label
+      ].filter(value => value != null);
+      const label = labelCandidates.find(candidate =>
+        Object.values(STAT_NAMES).some(aliases =>
+          aliases.includes(squash(candidate))
+        )
+      ) || labelCandidates[0] || null;
       const homeValue = pick(
         stat.home?.value, stat.home?.total, stat.home,
         stat.homeValue, stat.home_value
@@ -2265,10 +2276,17 @@ function normalizeGoalApiStats(payload, match, requestedHalf = 0) {
       else if (explicit.includes('away')) side = 'away';
     }
 
-    const rawType = typeof node.type === 'object' && node.type
-      ? pick(node.type.name, node.type.label, node.type.type, node.type.key)
-      : node.type;
-    const label = pick(node.key, rawType, node.stat_name, node.name, node.label);
+    const rawTypeLabels = node.type && typeof node.type === 'object'
+      ? [node.type.key, node.type.name, node.type.label, node.type.type]
+      : [node.type];
+    const labelCandidates = [
+      node.key, ...rawTypeLabels, node.stat_name, node.name, node.label
+    ].filter(value => value != null);
+    const label = labelCandidates.find(candidate =>
+      Object.values(STAT_NAMES).some(aliases =>
+        aliases.includes(squash(candidate))
+      )
+    ) || labelCandidates[0] || null;
     const homeValue = pick(node.home?.value, node.home?.total, node.home, node.home_value);
     const awayValue = pick(node.away?.value, node.away?.total, node.away, node.away_value);
     if (label != null && homeValue != null && awayValue != null) {
