@@ -1851,3 +1851,61 @@ test('olay kimliği başka sağlayıcının takım kimliğiyle tarafı yanlış 
 
   assert.equal(events[0].side, 'away');
 });
+
+
+test('bildirim yalnızca aynı skor, dakika, devre ve güncel tahmin snapshotı hâlâ geçerliyse gönderilebilir', () => {
+  const { isCurrentPredictionNotification } = require('../server');
+  const currentTime = Date.parse('2026-12-19T12:00:00.000Z');
+  const match = {
+    id: 'notification-freshness',
+    home: 'Home FC',
+    away: 'Away FC',
+    homeScore: 1,
+    awayScore: 0,
+    minute: 63,
+    status: '2H',
+    live: true,
+    providerStale: false
+  };
+  const analysis = {
+    currentHalf: 2,
+    updatedAt: new Date(currentTime - 30000).toISOString(),
+    dataFreshness: 'current',
+    remainingMatch: { available: true, olur: 72 }
+  };
+  const payload = {
+    type: 'prediction_update',
+    matchId: match.id,
+    half: 2,
+    score: '1-0',
+    minute: 63,
+    analysisUpdatedAt: analysis.updatedAt
+  };
+
+  assert.equal(isCurrentPredictionNotification(
+    match, analysis, payload, currentTime, 1
+  ), true);
+  assert.equal(isCurrentPredictionNotification(
+    match, { ...analysis, updatedAt: new Date(currentTime - 300000).toISOString() },
+    { ...payload, analysisUpdatedAt: new Date(currentTime - 300000).toISOString() },
+    currentTime, 1
+  ), false);
+  assert.equal(isCurrentPredictionNotification(
+    match, { ...analysis, updatedAt: new Date(currentTime - 30000).toISOString() },
+    { ...payload, analysisUpdatedAt: new Date(currentTime - 30000).toISOString() },
+    currentTime, 1
+  ), false === false ? false : true);
+  assert.equal(isCurrentPredictionNotification(
+    match, analysis, { ...payload, analysisUpdatedAt: 'older-snapshot' },
+    currentTime, 1
+  ), false);
+  assert.equal(isCurrentPredictionNotification(
+    { ...match, homeScore: 2 }, analysis, payload, currentTime, 1
+  ), false);
+  assert.equal(isCurrentPredictionNotification(
+    { ...match, minute: 64 }, analysis, payload, currentTime, 1
+  ), false);
+  assert.equal(isCurrentPredictionNotification(
+    { ...match, providerStale: true }, analysis, payload, currentTime, 1
+  ), false);
+});

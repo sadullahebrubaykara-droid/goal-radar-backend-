@@ -2205,14 +2205,50 @@ async function getFirebaseAccessToken() {
   return { token: firebaseAccessToken, projectId: serviceAccount.project_id };
 }
 
+function isCurrentPredictionNotification(match, analysis, data, currentTime = Date.now(), activeLiveCount = 1) {
+  if (!match || !analysis || !data || !isLive(match) ||
+      match.providerStale === true) return false;
+
+  // The notification is valid only while the exact forecast that created it
+  // remains the current, fresh analysis for the same score and match period.
+  const currentAnalysis = analysisForMatch(
+    match, analysis, currentTime, activeLiveCount
+  );
+  if (currentAnalysis !== analysis || analysis.dataFreshness !== 'current' ||
+      String(data.analysisUpdatedAt || '') !== String(analysis.updatedAt || '') ||
+      Number(data.half) !== Number(analysis.currentHalf) ||
+      String(data.score || '') !== `${match.homeScore}-${match.awayScore}` ||
+      Number(data.minute) !== Number(match.minute)) return false;
+
+  return true;
+}
+
 async function sendPushNotification(title, body, data = {}) {
   if (notificationTokens.size === 0) return { sent: 0, skipped: true };
 
+  const isPrediction = String(data.type || '').includes('prediction_update');
+  const isCurrent = () => {
+    if (!isPrediction) return true;
+    const match = matches.get(String(data.matchId));
+    const activeLiveCount = [...matches.values()].filter(isLive).length;
+    return isCurrentPredictionNotification(
+      match, analyses.get(String(data.matchId)), data, Date.now(), activeLiveCount
+    );
+  };
+  if (!isCurrent()) {
+    return { sent: 0, skipped: true, reason: 'prediction_snapshot_outdated' };
+  }
+
   const auth = await getFirebaseAccessToken();
   if (!auth) return { sent: 0, skipped: true, reason: 'Firebase service account yapılandırılmadı.' };
+  // OAuth token acquisition may take time; do not send a superseded forecast.
+  if (!isCurrent()) {
+    return { sent: 0, skipped: true, reason: 'prediction_snapshot_outdated' };
+  }
 
   let sent = 0;
   for (const [token, enabled] of [...notificationTokens.entries()]) {
+    if (!isCurrent()) break;
     if (!enabled) continue;
     const response = await fetch(
       'https://fcm.googleapis.com/v1/projects/' + encodeURIComponent(auth.projectId) + '/messages:send',
@@ -2473,7 +2509,10 @@ async function analyze(m, live) {
       type: scoreChanged ? 'goal_prediction_update' : 'prediction_update',
       matchId: m.id,
       probability: notificationPrediction.olur,
-      minute: m.minute
+      minute: m.minute,
+      half,
+      score: `${m.homeScore}-${m.awayScore}`,
+      analysisUpdatedAt: analysis.updatedAt
     }).catch(error => {
       console.warn('FCM bildirim gönderilemedi:', error.message);
     });
@@ -4786,6 +4825,7 @@ module.exports = {
   predictHalfMarkets,
   hasRecognizedPitchStats,
   analysisForMatch,
+  isCurrentPredictionNotification,
   markCachedStatsStale,
   freshStatsSources,
   liveEventShareAdjustment,
