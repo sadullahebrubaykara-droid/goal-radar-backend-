@@ -2089,7 +2089,8 @@ function totalGoals(m) {
   const home = parseScore(m.homeScore);
   const away = parseScore(m.awayScore);
 
-  if (home == null || away == null) return null;
+  if (home == null || away == null ||
+      !Number.isInteger(home) || !Number.isInteger(away)) return null;
   return home + away;
 }
 
