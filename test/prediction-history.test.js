@@ -1295,3 +1295,30 @@ test('iç içe sağlayıcı değerleri maç geneli gol olur/olmaz pazarını da 
   assert.equal(markets.away.available, true);
 });
 
+
+
+test('PitchAPI canlı dakika alanı nesne biçiminde gelse de dakika ve uzatma ayrıştırılır', () => {
+  const { parseClock, normalizeMatch } = require('../server');
+  assert.deepEqual(parseClock({ elapsed: 63, added: 4 }), {
+    minute: 63,
+    added: 4
+  });
+  assert.deepEqual(parseClock({ minute: { value: 72 }, added_minute: 5 }), {
+    minute: 72,
+    added: 5
+  });
+  assert.deepEqual(parseClock('45+3'), {
+    minute: 45,
+    added: 3
+  });
+
+  const normalized = normalizeMatch({
+    id: 'clock-object-fixture',
+    home_team: { name: 'Ev Sahibi' },
+    away_team: { name: 'Deplasman' },
+    status: 'started',
+    clock: { minute: { elapsed: 81 }, added: 2 }
+  });
+  assert.equal(normalized.minute, 81);
+  assert.equal(normalized.addedMinute, 2);
+});
