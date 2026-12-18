@@ -1,0 +1,109 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const {
+  normalizeSportApiStats,
+  normalizeGoalApiStats,
+  summarizeMatchStats,
+  hasRecognizedPitchStats
+} = require('../server');
+
+const match = {
+  home: 'Arsenal',
+  away: 'Leeds United',
+  providerTeamIds: {
+    goal: { home: '311', away: '352' },
+    sportapi: { home: '311', away: '352' }
+  }
+};
+
+test('SportAPI documented data.home/data.away shape is normalized', () => {
+  const payload = {
+    success: true,
+    fixture_id: 13596176,
+    available: true,
+    data: {
+      home: {
+        shots: 13,
+        shots_on_target: 6,
+        yellow_cards: 1
+      },
+      away: {
+        shots: 11,
+        shots_on_target: 5,
+        yellow_cards: 2
+      }
+    }
+  };
+
+  const normalized = normalizeSportApiStats(payload);
+  assert.ok(normalized);
+  const stats = summarizeMatchStats([normalized], match);
+  assert.equal(stats.shotsHome, 13);
+  assert.equal(stats.shotsAway, 11);
+  assert.equal(stats.shots, 24);
+  assert.equal(stats.shotsOnTargetHome, 6);
+  assert.equal(stats.shotsOnTargetAway, 5);
+  assert.equal(stats.yellowCardsHome, 1);
+  assert.equal(stats.yellowCardsAway, 2);
+});
+
+test('SportAPI unavailable response is not converted into fake zero statistics', () => {
+  assert.equal(normalizeSportApiStats({
+    success: true,
+    available: false,
+    data: null
+  }), null);
+  assert.equal(normalizeSportApiStats({
+    success: true,
+    available: true,
+    data: { home: {}, away: {} }
+  }), null);
+});
+
+test('GOAL API match.fullTime rows are normalized and parsed', () => {
+  const payload = {
+    match: {
+      fullTime: [
+        { type: 'Total Shots', home: '14', away: '9' },
+        { type: 'Shots on Target', home: '6', away: '3' },
+        { type: 'Corner Kicks', home: '7', away: '4' },
+        { type: 'Yellow Cards', home: '1', away: '2' },
+        { type: 'Red Cards', home: '0', away: '1' },
+        { type: 'Ball Possession', home: '58%', away: '42%' }
+      ]
+    }
+  };
+
+  const normalized = normalizeGoalApiStats(payload, match, 0);
+  const stats = summarizeMatchStats([normalized], match);
+  assert.equal(stats.shots, 23);
+  assert.equal(stats.shotsOnTarget, 9);
+  assert.equal(stats.corners, 11);
+  assert.equal(stats.yellowCardsHome, 1);
+  assert.equal(stats.redCardsAway, 1);
+  assert.equal(stats.possessionHome, 58);
+  assert.equal(stats.possessionAway, 42);
+});
+
+test('PitchAPI nested stats arrays are recognized by the same parser as predictions', () => {
+  const payload = {
+    data: {
+      match: {
+        stats: [
+          { type: { key: 'total_shots' }, home: { value: '12' }, away: { value: '8' } },
+          { type: { key: 'shots_on_target' }, home: { value: '5' }, away: { value: '3' } },
+          { type: { key: 'expected_goals' }, home: { value: '1.4' }, away: { value: '0.7' } }
+        ]
+      }
+    }
+  };
+
+  assert.equal(hasRecognizedPitchStats(payload, match), true);
+  const stats = summarizeMatchStats([payload], match);
+  assert.equal(stats.shots, 20);
+  assert.equal(stats.shotsOnTarget, 8);
+  assert.ok(Math.abs(stats.xg - 2.1) < 1e-9);
+});
