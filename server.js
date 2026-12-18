@@ -1719,16 +1719,24 @@ function saveSnapshot(m, predictionType, pred, baseline = null) {
 }
 
 function resolvePredictions(matchId, predictionType, finalTotalGoals) {
+  // Eksik/bozuk bir bitiş skoru "gol olmadı" diye kalibrasyona yazılamaz.
+  if (finalTotalGoals == null || finalTotalGoals === '') return;
+  const finalGoals = Number(finalTotalGoals);
+  if (!Number.isFinite(finalGoals) || finalGoals < 0) return;
+
   for (const row of predictionHistory) {
     if (
       row.matchId !== matchId ||
       row.predictionType !== predictionType ||
-      row.outcome !== null
+      typeof row.outcome === 'boolean'
     ) continue;
 
-    // Her tahmin, tahmin anındaki toplam skor ile ilgili dönemin
-    // sonundaki toplam skoru karşılaştırır.
-    row.outcome = finalTotalGoals > row.goalsSoFar;
+    const baseline = Number(row.goalsSoFar);
+    if (!Number.isFinite(baseline) || baseline < 0) continue;
+
+    // Her tahmin, tahmin anındaki dönem skoruyla o dönemin gerçek
+    // bitiş skorunu karşılaştırır; eksik skor asla "olmaz" sayılmaz.
+    row.outcome = finalGoals > baseline;
     row.resolvedAt = now();
     persistSnapshot(row);
   }
