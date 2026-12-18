@@ -160,13 +160,11 @@ test('toplam gol olasılığı ayrı, ev/deplasman takım payları gol olursa bi
   assert.equal(prediction.total.available, true);
   assert.equal(prediction.home.available, true);
   assert.equal(prediction.away.available, true);
-  assert.equal(prediction.home.conditionalOnGoal, true);
-  assert.equal(prediction.away.conditionalOnGoal, true);
-  assert.equal(prediction.home.olur, 90);
-  assert.equal(prediction.away.olur, 10);
-  assert.equal(prediction.home.olur + prediction.away.olur, 100);
-  assert.equal(prediction.home.olmaz, prediction.away.olur);
-  assert.equal(prediction.away.olmaz, prediction.home.olur);
+  assert.equal(prediction.home.independentMarket, true);
+  assert.equal(prediction.away.independentMarket, true);
+  assert.equal(prediction.home.olur + prediction.home.olmaz, 100);
+  assert.equal(prediction.away.olur + prediction.away.olmaz, 100);
+  assert.notEqual(prediction.home.olur + prediction.away.olur, 100);
 });
 
 test('xG yoksa isabetli şut ve baskı metrikleri takım payına entegre edilir', () => {
@@ -181,9 +179,41 @@ test('xG yoksa isabetli şut ve baskı metrikleri takım payına entegre edilir'
 
   assert.equal(prediction.home.available, true);
   assert.equal(prediction.away.available, true);
-  assert.equal(prediction.home.olur + prediction.away.olur, 100);
+  assert.equal(prediction.home.independentMarket, true);
+  assert.equal(prediction.away.independentMarket, true);
+  assert.equal(prediction.home.olur + prediction.home.olmaz, 100);
+  assert.equal(prediction.away.olur + prediction.away.olmaz, 100);
   assert.match(prediction.home.method, /isabetli şut/);
   assert.match(prediction.home.method, /tehlikeli atak/);
+});
+
+test('geçersiz şut ve xG değerleri NaN olasılık üretmez', () => {
+  const prediction = require('../server').predictHalfMarkets({
+    xg: 'veri-yok',
+    xgHome: 'NaN',
+    xgAway: 'bilinmiyor',
+    shotsOnTargetHome: 'NaN',
+    shotsOnTargetAway: 'bilinmiyor',
+    shotsHome: '—',
+    shotsAway: 'bilinmiyor'
+  }, match('invalid-numeric-stats', 0, 0, 30), 1);
+
+  assert.equal(prediction.total.available, false);
+  assert.equal(prediction.home.available, false);
+  assert.equal(prediction.away.available, false);
+  assert.equal(Number.isFinite(prediction.total.olur), false);
+});
+
+test('eksik takım istatistiği sıfır kabul edilerek sahte gol payı üretmez', () => {
+  const prediction = require('../server').predictHalfMarkets({
+    xg: 2,
+    xgHome: null,
+    xgAway: 1
+  }, match('missing-home-split', 0, 0, 30), 1);
+
+  assert.equal(prediction.total.available, true);
+  assert.equal(prediction.home.available, false);
+  assert.equal(prediction.away.available, false);
 });
 
 test('PitchAPI takım dizisindeki istatistikler ev ve deplasmana ayrılır', () => {

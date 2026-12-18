@@ -77,7 +77,7 @@ let sportApiStatsDay = new Date().toISOString().slice(0, 10);
 let sportApiStatsCalls = 0;
 
 const providerPollAt = { goal: 0, sport: 0 };
-const providerStatus = { goal: 'not_checked', sportapi: 'not_checked' };
+const providerStatus = { goal: 'not_checked', sportapi: 'not_checked', pitchStats: 'not_checked', pitchStatsOk: 0, pitchStatsErrors: 0, pitchStatsEmpty: 0, snapshotWrites: 0, snapshotWriteErrors: 0 };
 
 const state = {
   fixtureAt: null,
@@ -192,7 +192,11 @@ function persistSnapshot(row) {
         prefer: 'resolution=merge-duplicates,return=minimal'
       }
     ))
+    .then(() => {
+      providerStatus.snapshotWrites += 1;
+    })
     .catch(error => {
+      providerStatus.snapshotWriteErrors += 1;
       console.warn('Tahmin Supabase kaydı başarısız:', error.message);
     });
 
@@ -1151,16 +1155,36 @@ function predictHalfMarkets(stats, m, half) {
     return { total: closed, home: closed, away: closed };
   }
 
-  const homeXg = stats.xgHome;
-  const awayXg = stats.xgAway;
-  const totalXg = stats.xg != null ? Math.max(0, stats.xg)
-    : homeXg != null && awayXg != null
-      ? Math.max(0, homeXg) + Math.max(0, awayXg)
-      : stats.shotsOnTarget != null
-        ? Math.max(0, stats.shotsOnTarget) * 0.30
-        : stats.shots != null
-          ? Math.max(0, stats.shots) * 0.10
-          : null;
+  const finiteNonNegative = value => {
+    if (value == null || value === '') return null;
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.max(0, number) : null;
+  };
+  const homeXg = finiteNonNegative(stats.xgHome);
+  const awayXg = finiteNonNegative(stats.xgAway);
+  const splitShotsOnTargetHome = finiteNonNegative(stats.shotsOnTargetHome);
+  const splitShotsOnTargetAway = finiteNonNegative(stats.shotsOnTargetAway);
+  const splitShotsHome = finiteNonNegative(stats.shotsHome);
+  const splitShotsAway = finiteNonNegative(stats.shotsAway);
+  const splitShotsOnTarget =
+    splitShotsOnTargetHome != null && splitShotsOnTargetAway != null
+      ? splitShotsOnTargetHome + splitShotsOnTargetAway
+      : null;
+  const splitShots =
+    splitShotsHome != null && splitShotsAway != null
+      ? splitShotsHome + splitShotsAway
+      : null;
+  const shotsOnTarget = finiteNonNegative(stats.shotsOnTarget) ?? splitShotsOnTarget;
+  const shots = finiteNonNegative(stats.shots) ?? splitShots;
+
+  const totalXg = finiteNonNegative(stats.xg) ??
+    (homeXg != null && awayXg != null
+      ? homeXg + awayXg
+      : shotsOnTarget != null
+        ? shotsOnTarget * 0.30
+        : shots != null
+          ? shots * 0.10
+          : null);
 
   const totalProbability = totalXg == null
     ? null
@@ -1198,8 +1222,12 @@ function predictHalfMarkets(stats, m, half) {
   const usedMetrics = [];
 
   for (const [metric, weight] of metrics) {
-    const homeValue = Number(stats[metric + 'Home']);
-    const awayValue = Number(stats[metric + 'Away']);
+    const rawHome = stats[metric + 'Home'];
+    const rawAway = stats[metric + 'Away'];
+    // Eksik takım verisini Number(null) ile sıfıra çevirmeyin.
+    if (rawHome == null || rawHome === '' || rawAway == null || rawAway === '') continue;
+    const homeValue = Number(rawHome);
+    const awayValue = Number(rawAway);
     if (!Number.isFinite(homeValue) || !Number.isFinite(awayValue) ||
         homeValue < 0 || awayValue < 0 || homeValue + awayValue <= 0) continue;
     weightedHome += (homeValue / (homeValue + awayValue)) * weight;
@@ -1774,9 +1802,30 @@ async function fetchPitchApiStats(match) {
   try {
     const data = await pitchGet('/matches/' + enc(providerId) + '/stats');
     pitchApiStatsCache.set(providerId, { at: Date.now(), data });
+    const hasRows = Array.isArray(data?.stats) && data.stats.length > 0;
+    const hasPeriods = Array.isArray(data?.periods) && data.periods.length > 0;
+    const halfStats = data?.stats_halves;
+    const hasHalfStats = Boolean(halfStats && typeof halfStats === 'object' &&
+      Object.values(halfStats).some(value =>
+        Array.isArray(value) ? value.length > 0 :
+          Boolean(value && typeof value === 'object' && Object.keys(value).length > 0)
+      ));
+    if (hasRows || hasPeriods || hasHalfStats) {
+      providerStatus.pitchStats = 'ok';
+      providerStatus.pitchStatsOk += 1;
+    } else {
+      providerStatus.pitchStats = 'empty_response';
+      providerStatus.pitchStatsEmpty += 1;
+    }
     return data;
   } catch (error) {
     state.apiError = error.message;
+    providerStatus.pitchStats = error.status
+      ? 'http_' + error.status
+      : 'error';
+    providerStatus.pitchStatsErrors += 1;
+    console.warn('PitchAPI maç istatistiği alınamadı:', providerId,
+      error.status || 'network_error', error.message);
     return cached?.data || null;
   }
 }
@@ -3183,6 +3232,16 @@ app.get('/health/sportmonks', (req, res) => {
     status: state.apiError ? 'degraded' : 'healthy',
     provider: 'multi_provider',
     pitchapi_configured: Boolean(API_KEY),
+    pitchapi_stats: {
+      status: providerStatus.pitchStats,
+      successful_responses: providerStatus.pitchStatsOk,
+      empty_responses: providerStatus.pitchStatsEmpty,
+      errors: providerStatus.pitchStatsErrors
+    },
+    prediction_snapshot_writes: {
+      successful: providerStatus.snapshotWrites,
+      errors: providerStatus.snapshotWriteErrors
+    },
     goal_api_status: providerStatus.goal,
     sportapi_status: providerStatus.sportapi,
     match_count: list.length,
