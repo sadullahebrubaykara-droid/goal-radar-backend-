@@ -1863,7 +1863,7 @@ function performanceSummary(history = predictionHistory) {
   });
   return {
     count: rows.length,
-    resolvedMarkets: eligible.length,
+    resolvedMarkets: rows.length,
     accuracy: scored.length
       ? Math.round(scored.filter(row => row.correct).length / scored.length * 1000) / 10
       : null,
