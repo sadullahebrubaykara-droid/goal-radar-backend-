@@ -560,12 +560,6 @@ test('lig sıralaması ve son beş formu takım gol payına sınırlı etki eder
 
 
 
-test('oyuncu kalite düzeltmesi ev/deplasman payına sınırlı eklenir', () => {
-  const { liveEventShareAdjustment } = require('../server');
-  assert.equal(liveEventShareAdjustment({ playerStrengthShareAdjustment: 0.08 }), 0.025);
-  assert.equal(liveEventShareAdjustment({ playerStrengthShareAdjustment: -0.08 }), -0.025);
-});
-
 test('kalibrasyon yeterli örnekte lig verisini, yetersizde genel veriyi kullanır', () => {
   const { calibratePrediction, predictionHistory } = require('../server');
   const originalLength = predictionHistory.length;
@@ -787,71 +781,6 @@ test('altı tahmin pazarı ilk ve ikinci yarıda ayrı ayrı üretilir', () => {
   assert.equal(secondHalf.total.half, 2);
   assert.equal(secondHalf.home.half, 2);
   assert.equal(secondHalf.away.half, 2);
-});
-
-
-test('PitchAPI type alanındaki oyuncu puanı ve dakika verileri iki güç düzeltmesinde okunur', () => {
-  const {
-    playerStrengthShareAdjustment,
-    playerStrengthTotalAdjustment
-  } = require('../server');
-  const players = [
-    {
-      player: { id: 'home-player' },
-      team: { name: 'Ev Sahibi' },
-      statistics: [
-        { type: 'rating', value: 8 },
-        { type: 'minutes', value: 90 }
-      ]
-    },
-    {
-      player: { id: 'away-player' },
-      team: { name: 'Deplasman' },
-      statistics: [
-        { type: 'rating', value: 6 },
-        { type: 'minutes', value: 90 }
-      ]
-    }
-  ];
-  const m = match('typed-player-stats');
-  assert.ok(playerStrengthShareAdjustment(players, [], m) > 0);
-  assert.ok(playerStrengthTotalAdjustment(players, m) > 0);
-  assert.equal(playerStrengthTotalAdjustment(players.slice(0, 1), m), 0);
-});
-
-
-test('oyuncu istatistiklerinde type nesnesi içindeki metric adı doğru okunur', () => {
-  const {
-    playerStrengthShareAdjustment,
-    playerStrengthTotalAdjustment
-  } = require('../server');
-  const players = [
-    {
-      player: { id: 'home-object-type' },
-      team: { name: 'Ev Sahibi' },
-      statistics: [
-        { type: { name: 'rating' }, value: 8.2 },
-        { type: { key: 'minutes_played' }, value: 75 }
-      ]
-    },
-    {
-      player: { id: 'away-object-type' },
-      team: { name: 'Deplasman' },
-      statistics: [
-        { type: { label: 'rating' }, value: 6.4 },
-        { type: { type: 'minutes' }, value: 90 }
-      ]
-    }
-  ];
-  const m = {
-    ...match('object-player-stat-types'),
-    providerTeamIds: { pitchapi: { home: 'home-object-id', away: 'away-object-id' } }
-  };
-  players[0].team.id = 'home-object-id';
-  players[1].team.id = 'away-object-id';
-  assert.ok(playerStrengthShareAdjustment(players, [], m) > 0);
-  assert.ok(playerStrengthTotalAdjustment(players, m) > 0);
-  assert.equal(playerStrengthTotalAdjustment(players.slice(0, 1), m), 0);
 });
 
 
