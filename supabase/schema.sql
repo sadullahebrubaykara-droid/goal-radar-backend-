@@ -38,6 +38,7 @@ create table if not exists public.goal_radar_results (
   home_score integer,
   away_score integer,
   status text,
+  statistics jsonb,
   finished_at timestamptz not null default now()
 );
 
