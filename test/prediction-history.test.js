@@ -1602,10 +1602,12 @@ test('canlı maçta eski veya sağlayıcı tarafından bayat işaretlenen istati
   assert.equal(stale.dataFreshness, 'provider_stale');
   assert.equal(stale.dataFreshnessAgeMs, 120001);
 
-  const providerMarkedStale = analysisForMatch(liveMatch, {
+  const providerMarkedStale = analysisForMatch({
+    ...liveMatch,
+    providerStale: true
+  }, {
     ...fresh,
-    updatedAt: new Date(now).toISOString(),
-    statisticsStale: true
+    updatedAt: new Date(now).toISOString()
   }, now, 1);
   assert.equal(providerMarkedStale.remainingMatch.available, false);
   assert.deepEqual(providerMarkedStale.statistics, {});
