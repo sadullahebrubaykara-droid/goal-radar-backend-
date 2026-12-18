@@ -1746,6 +1746,8 @@ function finishMatch(m) {
 
   matches.delete(m.id);
   analyses.delete(m.id);
+  matchDetailsCache.delete(m.id);
+  matchSquadCache.delete(m.id);
   lastScore.delete(m.id);
   lastPeriod.delete(m.id);
   halfTimeGoals.delete(m.id);
