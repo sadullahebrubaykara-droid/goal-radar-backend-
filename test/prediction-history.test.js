@@ -514,3 +514,25 @@ test('maç geneli korner ve kart verileri ev/deplasman ayrımıyla korunur', () 
   assert.equal(summary.redCardsHome, 1);
   assert.equal(summary.redCardsAway, 0);
 });
+
+
+test('canlı olay düzeltmesi korner ve kart farklarını sınırlı uygular', () => {
+  const { liveEventShareAdjustment } = require('../server');
+
+  assert.equal(liveEventShareAdjustment({}), 0);
+  assert.equal(liveEventShareAdjustment({
+    cornersHome: 10, cornersAway: 0,
+    yellowCardsHome: 0, yellowCardsAway: 0,
+    redCardsHome: 0, redCardsAway: 0
+  }), 0.04);
+  assert.equal(liveEventShareAdjustment({
+    cornersHome: 0, cornersAway: 0,
+    yellowCardsHome: 1, yellowCardsAway: 0,
+    redCardsHome: 1, redCardsAway: 0
+  }), -0.124);
+  assert.equal(liveEventShareAdjustment({
+    cornersHome: 100, cornersAway: 0,
+    yellowCardsHome: 0, yellowCardsAway: 0,
+    redCardsHome: 0, redCardsAway: 1
+  }), 0.15);
+});
