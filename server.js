@@ -395,10 +395,21 @@ function unwrapEvents(data) {
 function normalizeMatchEvents(events, match = {}) {
   const homeName = teamMatchKey(match.home || '');
   const awayName = teamMatchKey(match.away || '');
-  const homeId = String(match.providerTeamIds?.pitchapi?.home ||
-    match.providerTeamIds?.goal?.home || '');
-  const awayId = String(match.providerTeamIds?.pitchapi?.away ||
-    match.providerTeamIds?.goal?.away || '');
+  const teamIdSources = [
+    match.provider || '',
+    'pitchapi',
+    'goal',
+    'sportapi',
+    'bigballsdata'
+  ].filter((provider, index, providers) =>
+    provider && providers.indexOf(provider) === index
+  );
+  const homeId = String(teamIdSources
+    .map(provider => match.providerTeamIds?.[provider]?.home)
+    .find(value => value != null && value !== '') || '');
+  const awayId = String(teamIdSources
+    .map(provider => match.providerTeamIds?.[provider]?.away)
+    .find(value => value != null && value !== '') || '');
 
   const rows = unwrapEvents(events).map((event, index) => {
     const team = event.team || event.participant || event.club || {};
