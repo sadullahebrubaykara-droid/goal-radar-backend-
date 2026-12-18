@@ -558,7 +558,7 @@ function pitchGet(path) {
 function parsePitchSseFrame(frame) {
   let event = 'message';
   const data = [];
-  for (const line of String(frame || '').split(/\\r?\\n/)) {
+  for (const line of String(frame || '').split(/\r?\n/)) {
     if (!line || line.startsWith(':')) continue;
     const colon = line.indexOf(':');
     const field = colon < 0 ? line : line.slice(0, colon);
@@ -566,7 +566,7 @@ function parsePitchSseFrame(frame) {
     if (field === 'event') event = value || 'message';
     if (field === 'data') data.push(value);
   }
-  return { event, data: data.join('\\n') };
+  return { event, data: data.join('\n') };
 }
 
 function stopPitchLiveStream(matchId) {
@@ -626,7 +626,7 @@ async function pumpPitchLiveStream(matchId, stream) {
         const part = await reader.read();
         if (part.done) break;
         buffer += decoder.decode(part.value, { stream: true });
-        const frames = buffer.split(/\\r?\\n\\r?\\n/);
+        const frames = buffer.split(/\r?\n\r?\n/);
         buffer = frames.pop() || '';
         for (const frame of frames) {
           const parsed = parsePitchSseFrame(frame);
