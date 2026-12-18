@@ -1180,69 +1180,52 @@ function predictHalfMarkets(stats, m, half) {
         };
       })();
 
-  // Takım yüzdeleri, "bu devrede gol olursa golü hangi takım atar?"
-  // sorusunun koşullu dağılımıdır. Önce toplam gol olasılığı hesaplanır;
-  // ardından xG, isabetli şut, şut ve baskı verileri takım payını belirler.
-  const metrics = [
-    ['xg', 0.50],
-    ['shotsOnTarget', 0.25],
-    ['shots', 0.15],
-    ['dangerousAttacks', 0.07],
-    ['attacks', 0.02],
-    ['possession', 0.01]
-  ];
-  let weightedHome = 0;
-  let weightTotal = 0;
-  const usedMetrics = [];
+  // Ev sahibi ve deplasman pazarları birbirinden bağımsızdır:
+  // "ev sahibi kalan sürede gol atar mı?" ve "deplasman kalan sürede gol atar mı?"
+  // Takım payını toplam %100'e bölmek, gol atma olasılığı gibi gösterilemez.
+  const elapsed = half === 1
+    ? Math.max(1, minute + added)
+    : Math.max(1, minute - 45 + added);
 
-  for (const [metric, weight] of metrics) {
-    const home = Number(stats[metric + 'Home']);
-    const away = Number(stats[metric + 'Away']);
-    if (!Number.isFinite(home) || !Number.isFinite(away) ||
-        home < 0 || away < 0 || home + away <= 0) continue;
-    weightedHome += (home / (home + away)) * weight;
-    weightTotal += weight;
-    usedMetrics.push(metric);
-  }
+  const teamGoalMarket = side => {
+    const xg = stats['xg' + side];
+    const shotsOnTarget = stats['shotsOnTarget' + side];
+    const shots = stats['shots' + side];
 
-  let home = unavailable('Ev/deplasman karşılaştırması için eşleşen xG, şut veya baskı verisi bekleniyor.');
-  let away = unavailable('Ev/deplasman karşılaştırması için eşleşen xG, şut veya baskı verisi bekleniyor.');
+    let expectedGoals = null;
+    let method = '';
+    if (xg != null && Number.isFinite(Number(xg))) {
+      expectedGoals = Math.max(0, Number(xg));
+      method = 'takım xG';
+    } else if (shotsOnTarget != null && Number.isFinite(Number(shotsOnTarget))) {
+      expectedGoals = Math.max(0, Number(shotsOnTarget)) * 0.30;
+      method = 'takım isabetli şut temelli';
+    } else if (shots != null && Number.isFinite(Number(shots))) {
+      expectedGoals = Math.max(0, Number(shots)) * 0.10;
+      method = 'takım şut temelli';
+    }
 
-  if (weightTotal > 0) {
-    const homePercent = Math.round(weightedHome / weightTotal * 1000) / 10;
-    const awayPercent = Math.round((1000 - Math.round(homePercent * 10))) / 10;
-    const method = usedMetrics.map(key => ({
-      xg: 'xG',
-      shotsOnTarget: 'isabetli şut',
-      shots: 'şut',
-      dangerousAttacks: 'tehlikeli atak',
-      attacks: 'atak',
-      possession: 'topa sahip olma'
-    })[key]).join(' + ');
+    if (expectedGoals == null) {
+      return unavailable('Bu takım için ayrı xG/şut verisi henüz gelmedi.');
+    }
 
-    home = {
+    const probability = poissonGoalProbability(expectedGoals, elapsed, remaining);
+    const olur = Math.round(probability * 1000) / 10;
+    return {
       available: true,
       half,
-      olur: homePercent,
-      olmaz: awayPercent,
-      conditionalOnGoal: true,
+      olur,
+      olmaz: Math.round((100 - olur) * 10) / 10,
       remainingMinutes: remaining,
-      method: 'Gol olursa takım payı: ' + method,
+      method,
+      independentMarket: true,
       provisional: true,
       calibrated: false
     };
-    away = {
-      available: true,
-      half,
-      olur: awayPercent,
-      olmaz: homePercent,
-      conditionalOnGoal: true,
-      remainingMinutes: remaining,
-      method: 'Gol olursa takım payı: ' + method,
-      provisional: true,
-      calibrated: false
-    };
-  }
+  };
+
+  const home = teamGoalMarket('Home');
+  const away = teamGoalMarket('Away');
 
   return { total, home, away };
 }
