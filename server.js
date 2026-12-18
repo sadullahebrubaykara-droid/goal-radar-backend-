@@ -3216,7 +3216,8 @@ app.get('/api/matches/today', (req, res) => {
       minute: 0,
       kickoff: null,
       finishedAt: result.finishedAt,
-      statistics: result.statistics || null
+      statistics: result.statistics || null,
+      analysis: result.statistics ? { statistics: result.statistics } : null
     }));
 
   const byId = new Map();
@@ -4146,11 +4147,35 @@ async function buildMatchDetails(match) {
   return data;
 }
 
+function buildCompletedMatchDetails(match, result = null) {
+  const statistics = match.finalStatistics || match.statistics ||
+    result?.statistics || null;
+  return {
+    success: true,
+    matchId: String(match.id || match.matchId),
+    status: match.status || result?.status || 'FT',
+    finishedAt: match.finishedAt || result?.finishedAt || null,
+    statistics,
+    events: normalizeMatchEvents(match.events, match),
+    lineups: null,
+    standings: null,
+    form: null,
+    warning: 'Tamamlanmış maçta kadro ve lig verileri yeniden sağlayıcıdan alınmaz.',
+    updatedAt: now()
+  };
+}
+
 app.get('/api/matches/:matchId/details', async (req, res) => {
   const id = String(req.params.matchId);
   const match = matches.get(id);
   if (!match) {
-    return res.status(404).json({ success: false, error: 'Maç bulunamadı.' });
+    const finished = completed.get(id);
+    const result = resultHistory.find(row => String(row.matchId) === id);
+    if (!finished && !result) {
+      return res.status(404).json({ success: false, error: 'Maç bulunamadı.' });
+    }
+    const source = finished || result;
+    return res.json(buildCompletedMatchDetails(source, result));
   }
   try {
     const details = await buildMatchDetails(match);
@@ -4343,6 +4368,7 @@ module.exports = {
   dateInTimeZone,
   normalizeGoalApiStats,
   normalizeMatchEvents,
+  buildCompletedMatchDetails,
   buildPitchApiTable,
   localAiReply,
   predictHalfMarkets,
