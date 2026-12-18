@@ -2029,7 +2029,8 @@ function resolvePredictions(matchId, predictionType, finalTotalGoals) {
   // Eksik/bozuk bir bitiş skoru "gol olmadı" diye kalibrasyona yazılamaz.
   if (finalTotalGoals == null || finalTotalGoals === '') return;
   const finalGoals = Number(finalTotalGoals);
-  if (!Number.isFinite(finalGoals) || finalGoals < 0) return;
+  if (!Number.isFinite(finalGoals) || finalGoals < 0 ||
+      !Number.isInteger(finalGoals)) return;
 
   for (const row of predictionHistory) {
     if (

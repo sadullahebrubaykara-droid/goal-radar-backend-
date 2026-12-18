@@ -523,6 +523,19 @@ test('altı pazarın tamamı kendi devre ve takım skoruyla ayrı çözülür', 
   }
 });
 
+test('ondalıklı dönem bitiş skoru tahmini kalibrasyona yazılmaz', () => {
+  resetHistory();
+  saveSnapshot(match('fractional-period-score'), 'first_half_total', {
+    available: true,
+    olur: 60
+  }, 0);
+
+  resolvePredictions('fractional-period-score', 'first_half_total', 0.5);
+
+  assert.equal(predictionHistory[0].outcome, null);
+  assert.equal(predictionHistory[0].resolvedAt, undefined);
+});
+
 test('eksik veya bozuk dönem bitiş skoru tahmini yanlışlıkla olmaz diye çözmez', () => {
   resetHistory();
   saveSnapshot(match('missing-final-score'), 'first_half_total', {
