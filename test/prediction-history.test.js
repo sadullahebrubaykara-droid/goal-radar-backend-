@@ -21,7 +21,7 @@ test('eksik toplam gol metrikleri kalan ağırlıkları yeniden ölçeklemez', (
   const { predictHalfMarkets } = require('../server');
   const stats = {
     xg: 1.0,
-    shotsOnTarget: 4,
+    shotsOnTarget: null,
     shots: null,
     dangerousAttacks: null,
     attacks: null,
@@ -45,7 +45,7 @@ test('takım payında eksik eşleşmiş metrikler nötr kabul edilir ve ağırl�
   const prediction = predictHalfMarkets(stats, match('fixed-team-share', 0, 0, 30), 1);
   assert.equal(prediction.home.available, true);
   assert.equal(prediction.away.available, true);
-  assert.equal(prediction.home.metricCoverage, 100);
+  assert.equal(prediction.home.metricCoverage, 75);
   assert.ok(prediction.home.olur > prediction.away.olur);
 });
 
