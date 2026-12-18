@@ -1814,20 +1814,42 @@ async function backupRequest(url, headers, label) {
 async function fetchPitchApiStats(match) {
   const providerId = String(match.providerMatchIds?.pitchapi || match.providerMatchId || match.id);
   if (!providerId) return null;
+
+  // Live fixtures are refreshed no more than once per minute per match.
+  // This keeps stats + live fallback comfortably below PitchAPI's free live cap.
   const cached = pitchApiStatsCache.get(providerId);
-  if (cached && Date.now() - cached.at < 30 * 1000) return cached.data;
-  try {
-    const data = await pitchGet('/matches/' + enc(providerId) + '/stats');
-    pitchApiStatsCache.set(providerId, { at: Date.now(), data });
-    const hasRows = Array.isArray(data?.stats) && data.stats.length > 0;
-    const hasPeriods = Array.isArray(data?.periods) && data.periods.length > 0;
-    const halfStats = data?.stats_halves;
-    const hasHalfStats = Boolean(halfStats && typeof halfStats === 'object' &&
-      Object.values(halfStats).some(value =>
+  if (cached && Date.now() - cached.at < 60 * 1000) return cached.data;
+
+  const hasStatistics = data => {
+    if (!data || typeof data !== 'object') return false;
+    const hasRows = Array.isArray(data.stats) && data.stats.length > 0;
+    const hasPeriods = Array.isArray(data.periods) && data.periods.length > 0;
+    const halves = data.stats_halves;
+    const hasHalfStats = Boolean(halves && typeof halves === 'object' &&
+      Object.values(halves).some(value =>
         Array.isArray(value) ? value.length > 0 :
           Boolean(value && typeof value === 'object' && Object.keys(value).length > 0)
       ));
-    if (hasRows || hasPeriods || hasHalfStats) {
+    return hasRows || hasPeriods || hasHalfStats;
+  };
+
+  try {
+    let data = await pitchGet('/matches/' + enc(providerId) + '/stats');
+
+    // PitchAPI's stats endpoint can return an empty envelope for a live match.
+    // Its live endpoint contains the current snapshot and half-specific stats.
+    if (!hasStatistics(data) && isLive(match)) {
+      try {
+        const liveData = await pitchGet('/matches/' + enc(providerId) + '/live');
+        if (hasStatistics(liveData)) data = liveData;
+      } catch (liveError) {
+        console.warn('PitchAPI canlı istatistik yedeği alınamadı:', providerId,
+          liveError.status || 'network_error', liveError.message);
+      }
+    }
+
+    pitchApiStatsCache.set(providerId, { at: Date.now(), data });
+    if (hasStatistics(data)) {
       providerStatus.pitchStats = 'ok';
       providerStatus.pitchStatsOk += 1;
     } else {
