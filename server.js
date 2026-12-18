@@ -1347,9 +1347,13 @@ function predictHalfMarkets(stats, m, half) {
     weightedGoalValue += value * conversion * weight;
     availableGoalWeight += weight;
   }
-  const totalXg = availableGoalWeight > 0
-    ? weightedGoalValue / availableGoalWeight
-    : null;
+  // Never renormalize the remaining metrics when a provider omits a field.
+  // That would silently change the user's 50/25/15/7/2/1 weighting.
+  // Missing metrics contribute no invented signal; coverage is exposed so
+  // low-coverage estimates can be withheld rather than presented as strong.
+  const totalWeight = weightedGoalMetrics.reduce((sum, item) => sum + item[1], 0);
+  const metricCoverage = availableGoalWeight / totalWeight;
+  const totalXg = weightedGoalValue / totalWeight;
 
   const baseTotalProbability = totalXg == null
     ? null
@@ -1367,8 +1371,10 @@ function predictHalfMarkets(stats, m, half) {
       );
   const total = !hasRealXg
     ? unavailable('Gerçek xG verisi gelmediği için toplam gol tahmini üretilemiyor.')
-    : totalProbability == null
-      ? unavailable('Bu devre için yeterli canlı istatistik verisi yok.')
+    : metricCoverage < 0.75
+      ? unavailable('Canlı istatistik kapsamı düşük; güvenilir tahmin için daha fazla veri bekleniyor.')
+      : totalProbability == null
+        ? unavailable('Bu devre için yeterli canlı istatistik verisi yok.')
       : (() => {
         const olur = Math.round(totalProbability * 1000) / 10;
         return {
@@ -1380,7 +1386,8 @@ function predictHalfMarkets(stats, m, half) {
           remainingMinutes: remaining,
           method: 'Altı ağırlıklı canlı istatistik modeli',
           provisional: true,
-          calibrated: false
+          calibrated: false,
+          metricCoverage: Math.round(metricCoverage * 100)
         };
       })();
 
@@ -1403,11 +1410,21 @@ function predictHalfMarkets(stats, m, half) {
     const rawHome = stats[metric + 'Home'];
     const rawAway = stats[metric + 'Away'];
     // Eksik takım verisini Number(null) ile sıfıra çevirmeyin.
-    if (rawHome == null || rawHome === '' || rawAway == null || rawAway === '') continue;
+    if (rawHome == null || rawHome === '' || rawAway == null || rawAway === '') {
+      // Missing paired team data is neutral, not a reason to redistribute
+      // its weight to whichever provider fields happened to arrive.
+      weightedHome += 0.5 * weight;
+      weightTotal += weight;
+      continue;
+    }
     const homeValue = Number(rawHome);
     const awayValue = Number(rawAway);
     if (!Number.isFinite(homeValue) || !Number.isFinite(awayValue) ||
-        homeValue < 0 || awayValue < 0 || homeValue + awayValue <= 0) continue;
+        homeValue < 0 || awayValue < 0 || homeValue + awayValue <= 0) {
+      weightedHome += 0.5 * weight;
+      weightTotal += weight;
+      continue;
+    }
     weightedHome += (homeValue / (homeValue + awayValue)) * weight;
     weightTotal += weight;
     usedMetrics.push(metric);
@@ -1454,6 +1471,7 @@ function predictHalfMarkets(stats, m, half) {
         eventAdjustment: Math.round(eventAdjustment * 1000) / 1000,
         leagueShareAdjustment: Math.round(leagueShareAdjustment * 1000) / 1000,
         independentMarket: true,
+        metricCoverage: Math.round(weightTotal * 100),
         provisional: true,
         calibrated: false
       };
