@@ -16,7 +16,7 @@ const {
   halfStats
 } = require('../server');
 
-test('gerçek xG yoksa hiçbir canlı gol pazarı tahmin üretmez', () => {
+test('gerçek xG yoksa toplam gol pazarı kapanır, takım payları mevcut baskı verisiyle korunur', () => {
   const { predictHalfMarkets } = require('../server');
   const stats = {
     shots: 18,
@@ -37,9 +37,11 @@ test('gerçek xG yoksa hiçbir canlı gol pazarı tahmin üretmez', () => {
   };
   const result = predictHalfMarkets(stats, match('missing-real-xg'), 1);
   assert.equal(result.total.available, false);
-  assert.equal(result.home.available, false);
-  assert.equal(result.away.available, false);
+  assert.equal(result.home.available, true);
+  assert.equal(result.away.available, true);
   assert.match(result.total.reason, /xG/);
+  assert.equal(result.home.independentMarket, true);
+  assert.equal(result.away.independentMarket, true);
 });
 
 test('xG değeri sıfırsa eksik veri sayılmaz', () => {
