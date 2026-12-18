@@ -2329,9 +2329,20 @@ function normalizeGoalApiStats(payload, match, requestedHalf = 0) {
     return output;
   }
 
+  // Some GOAL API responses use a flat array, while others group stats
+  // under home/away team objects. Try the compact pair parser first, then
+  // use the recursive parser below without ever mixing periods.
+  function rowsForPeriod(node) {
+    const direct = pairRows(node);
+    if (direct.length || !node || typeof node !== 'object') return direct;
+    const start = rows.length;
+    walk(node);
+    return rows.splice(start);
+  }
+
   if (requestedHalf === 1) {
-    const firstRows = pairRows(firstHalf);
-    const selectedHalfRows = firstRows.length ? firstRows : pairRows(fullTime);
+    const firstRows = rowsForPeriod(firstHalf);
+    const selectedHalfRows = firstRows.length ? firstRows : rowsForPeriod(fullTime);
     return {
       stats: selectedHalfRows,
       periods: [{ period: 'FirstHalf', stats: selectedHalfRows }]
@@ -2341,17 +2352,17 @@ function normalizeGoalApiStats(payload, match, requestedHalf = 0) {
     // Keep cumulative full-time stats available to the overall parser, but
     // expose a second-half period only when the provider actually supplied it.
     // marketStatsForHalf may derive the half by subtracting a saved HT baseline.
-    const secondRows = pairRows(secondHalf);
+    const secondRows = rowsForPeriod(secondHalf);
     return {
-      stats: pairRows(fullTime),
+      stats: rowsForPeriod(fullTime),
       periods: secondRows.length ? [{ period: 'SecondHalf', stats: secondRows }] : []
     };
   }
 
-  const overallRows = pairRows(fullTime);
+  const overallRows = rowsForPeriod(fullTime);
   const periods = [];
-  const firstRows = pairRows(firstHalf);
-  const secondRows = pairRows(secondHalf);
+  const firstRows = rowsForPeriod(firstHalf);
+  const secondRows = rowsForPeriod(secondHalf);
   if (firstRows.length) periods.push({ period: 'FirstHalf', stats: firstRows });
   if (secondRows.length) periods.push({ period: 'SecondHalf', stats: secondRows });
   if (overallRows.length) {
@@ -2417,6 +2428,15 @@ function normalizeGoalApiStats(payload, match, requestedHalf = 0) {
         const childSide = normalizedKey === 'home' ? 'home'
           : normalizedKey === 'away' ? 'away' : side;
         walk(child, childSide, depth + 1);
+      } else {
+        // Also accept team-grouped objects such as { home: { shots: 4 } }.
+        const stat = Object.keys(STAT_NAMES).find(name =>
+          STAT_NAMES[name].includes(squash(key))
+        );
+        const value = toNumber(child);
+        if (side && stat && value != null) {
+          rows.push({ key: STAT_NAMES[stat][0], value, side });
+        }
       }
     }
   }
