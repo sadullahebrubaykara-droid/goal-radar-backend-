@@ -29,7 +29,7 @@ const PREMATCH_MS = 900000;
 // 15,000/day plan: leave a safety reserve and cap average provider traffic
 // at about 8.6 requests/minute (12,343/day at a continuous 7-second gap).
 const REQUEST_GAP_MS = 7000;
-const LIVE_REQUESTS_PER_MINUTE = 7;
+const LIVE_REQUESTS_PER_MINUTE = 6;
 let pitchApiCallsDay = new Date().toISOString().slice(0, 10);
 let pitchApiCallsToday = 0;
 const HISTORY_LIMIT = 5000;
