@@ -441,7 +441,9 @@ test('toplam gol olasılığı ayrı, ev/deplasman takım payları gol olursa bi
     xgAway: 0.2
   }, match('team-probabilities', 0, 0, 30), 1);
 
-  assert.equal(prediction.total.available, true);
+  // xG alone supplies only half of the fixed six-metric model; do not
+  // present a total-goal estimate as fully supported by the missing metrics.
+  assert.equal(prediction.total.available, false);
   assert.equal(prediction.home.available, true);
   assert.equal(prediction.away.available, true);
   assert.equal(prediction.home.independentMarket, true);
