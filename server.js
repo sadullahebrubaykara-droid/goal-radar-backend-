@@ -1082,13 +1082,15 @@ function marketStatsForHalf(sources, match, half) {
   // ikinci yarıda üretilen istatistik elde edilir.
   if (half === 2) {
     const atHalfTime = halfTimeStats.get(match.id);
+    // Possession is a percentage, not a cumulative counter. Never subtract
+    // first-half possession from full-match possession; if no explicit
+    // second-half value exists, leave it unavailable.
     if (atHalfTime) {
       for (const key of ['shots', 'shotsHome', 'shotsAway',
         'shotsOnTarget', 'shotsOnTargetHome', 'shotsOnTargetAway',
         'xg', 'xgHome', 'xgAway',
         'dangerousAttacks', 'dangerousAttacksHome', 'dangerousAttacksAway',
         'attacks', 'attacksHome', 'attacksAway',
-        'possession', 'possessionHome', 'possessionAway',
       'corners', 'cornersHome', 'cornersAway',
       'yellowCards', 'yellowCardsHome', 'yellowCardsAway',
       'redCards', 'redCardsHome', 'redCardsAway']) {
