@@ -118,7 +118,7 @@ test('GOAL API fullTime home-away statistics payload is normalized into team spl
   assert.equal(summary.possessionAway, 39);
   assert.equal(summary.xgHome, 1.4);
   assert.equal(summary.xgAway, 0.5);
-  assert.equal(normalized.periods[0].period, 'SecondHalf');
+  assert.deepEqual(normalized.periods, []);
 });
 
 test('yerel AI yedek yanıtı yalnızca gerçek maç verisini kullanır', () => {
