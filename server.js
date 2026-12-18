@@ -395,21 +395,13 @@ function unwrapEvents(data) {
 function normalizeMatchEvents(events, match = {}) {
   const homeName = teamMatchKey(match.home || '');
   const awayName = teamMatchKey(match.away || '');
-  const teamIdSources = [
-    match.provider || '',
-    'pitchapi',
-    'goal',
-    'sportapi',
-    'bigballsdata'
-  ].filter((provider, index, providers) =>
-    provider && providers.indexOf(provider) === index
-  );
-  const homeId = String(teamIdSources
-    .map(provider => match.providerTeamIds?.[provider]?.home)
-    .find(value => value != null && value !== '') || '');
-  const awayId = String(teamIdSources
-    .map(provider => match.providerTeamIds?.[provider]?.away)
-    .find(value => value != null && value !== '') || '');
+  // Event IDs are only comparable with the provider that supplied the
+  // event payload. IDs from another provider can collide and mislabel a
+  // goal/card as belonging to the opposite team; fall back to team names
+  // when the active provider does not supply its own team IDs.
+  const providerTeamIds = match.providerTeamIds?.[match.provider] || {};
+  const homeId = String(providerTeamIds.home ?? '');
+  const awayId = String(providerTeamIds.away ?? '');
 
   const rows = unwrapEvents(events).map((event, index) => {
     const team = event.team || event.participant || event.club || {};

@@ -1813,3 +1813,28 @@ test('olay takımı tarafı aktif yedek sağlayıcının takım kimlikleriyle ç
   assert.equal(events[1].side, 'away');
 });
 
+
+
+test('olay kimliği başka sağlayıcının takım kimliğiyle tarafı yanlış eşleştirmez', () => {
+  const { normalizeMatchEvents } = require('../server');
+  const match = {
+    provider: 'sportapi',
+    home: 'Home FC',
+    away: 'Away FC',
+    providerTeamIds: {
+      // SportAPI event ID'si, PitchAPI'deki ev sahibi ID'siyle çakışıyor.
+      pitchapi: { home: 'team-7', away: 'team-8' },
+      sportapi: {}
+    }
+  };
+  const events = normalizeMatchEvents([
+    {
+      id: 1,
+      team: { id: 'team-7', name: 'Away FC' },
+      type: 'goal',
+      minute: 67
+    }
+  ], match);
+
+  assert.equal(events[0].side, 'away');
+});
