@@ -1333,11 +1333,25 @@ function calibrationSummary() {
     'first_half_total', 'first_half_home', 'first_half_away',
     'second_half_total', 'second_half_home', 'second_half_away'
   ];
-  const rows = predictionHistory.filter(row =>
-    row.outcome !== null &&
-    marketTypes.includes(row.predictionType) &&
-    Number.isFinite(Number(row.probability))
-  );
+  // Evaluate one latest resolved snapshot per match and market. Counting
+  // every five-minute snapshot would inflate the sample size and accuracy.
+  const latestByMatchMarket = new Map();
+  for (const row of predictionHistory) {
+    if (row.outcome === null ||
+        !marketTypes.includes(row.predictionType) ||
+        !Number.isFinite(Number(row.probability)) ||
+        !row.matchId) continue;
+    const key = String(row.matchId) + ':' + row.predictionType;
+    const previous = latestByMatchMarket.get(key);
+    const timestamp = Date.parse(row.createdAt || '') || 0;
+    const previousTimestamp = previous
+      ? (Date.parse(previous.createdAt || '') || 0)
+      : -1;
+    if (!previous || timestamp > previousTimestamp) {
+      latestByMatchMarket.set(key, row);
+    }
+  }
+  const rows = [...latestByMatchMarket.values()];
   const byMatch = new Map();
   const byMarket = {};
   for (const type of marketTypes) {
