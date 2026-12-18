@@ -629,7 +629,12 @@ function stopPitchLiveStream(matchId) {
 
 function ensurePitchLiveStream(matchId) {
   const id = String(matchId);
-  if (!API_KEY || !id) return null;
+  const match = matches.get(id);
+  const pitchProviderId = match?.providerMatchIds?.pitchapi ||
+    (match?.provider === 'pitchapi'
+      ? (match.providerMatchId || match.id)
+      : null);
+  if (!API_KEY || !id || !pitchProviderId) return null;
   const current = pitchLiveStreams.get(id);
   if (current && !current.ended) return current;
   const stream = {
@@ -650,10 +655,14 @@ function ensurePitchLiveStream(matchId) {
 async function pumpPitchLiveStream(matchId, stream) {
   while (!stream.controller.signal.aborted && !stream.ended) {
     const match = matches.get(matchId);
-    if (!match || !isLive(match)) break;
+    const pitchProviderId = match?.providerMatchIds?.pitchapi ||
+      (match?.provider === 'pitchapi'
+        ? (match.providerMatchId || match.id)
+        : null);
+    if (!match || !isLive(match) || !pitchProviderId) break;
     try {
       const response = await pitchStreamRequest(
-        '/matches/' + enc(matchId) + '/live/stream',
+        '/matches/' + enc(pitchProviderId) + '/live/stream',
         stream.controller.signal
       );
       stream.connected = true;
