@@ -1429,3 +1429,11 @@ test('PitchAPI canlı dakika alanı nesne biçiminde gelse de dakika ve uzatma a
   assert.equal(normalized.minute, 81);
   assert.equal(normalized.addedMinute, 2);
 });
+
+
+test('15 bin günlük API bütçesinde canlı maç kontrol aralığı maç sayısına göre ölçeklenir', () => {
+  const { livePollInterval } = require('../server');
+  assert.equal(livePollInterval(7), 60000);
+  assert.equal(livePollInterval(14), 120000);
+  assert.equal(livePollInterval(28), 240000);
+});
