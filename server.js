@@ -454,7 +454,7 @@ function normalizeMatchEvents(events, match = {}) {
 
   return rows.sort((a, b) => {
     const minute = value => {
-      const match = String(value.minute || '').match(/\\d+/);
+      const match = String(value.minute || '').match(/\d+/);
       return match ? Number(match[0]) : Number.MAX_SAFE_INTEGER;
     };
     return minute(a) - minute(b) || a._eventOrder - b._eventOrder;
