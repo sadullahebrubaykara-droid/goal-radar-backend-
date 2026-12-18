@@ -1476,15 +1476,6 @@ function contextualTotalGoalAdjustment(stats) {
     adjustment += Math.max(-0.04, Math.min(0.04, leagueStrength));
   }
 
-  // Player-quality component is supplied only when both squads have usable
-  // minutes-weighted ratings; unknown ratings are never treated as zero.
-  const playerStrength = stats.playerStrengthTotalAdjustment == null ||
-    stats.playerStrengthTotalAdjustment === ''
-    ? null : Number(stats.playerStrengthTotalAdjustment);
-  if (playerStrength != null && Number.isFinite(playerStrength)) {
-    adjustment += Math.max(-0.04, Math.min(0.04, playerStrength));
-  }
-
   const finite = value => {
     if (value == null || value === '') return null;
     const n = Number(value);
@@ -1626,10 +1617,6 @@ function liveEventShareAdjustment(stats) {
     return Number.isFinite(number) ? number : null;
   };
   let adjustment = 0;
-  const playerAdjustment = signedFinite(stats.playerStrengthShareAdjustment);
-  if (playerAdjustment != null) {
-    adjustment += Math.max(-0.025, Math.min(0.025, playerAdjustment));
-  }
   const leagueAdjustment = signedFinite(stats.leagueStrengthShareAdjustment);
   if (leagueAdjustment != null) {
     adjustment += Math.max(-0.04, Math.min(0.04, leagueAdjustment));
@@ -2071,14 +2058,8 @@ async function analyze(m, live) {
   const leagueAdjustment = leagueStrengthShareAdjustment(
     cachedDetails?.standings, m.home, m.away
   );
-  const playerAdjustment = playerStrengthShareAdjustment(
-    cachedDetails?.playerStats, cachedDetails?.lineups, m
-  );
   const leagueTotalAdjustment = leagueStrengthTotalAdjustment(
     cachedDetails?.standings, m.home, m.away
-  );
-  const playerTotalAdjustment = playerStrengthTotalAdjustment(
-    cachedDetails?.playerStats, m
   );
 
   const unavailable = reason => ({
@@ -2093,12 +2074,8 @@ async function analyze(m, live) {
   const secondHalfStats = marketStatsForHalf(sources, m, 2);
   firstHalfStats.leagueStrengthShareAdjustment = leagueAdjustment;
   secondHalfStats.leagueStrengthShareAdjustment = leagueAdjustment;
-  firstHalfStats.playerStrengthShareAdjustment = playerAdjustment;
-  secondHalfStats.playerStrengthShareAdjustment = playerAdjustment;
   firstHalfStats.leagueStrengthTotalAdjustment = leagueTotalAdjustment;
   secondHalfStats.leagueStrengthTotalAdjustment = leagueTotalAdjustment;
-  firstHalfStats.playerStrengthTotalAdjustment = playerTotalAdjustment;
-  secondHalfStats.playerStrengthTotalAdjustment = playerTotalAdjustment;
   const firstMarkets = half === 1
     ? predictHalfMarkets(firstHalfStats, m, 1)
     : closedMarket('İlk yarı tahmin dönemi kapandı.');
