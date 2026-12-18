@@ -1676,3 +1676,70 @@ test('kalibrasyon ve performans aynı maç-pazar için yalnızca en yeni çözü
   }
 });
 
+test('skoru eksik FT yanıtı düzeltilince sonuçlar ve yarı tahminleri sonradan çözülür', () => {
+  const { finishMatch, predictionHistory, halfTimeScores } = require('../server');
+  const matchId = 'late-final-score-recovery';
+  const originalLength = predictionHistory.length;
+  const nowIso = '2026-12-19T11:00:00.000Z';
+  const row = (predictionType, goalsSoFar) => ({
+    id: matchId + ':' + predictionType,
+    matchId,
+    predictionType,
+    probability: 65,
+    goalsSoFar,
+    minute: 35,
+    addedMinute: 0,
+    outcome: null,
+    createdAt: nowIso
+  });
+
+  try {
+    predictionHistory.push(
+      row('remaining_match', 0),
+      row('first_half_total', 1),
+      row('second_half_total', 0)
+    );
+    halfTimeScores.set(matchId, { home: 1, away: 0, total: 1 });
+
+    finishMatch({
+      id: matchId,
+      home: 'Home',
+      away: 'Away',
+      homeScore: null,
+      awayScore: null,
+      status: 'FT'
+    });
+
+    assert.equal(predictionHistory.find(r => r.id.endsWith('remaining_match')).outcome, null);
+    assert.equal(halfTimeScores.has(matchId), true);
+
+    finishMatch({
+      id: matchId,
+      home: 'Home',
+      away: 'Away',
+      homeScore: 2,
+      awayScore: 0,
+      status: 'FT'
+    });
+
+    assert.equal(predictionHistory.find(r => r.id.endsWith('remaining_match')).outcome, true);
+    assert.equal(predictionHistory.find(r => r.id.endsWith('first_half_total')).outcome, false);
+    assert.equal(predictionHistory.find(r => r.id.endsWith('second_half_total')).outcome, true);
+    assert.equal(halfTimeScores.has(matchId), false);
+
+    // Geçerli sonuçtan sonra yinelenen FT yanıtı kayıtları tekrar çözmez.
+    finishMatch({
+      id: matchId,
+      home: 'Home',
+      away: 'Away',
+      homeScore: 3,
+      awayScore: 0,
+      status: 'FT'
+    });
+    assert.equal(predictionHistory.find(r => r.id.endsWith('remaining_match')).outcome, true);
+  } finally {
+    predictionHistory.splice(originalLength);
+    halfTimeScores.delete(matchId);
+  }
+});
+
