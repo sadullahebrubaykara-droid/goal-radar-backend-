@@ -1348,6 +1348,18 @@ function leagueStrengthShareAdjustment(standings, homeName, awayName) {
 }
 
 
+function playerStatMetricKey(node) {
+  if (!node || typeof node !== 'object') return '';
+  const type = node.type;
+  const raw = node.key || (
+    typeof type === 'string' ? type :
+      type && typeof type === 'object'
+        ? type.key || type.name || type.label || type.type
+        : ''
+  );
+  return String(raw || '').trim().toLowerCase();
+}
+
 function playerStrengthShareAdjustment(playerStats, lineups, match) {
   if (!playerStats || !match) return 0;
 
@@ -1419,7 +1431,7 @@ function playerStrengthShareAdjustment(playerStats, lineups, match) {
         for (const item of node) visit(item, depth + 1);
         return;
       }
-      const key = String(node.key || node.type || '').toLowerCase();
+      const key = playerStatMetricKey(node);
       if (key && !seen.has(node) && (
         ['rating', 'player_rating'].includes(key) ||
         ['minutes', 'minutes_played', 'played_minutes'].includes(key)
@@ -1552,7 +1564,7 @@ function playerStrengthTotalAdjustment(playerStats, match) {
         return;
       }
       // PitchAPI stat rows may identify a metric by either key or type.
-      const key = String(node.key || node.type || '').toLowerCase();
+      const key = playerStatMetricKey(node);
       if (['rating', 'player_rating', 'minutes', 'minutes_played', 'played_minutes'].includes(key)) {
         found[key] = node.value ?? node.total;
       }
