@@ -77,7 +77,7 @@ let sportApiStatsDay = new Date().toISOString().slice(0, 10);
 let sportApiStatsCalls = 0;
 
 const providerPollAt = { goal: 0, sport: 0 };
-const providerStatus = { goal: 'not_checked', sportapi: 'not_checked', pitchStats: 'not_checked', pitchStatsOk: 0, pitchStatsErrors: 0, pitchStatsEmpty: 0, snapshotWrites: 0, snapshotWriteErrors: 0 };
+const providerStatus = { goal: 'not_checked', sportapi: 'not_checked', pitchStats: 'not_checked', pitchStatsOk: 0, pitchStatsErrors: 0, pitchStatsEmpty: 0, pitchFixtures: { status: 'not_checked', lastAttemptAt: null, successfulDates: 0, emptyDates: 0, matchCount: 0, error: null }, snapshotWrites: 0, snapshotWriteErrors: 0 };
 
 const state = {
   fixtureAt: null,
@@ -2151,12 +2151,24 @@ async function refreshFixtures() {
   );
   const failures = [];
   let successfulDates = 0;
+  let emptyDates = 0;
+  let primaryMatchCount = 0;
+  providerStatus.pitchFixtures = {
+    status: 'checking',
+    lastAttemptAt: now(),
+    successfulDates: 0,
+    emptyDates: 0,
+    matchCount: 0,
+    error: null
+  };
 
   for (const date of dates) {
     try {
       const data = await pitchGet(`/date/${date}?status=all`);
       const dayMatches = unwrapList(data);
       successfulDates++;
+      primaryMatchCount += dayMatches.length;
+      if (dayMatches.length === 0) emptyDates++;
 
       for (const raw of dayMatches) {
         const match = normalizeMatch(raw);
@@ -2176,13 +2188,31 @@ async function refreshFixtures() {
 
   // Never erase a previously loaded fixture list because every date request
   // failed (bad key, provider outage, quota, or network problem).
+  providerStatus.pitchFixtures = {
+    status: successfulDates === 0 ? 'error' : primaryMatchCount > 0 ? 'ok' : 'empty_response',
+    lastAttemptAt: providerStatus.pitchFixtures.lastAttemptAt,
+    successfulDates,
+    emptyDates,
+    matchCount: primaryMatchCount,
+    error: failures.length ? failures.join(' | ') : null
+  };
+
   if (successfulDates === 0) {
-    const message = failures.join(' | ') || 'PitchAPI boş yanıt verdi.';
+    const message = failures.join(' | ') || 'PitchAPI fixture requests failed.';
     state.lastFixtureError = message;
     state.apiError = message;
+    providerStatus.pitchFixtures.error = message;
     const error = new Error(message);
     error.status = failures.some(item => item.includes('429')) ? 429 : undefined;
     throw error;
+  }
+
+  if (primaryMatchCount === 0) {
+    const message = 'PitchAPI returned HTTP success but zero fixtures for the requested UTC dates.';
+    state.lastFixtureError = message;
+    state.apiError = message;
+    providerStatus.pitchFixtures.error = message;
+    console.warn('PitchAPI fikstür yanıtları boş:', JSON.stringify(providerStatus.pitchFixtures));
   }
 
   for (const match of found.values()) {
@@ -2635,6 +2665,7 @@ app.get('/health', (req, res) => {
       Math.ceil((state.pausedUntil - Date.now()) / 1000)
     ),
     pitchapi_configured: Boolean(API_KEY),
+    pitchapi_fixtures: providerStatus.pitchFixtures,
     providers: {
       pitchapi: API_KEY ? 'configured' : 'missing_key',
       goal_api: providerStatus.goal,
@@ -3238,6 +3269,7 @@ app.get('/health/sportmonks', (req, res) => {
     status: state.apiError ? 'degraded' : 'healthy',
     provider: 'multi_provider',
     pitchapi_configured: Boolean(API_KEY),
+    pitchapi_fixtures: providerStatus.pitchFixtures,
     pitchapi_stats: {
       status: providerStatus.pitchStats,
       successful_responses: providerStatus.pitchStatsOk,
