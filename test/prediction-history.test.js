@@ -34,6 +34,60 @@ function match(id, homeScore = 0, awayScore = 0, minute = 30) {
   };
 }
 
+test('devre arası ve maç sonu skoruyla altı pazar doğru sonuçlandırılır', () => {
+  const { resolveHalfTimePredictions, predictionHistory } = require('../server');
+  resetHistory();
+  const matchId = 'six-market-resolution';
+  const markets = [
+    ['first_half_total', 0, true],
+    ['first_half_home', 0, true],
+    ['first_half_away', 0, false],
+    ['second_half_total', 2, true],
+    ['second_half_home', 1, true],
+    ['second_half_away', 1, false]
+  ];
+  for (const [predictionType, goalsSoFar] of markets) {
+    predictionHistory.push({
+      matchId, predictionType, goalsSoFar, outcome: null
+    });
+  }
+
+  assert.equal(
+    resolveHalfTimePredictions(matchId, 3, 1, { home: 1, away: 0, total: 1 }),
+    true
+  );
+  for (const [predictionType, , expected] of markets) {
+    const row = predictionHistory.find(item => item.predictionType === predictionType);
+    assert.equal(row.outcome, expected, predictionType);
+  }
+});
+
+test('devre arası kaydı veya geçerli son skor yoksa altı pazar çözülmez', () => {
+  const { resolveHalfTimePredictions, predictionHistory } = require('../server');
+  resetHistory();
+  const matchId = 'missing-halftime-resolution';
+  const markets = [
+    'first_half_total', 'first_half_home', 'first_half_away',
+    'second_half_total', 'second_half_home', 'second_half_away'
+  ];
+  for (const predictionType of markets) {
+    predictionHistory.push({
+      matchId, predictionType, goalsSoFar: 0, outcome: null
+    });
+  }
+
+  assert.equal(resolveHalfTimePredictions(matchId, 2, 1, null), false);
+  assert.equal(
+    resolveHalfTimePredictions(matchId, 0, 0, { home: 1, away: 0, total: 1 }),
+    false
+  );
+  assert.equal(
+    resolveHalfTimePredictions(matchId, 2, 1, { home: 1, away: 0, total: 9 }),
+    false
+  );
+  assert.ok(predictionHistory.every(row => row.outcome === null));
+});
+
 test('PitchAPI season results produce a points table and last-five form', () => {
   const { buildPitchApiTable } = require('../server');
   const fixtures = [
