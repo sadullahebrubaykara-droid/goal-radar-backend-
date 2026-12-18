@@ -2053,6 +2053,17 @@ async function analyze(m, live) {
   }
 
   const half = currentHalf(m, live);
+  const previousHalf = lastPeriod.get(m.id);
+  const halftimeBoundaryObserved =
+    hasReliableHalfTimeBoundary(half, previousHalf);
+
+  // Capture the cumulative halftime baseline BEFORE deriving second-half
+  // stats. On the first 2H poll, calculating stats first would miss the
+  // baseline and delay (or lose) the first valid second-half forecast.
+  if (halftimeBoundaryObserved && !halfTimeStats.has(m.id)) {
+    halfTimeStats.set(m.id, summarizeMatchStats(sources, m));
+  }
+
   // Use only already-fetched, cached details. Never fan out extra provider
   // requests from the live analysis loop.
   const cachedDetails = matchDetailsCache.get(m.id)?.data;
@@ -2097,7 +2108,6 @@ async function analyze(m, live) {
 
   const goals = totalGoals(m);
   const previousGoals = lastScore.get(m.id);
-  const previousHalf = lastPeriod.get(m.id);
 
   const scoreChanged =
     goals != null &&
@@ -2116,13 +2126,6 @@ async function analyze(m, live) {
       minute: m.minute,
       createdAt: now()
     }, 1000);
-  }
-
-  const halftimeBoundaryObserved =
-    hasReliableHalfTimeBoundary(half, previousHalf);
-
-  if (halftimeBoundaryObserved && !halfTimeStats.has(m.id)) {
-    halfTimeStats.set(m.id, summarizeMatchStats(sources, m));
   }
 
   if (goals != null && halftimeBoundaryObserved) {
