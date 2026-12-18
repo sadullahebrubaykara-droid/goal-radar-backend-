@@ -3739,12 +3739,40 @@ function requireAdmin(req, res, next) {
 
 const app = express();
 
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
-app.use(cors());
-app.use(express.json({ limit: '16kb' }));
+
+// Native Android clients do not send an Origin header. Browser access is
+// limited to explicitly configured origins; same-origin dashboard requests
+// continue to work without a CORS header.
+const allowedOrigins = new Set(
+  String(env.CORS_ORIGINS || '')
+    .split(',')
+    .map(value => value.trim())
+    .filter(Boolean)
+);
+app.use(cors({
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.has(origin)) return callback(null, true);
+    return callback(null, false);
+  },
+  methods: ['GET', 'POST', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Accept', 'X-API-Key', 'Authorization'],
+  maxAge: 600
+}));
+app.use(express.json({ limit: '16kb', strict: true }));
 
 app.use((req, res, next) => {
-  res.set('Cache-Control', 'no-store');
+  res.set({
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()'
+  });
+  if (req.secure || req.get('x-forwarded-proto') === 'https') {
+    res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   next();
 });
 
@@ -3754,8 +3782,16 @@ const aiRequestWindows = new Map();
 setInterval(() => rateHits.clear(), 60000).unref();
 
 app.use((req, res, next) => {
-  const count = (rateHits.get(req.ip) || 0) + 1;
-  rateHits.set(req.ip, count);
+  const ip = String(req.ip || req.socket.remoteAddress || 'unknown').slice(0, 100);
+  // Bound memory if a flood uses many spoofed/rotating source addresses.
+  if (!rateHits.has(ip) && rateHits.size >= 10000) {
+    return res.status(503).json({
+      success: false,
+      error: 'Sunucu yoğun; lütfen kısa süre sonra tekrar deneyin.'
+    });
+  }
+  const count = (rateHits.get(ip) || 0) + 1;
+  rateHits.set(ip, count);
 
   if (count > 180) {
     return res.status(429).json({
@@ -4997,7 +5033,7 @@ const PAGE = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Goal Radar</title>
+<title>Gol Radar</title>
 <style>
 body{font-family:system-ui,sans-serif;max-width:620px;margin:auto;padding:16px;background:#10151d;color:#f3f5f7}
 details{border:1px solid #394352;border-radius:10px;padding:12px;margin:10px 0}
@@ -5010,7 +5046,7 @@ summary{cursor:pointer;font-weight:700}
 </style>
 </head>
 <body>
-<h1>Goal Radar</h1>
+<h1>Gol Radar</h1>
 <p id="status">Maçlar yükleniyor…</p>
 <div id="list"></div>
 <script>
