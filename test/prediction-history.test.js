@@ -1871,6 +1871,8 @@ test('bildirim yalnızca aynı skor, dakika, devre ve güncel tahmin snapshotı 
     currentHalf: 2,
     updatedAt: new Date(currentTime - 30000).toISOString(),
     dataFreshness: 'current',
+    firstHalf: { total: { available: false } },
+    secondHalf: { total: { available: true, olur: 72 } },
     remainingMatch: { available: true, olur: 72 }
   };
   const payload = {
