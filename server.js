@@ -636,7 +636,10 @@ function ensurePitchLiveStream(matchId) {
       : null);
   if (!API_KEY || !id || !pitchProviderId) return null;
   const current = pitchLiveStreams.get(id);
-  if (current && !current.ended) return current;
+  if (current && (!current.ended || current.sequence > current.consumedSequence)) {
+    return current;
+  }
+  if (current) pitchLiveStreams.delete(id);
   const stream = {
     controller: new AbortController(),
     connected: false,
