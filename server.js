@@ -79,7 +79,7 @@ let sportApiStatsDay = new Date().toISOString().slice(0, 10);
 let sportApiStatsCalls = 0;
 
 const providerPollAt = { goal: 0, sport: 0, bbs: 0 };
-const providerStatus = { goal: 'not_checked', sportapi: 'not_checked', bigballsdata: 'not_checked', pitchStats: 'not_checked', pitchStatsOk: 0, pitchStatsErrors: 0, pitchStatsEmpty: 0, pitchFixtures: { status: 'not_checked', lastAttemptAt: null, successfulDates: 0, emptyDates: 0, matchCount: 0, error: null }, snapshotWrites: 0, snapshotWriteErrors: 0 };
+const providerStatus = { goal: 'not_checked', sportapi: 'not_checked', bigballsdata: 'not_checked', pitchStats: 'not_checked', pitchStatsOk: 0, pitchStatsErrors: 0, pitchStatsEmpty: 0, goalStats: 'not_checked', sportapiStats: 'not_checked', pitchFixtures: { status: 'not_checked', lastAttemptAt: null, successfulDates: 0, emptyDates: 0, matchCount: 0, error: null }, snapshotWrites: 0, snapshotWriteErrors: 0 };
 
 const state = {
   fixtureAt: null,
@@ -2312,16 +2312,17 @@ async function fetchPitchApiStats(match) {
   if (rawProviderId == null || rawProviderId === '') return null;
   const providerId = String(rawProviderId);
   const cached = pitchApiStatsCache.get(providerId);
-  // Live score/minute snapshots refresh independently; stats are heavier requests.
-  // Cache each fixture's stats for two minutes to stay within the provider's shared rate limit.
-  if (cached && Date.now() - cached.at < 120 * 1000) return cached.data;
+  // Successful stats are cached for two minutes. Empty live responses are
+  // retried sooner because providers often publish stats a few minutes after kickoff.
+  if (cached && Date.now() - cached.at < (cached.recognized ? 120 * 1000 : 20 * 1000)) return cached.data;
   try {
     const data = await pitchGet('/matches/' + enc(providerId) + '/stats');
-    pitchApiStatsCache.set(providerId, { at: Date.now(), data });
     // Health status must use the same recursive parser as predictions.
     // Some provider responses wrap or rename the stats collection; checking
     // only top-level stats/periods arrays can falsely report an empty payload.
-    if (hasRecognizedPitchStats(data, match)) {
+    const recognized = hasRecognizedPitchStats(data, match);
+    pitchApiStatsCache.set(providerId, { at: Date.now(), data, recognized });
+    if (recognized) {
       providerStatus.pitchStats = 'ok';
       providerStatus.pitchStatsOk += 1;
     } else {
@@ -2512,7 +2513,9 @@ async function fetchGoalApiStats(match) {
   const halfParam = half === 1 ? '1half' : half === 2 ? '2half' : '';
   const cacheKey = providerId + ':' + (halfParam || 'full');
   const cached = goalApiStatsCache.get(cacheKey);
-  if (cached && Date.now() - cached.at < 30 * 60 * 1000) return cached.data;
+  // GOAL API can publish statistics after kickoff. Retry empty responses
+  // every minute; keep successful results cached for 30 minutes.
+  if (cached && Date.now() - cached.at < (cached.data?.stats?.length ? 30 * 60 * 1000 : 60 * 1000)) return cached.data;
   // GOAL API free allowance is reserved primarily for live fixtures and
   // team detail requests. Stats are supplemental and capped per day.
   if (goalApiStatsCalls >= 150) {
@@ -2539,6 +2542,36 @@ async function fetchGoalApiStats(match) {
   }
 }
 
+function normalizeSportApiStats(payload) {
+  if (!payload || payload.success === false || payload.available === false) return null;
+
+  // SportAPI documents { success, fixture_id, available, data: { home, away } }.
+  // Normalize its team objects into the same row format used by PitchAPI/GOAL.
+  const root = payload.data && typeof payload.data === 'object'
+    ? payload.data : payload;
+  const teams = root.data && typeof root.data === 'object'
+    ? root.data : root;
+  const rows = [];
+
+  for (const side of ['home', 'away']) {
+    const team = teams[side];
+    if (!team || typeof team !== 'object' || Array.isArray(team)) continue;
+
+    for (const [rawKey, rawValue] of Object.entries(team)) {
+      const key = squash(rawKey);
+      const stat = Object.keys(STAT_NAMES).find(name =>
+        STAT_NAMES[name].includes(key)
+      );
+      if (!stat) continue;
+      const value = toNumber(rawValue);
+      if (value == null) continue;
+      rows.push({ key: STAT_NAMES[stat][0], value, side });
+    }
+  }
+
+  return rows.length ? { stats: rows } : null;
+}
+
 async function fetchSportApiStats(match) {
   const providerId = String(match.providerMatchIds?.sportapi || match.providerMatchId ||
     String(match.id).replace(/^sportapi:/, ''));
@@ -2546,7 +2579,9 @@ async function fetchSportApiStats(match) {
   const today = new Date().toISOString().slice(0, 10);
   if (sportApiStatsDay !== today) { sportApiStatsDay = today; sportApiStatsCalls = 0; }
   const cached = sportApiStatsCache.get(providerId);
-  if (cached && Date.now() - cached.at < 15 * 60 * 1000) return cached.data;
+  // Positive cache: 15 min. Negative cache: 60 sec, so stats published
+  // after kickoff are retried without repeatedly spending the daily quota.
+  if (cached && Date.now() - cached.at < (cached.data ? 15 * 60 * 1000 : 60 * 1000)) return cached.data;
   // SportAPI free allowance: 1,000/day and 7,000/month. Reserve requests
   // for fixture refresh and avoid rapid polling of the stats endpoint.
   if (sportApiStatsCalls >= 500) return cached?.data || null;
@@ -2556,7 +2591,7 @@ async function fetchSportApiStats(match) {
       'https://sportapi.ai/api/fixtures/' + encodeURIComponent(providerId) + '/stats',
       { 'X-Api-Key': SPORTAPI_KEY }, 'SportAPI stats'
     );
-    const data = body?.available === false ? null : body;
+    const data = normalizeSportApiStats(body);
     sportApiStatsCache.set(providerId, { at: Date.now(), data });
     providerStatus.sportapiStats = data ? 'ok' : 'not_available_for_fixture';
     return data;
@@ -3266,6 +3301,7 @@ app.get('/health', (req, res) => {
       sportapi: providerStatus.sportapi,
       goal_api_stats: providerStatus.goalStats || 'not_checked',
       goal_api_stats_error: providerStatus.goalStatsError || null,
+      sportapi_stats: providerStatus.sportapiStats || 'not_checked',
       sportapi_stats_calls_today: sportApiStatsCalls,
       goal_api_stats_calls_today: goalApiStatsCalls
     },
@@ -4507,6 +4543,7 @@ module.exports = {
   parseClock,
   dateInTimeZone,
   normalizeGoalApiStats,
+  normalizeSportApiStats,
   normalizeMatchEvents,
   buildCompletedMatchDetails,
   buildPitchApiTable,
