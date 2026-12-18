@@ -1470,7 +1470,7 @@ function calibratePrediction(pred, predictionType, league = null) {
 
   const resolved = predictionHistory.filter(row =>
     row.predictionType === predictionType &&
-    row.outcome !== null &&
+    typeof row.outcome === 'boolean' &&
     Number.isFinite(Number(row.probability))
   );
   // A match may contribute several five-minute snapshots. Count at most
@@ -1535,7 +1535,7 @@ function calibrationSummary() {
     'second_half_total', 'second_half_home', 'second_half_away'
   ];
   const resolved = predictionHistory.filter(row =>
-    row.outcome !== null &&
+    typeof row.outcome === 'boolean' &&
     marketTypes.includes(row.predictionType) &&
     Number.isFinite(Number(row.probability)) &&
     row.matchId != null
