@@ -557,3 +557,46 @@ test('lig sıralaması ve son beş formu takım gol payına sınırlı etki eder
     null, 'Ev Sahibi', 'Deplasman'
   ), 0);
 });
+
+
+test('kalibrasyon yeterli örnekte lig verisini, yetersizde genel veriyi kullanır', () => {
+  const { calibratePrediction, predictionHistory } = require('../server');
+  const originalLength = predictionHistory.length;
+  try {
+    for (let i = 0; i < 20; i++) {
+      predictionHistory.push({
+        matchId: 'league-cal-' + i,
+        league: 'Test Ligi',
+        predictionType: 'first_half_total',
+        probability: 60,
+        outcome: true
+      });
+      predictionHistory.push({
+        matchId: 'global-cal-' + i,
+        league: 'Başka Lig',
+        predictionType: 'first_half_total',
+        probability: 60,
+        outcome: false
+      });
+    }
+    const leagueResult = calibratePrediction(
+      { available: true, olur: 60, olmaz: 40 },
+      'first_half_total',
+      'Test Ligi'
+    );
+    assert.equal(leagueResult.calibrationScope, 'league');
+    assert.equal(leagueResult.calibrationSamples, 20);
+    assert.ok(leagueResult.olur > 60);
+
+    const globalResult = calibratePrediction(
+      { available: true, olur: 60, olmaz: 40 },
+      'first_half_total',
+      'Örneklemi Olmayan Lig'
+    );
+    assert.equal(globalResult.calibrationScope, 'global');
+    assert.equal(globalResult.calibrationSamples, 40);
+    assert.ok(globalResult.olur < 60);
+  } finally {
+    predictionHistory.splice(originalLength);
+  }
+});
