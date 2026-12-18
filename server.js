@@ -1326,6 +1326,14 @@ function predictHalfMarkets(stats, m, half) {
     const away = finiteNonNegative(stats[metric + 'Away']);
     return home != null && away != null ? home + away : null;
   };
+  // xG is the primary signal (50%). Never manufacture a substitute
+  // from shots when the provider has not supplied real xG. A missing xG
+  // value means the six-market model is not sufficiently grounded.
+  if (metricTotal('xg') == null) {
+    const missingXg = unavailable('Gerçek xG verisi gelmediği için güvenilir gol tahmini üretilemiyor.');
+    return { total: missingXg, home: missingXg, away: missingXg };
+  }
+
   const weightedGoalMetrics = [
     ['xg', 0.50, 1.00],
     ['shotsOnTarget', 0.25, 0.30],
