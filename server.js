@@ -3779,7 +3779,15 @@ app.use((req, res, next) => {
 const rateHits = new Map();
 const aiRequestWindows = new Map();
 
-setInterval(() => rateHits.clear(), 60000).unref();
+setInterval(() => {
+  rateHits.clear();
+  const now = Date.now();
+  for (const [ip, timestamps] of aiRequestWindows) {
+    const recent = timestamps.filter(timestamp => now - timestamp < 60000);
+    if (recent.length) aiRequestWindows.set(ip, recent);
+    else aiRequestWindows.delete(ip);
+  }
+}).unref();
 
 app.use((req, res, next) => {
   const ip = String(req.ip || req.socket.remoteAddress || 'unknown').slice(0, 100);
@@ -4162,7 +4170,7 @@ function localAiReply(message, match, analysis) {
 app.get('/api/ai/health', (req, res) => {
   res.json({
     success: true,
-    service: 'gol-pusula-backend',
+    service: 'gol-radar-backend',
     api_version: 2,
     endpoint: '/api/ai/chat',
     configured: Boolean(String(env.OPENAI_API_KEY || '').trim()),
@@ -4180,12 +4188,20 @@ app.post('/api/ai/chat', async (req, res) => {
   if (greeting.test(message)) {
     return res.json({
       success: true,
-      answer: 'Merhaba! Gol Pusula’ya hoş geldin. ⚽ Sana maçlar, canlı istatistikler ve tahminlerin nasıl hesaplandığı konusunda yardımcı olabilirim.'
+      answer: 'Merhaba! Gol Radar’a hoş geldin. ⚽ Sana maçlar, canlı istatistikler ve tahminlerin nasıl hesaplandığı konusunda yardımcı olabilirim.'
+    });
+  }
+
+  if (message.length > 2000) {
+    return res.status(413).json({
+      success: false,
+      error: 'Mesaj çok uzun; en fazla 2000 karakter gönderebilirsin.'
     });
   }
 
   const aiNow = Date.now();
-  const aiWindow = aiRequestWindows.get(req.ip) || [];
+  const requestIp = String(req.ip || req.socket.remoteAddress || 'unknown').slice(0, 100);
+  const aiWindow = aiRequestWindows.get(requestIp) || [];
   const recentAiRequests = aiWindow.filter(time => aiNow - time < 60000);
   if (recentAiRequests.length >= 20) {
     return res.status(429).json({
@@ -4194,7 +4210,13 @@ app.post('/api/ai/chat', async (req, res) => {
     });
   }
   recentAiRequests.push(aiNow);
-  aiRequestWindows.set(req.ip, recentAiRequests);
+  if (!aiRequestWindows.has(requestIp) && aiRequestWindows.size >= 10000) {
+    return res.status(503).json({
+      success: false,
+      error: 'Yapay zekâ servisi yoğun; lütfen biraz sonra tekrar deneyin.'
+    });
+  }
+  aiRequestWindows.set(requestIp, recentAiRequests);
 
   const apiKey = String(env.OPENAI_API_KEY || '').trim();
   const model = String(env.OPENAI_MODEL || 'gpt-6.1-terra').trim();
@@ -4274,7 +4296,7 @@ app.post('/api/ai/chat', async (req, res) => {
       body: JSON.stringify({
         model,
         instructions:
-          'Sen Gol Pusula uygulamasının Türkçe futbol yardımcısısın. ' +
+          'Sen Gol Radar uygulamasının Türkçe futbol yardımcısısın. ' +
           'Maç istatistiklerini ve tahmin olasılıklarını açıklarken kesin sonuç ' +
           'veya kazanç garantisi verme. Sadece aşağıda verilen sunucu verisini ' +
           'kullan; eksik istatistik, yüzde, skor veya dakika uydurma. Olasılıkları ' +
