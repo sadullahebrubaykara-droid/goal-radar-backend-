@@ -2568,14 +2568,15 @@ async function fetchSportApiStats(match) {
 }
 
 function teamMatchKey(value) {
-  return String(value || '')
-    .normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')
+  const key = String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/&/g, 'and')
-    .replace(/\\b(football club|fc|cf|sc|afc|club|calcio|fk|sk)\\b/g, '')
-    .replace(/[^a-z0-9]/g, '')
-    // Turkish provider feeds may spell the same club as Amedspor or Amed Sport.
-    .replace(/sport$/, 'spor');
+    .replace(/\b(football club|fc|cf|sc|afc|club|calcio|fk|sk)\b/g, '')
+    .replace(/[^a-z0-9]/g, '');
+  // Provider spellings "Amedspor" and "Amed Sport" must share one key.
+  return key.endsWith('sport') ? key.slice(0, -5) + 'spor' : key;
 }
 
 function sameFixtureTeams(a, b) {
