@@ -1155,33 +1155,36 @@ function predictHalfMarkets(stats, m, half) {
     return { total: closed, home: closed, away: closed };
   }
 
-  const homeXg = stats.xgHome;
-  const awayXg = stats.xgAway;
+  const finiteNonNegative = value => {
+    if (value == null || value === '') return null;
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.max(0, number) : null;
+  };
+  const homeXg = finiteNonNegative(stats.xgHome);
+  const awayXg = finiteNonNegative(stats.xgAway);
+  const splitShotsOnTargetHome = finiteNonNegative(stats.shotsOnTargetHome);
+  const splitShotsOnTargetAway = finiteNonNegative(stats.shotsOnTargetAway);
+  const splitShotsHome = finiteNonNegative(stats.shotsHome);
+  const splitShotsAway = finiteNonNegative(stats.shotsAway);
   const splitShotsOnTarget =
-    stats.shotsOnTargetHome != null && stats.shotsOnTargetAway != null
-      ? Math.max(0, Number(stats.shotsOnTargetHome)) +
-        Math.max(0, Number(stats.shotsOnTargetAway))
+    splitShotsOnTargetHome != null && splitShotsOnTargetAway != null
+      ? splitShotsOnTargetHome + splitShotsOnTargetAway
       : null;
   const splitShots =
-    stats.shotsHome != null && stats.shotsAway != null
-      ? Math.max(0, Number(stats.shotsHome)) +
-        Math.max(0, Number(stats.shotsAway))
+    splitShotsHome != null && splitShotsAway != null
+      ? splitShotsHome + splitShotsAway
       : null;
-  const shotsOnTarget = stats.shotsOnTarget != null
-    ? Math.max(0, Number(stats.shotsOnTarget))
-    : splitShotsOnTarget;
-  const shots = stats.shots != null
-    ? Math.max(0, Number(stats.shots))
-    : splitShots;
+  const shotsOnTarget = finiteNonNegative(stats.shotsOnTarget) ?? splitShotsOnTarget;
+  const shots = finiteNonNegative(stats.shots) ?? splitShots;
 
-  const totalXg = stats.xg != null ? Math.max(0, Number(stats.xg))
-    : homeXg != null && awayXg != null
-      ? Math.max(0, Number(homeXg)) + Math.max(0, Number(awayXg))
+  const totalXg = finiteNonNegative(stats.xg) ??
+    (homeXg != null && awayXg != null
+      ? homeXg + awayXg
       : shotsOnTarget != null
         ? shotsOnTarget * 0.30
         : shots != null
           ? shots * 0.10
-          : null;
+          : null);
 
   const totalProbability = totalXg == null
     ? null
