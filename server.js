@@ -2267,7 +2267,7 @@ async function analyze(m, live) {
   // even if PitchAPI already supplied xG/shots. This lets later sources fill
   // individual missing fields such as possession, corners, attacks or cards.
   // Per-provider caches and daily request caps prevent excessive API usage.
-  let sources = [live, stats];
+  let sources = freshStatsSources([live, stats]);
 
   if (SPORTAPI_KEY &&
       (provider === 'sportapi' || m.providerMatchIds?.sportapi)) {
@@ -2280,6 +2280,9 @@ async function analyze(m, live) {
     goalStats = await fetchGoalApiStats(m);
     if (goalStats) sources = [...sources, goalStats];
   }
+
+  // Cached backup-provider statistics are never treated as current live data.
+  sources = freshStatsSources(sources);
 
   const half = currentHalf(m, live);
   // Use only already-fetched, cached details. Never fan out extra provider
@@ -2486,6 +2489,21 @@ function hasRecognizedPitchStats(data, match = null) {
   return Object.keys(parsed).length > 0;
 }
 
+function markCachedStatsStale(data, cachedAt) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return data;
+  return {
+    ...data,
+    statsStale: true,
+    statsAgeMs: Math.max(0, Date.now() - Number(cachedAt || 0))
+  };
+}
+
+function freshStatsSources(sources) {
+  return sources.filter(source =>
+    source && source.statsStale !== true && source.stale !== true
+  );
+}
+
 async function fetchPitchApiStats(match) {
   // Never send a GOAL/SportAPI fixture ID to PitchAPI. Only a verified
   // PitchAPI ID (or a match explicitly sourced from PitchAPI) is valid.
@@ -2496,7 +2514,9 @@ async function fetchPitchApiStats(match) {
   const cached = pitchApiStatsCache.get(providerId);
   // Successful stats are cached for two minutes. Empty live responses are
   // retried sooner because providers often publish stats a few minutes after kickoff.
-  if (cached && Date.now() - cached.at < (cached.recognized ? 120 * 1000 : 20 * 1000)) return cached.data;
+  if (cached && Date.now() - cached.at < (cached.recognized ? 120 * 1000 : 20 * 1000)) {
+    return cached.recognized ? markCachedStatsStale(cached.data, cached.at) : cached.data;
+  }
   try {
     const data = await pitchGet('/matches/' + enc(providerId) + '/stats');
     // Health status must use the same recursive parser as predictions.
@@ -2699,12 +2719,16 @@ async function fetchGoalApiStats(match) {
   const cached = goalApiStatsCache.get(cacheKey);
   // GOAL API can publish statistics after kickoff. Retry empty responses
   // every minute; keep successful results cached for 30 minutes.
-  if (cached && Date.now() - cached.at < (cached.data?.stats?.length ? 30 * 60 * 1000 : 60 * 1000)) return cached.data;
+  if (cached && Date.now() - cached.at < (cached.data?.stats?.length ? 30 * 60 * 1000 : 60 * 1000)) {
+    return cached.data?.stats?.length ? markCachedStatsStale(cached.data, cached.at) : cached.data;
+  }
   // GOAL API free allowance is reserved primarily for live fixtures and
   // team detail requests. Stats are supplemental and capped per day.
   if (goalApiStatsCalls >= 150) {
     providerStatus.goalStats = 'daily_cap';
-    return cached?.data || null;
+    return cached?.data?.stats?.length
+      ? markCachedStatsStale(cached.data, cached.at)
+      : null;
   }
   goalApiStatsCalls++;
   try {
@@ -2722,7 +2746,9 @@ async function fetchGoalApiStats(match) {
     providerStatus.goalStats = 'error';
     providerStatus.goalStatsError = error.message;
     console.warn('GOAL API maç istatistiği alınamadı:', providerId, error.message);
-    return cached?.data || null;
+    return cached?.data?.stats?.length
+      ? markCachedStatsStale(cached.data, cached.at)
+      : null;
   }
 }
 
@@ -2765,10 +2791,14 @@ async function fetchSportApiStats(match) {
   const cached = sportApiStatsCache.get(providerId);
   // Positive cache: 15 min. Negative cache: 60 sec, so stats published
   // after kickoff are retried without repeatedly spending the daily quota.
-  if (cached && Date.now() - cached.at < (cached.data ? 15 * 60 * 1000 : 60 * 1000)) return cached.data;
+  if (cached && Date.now() - cached.at < (cached.data ? 15 * 60 * 1000 : 60 * 1000)) {
+    return cached.data ? markCachedStatsStale(cached.data, cached.at) : null;
+  }
   // SportAPI free allowance: 1,000/day and 7,000/month. Reserve requests
   // for fixture refresh and avoid rapid polling of the stats endpoint.
-  if (sportApiStatsCalls >= 500) return cached?.data || null;
+  if (sportApiStatsCalls >= 500) {
+    return cached?.data ? markCachedStatsStale(cached.data, cached.at) : null;
+  }
   sportApiStatsCalls++;
   try {
     const body = await backupRequest(
@@ -4694,6 +4724,8 @@ module.exports = {
   localAiReply,
   predictHalfMarkets,
   hasRecognizedPitchStats,
+  markCachedStatsStale,
+  freshStatsSources,
   liveEventShareAdjustment,
   contextualTotalGoalAdjustment,
   leagueStrengthTotalAdjustment,

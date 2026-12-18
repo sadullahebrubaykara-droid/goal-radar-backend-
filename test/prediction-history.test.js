@@ -391,6 +391,19 @@ test('kalan maç pazarı kalibrasyon ve performans raporlarına dahil edilir', (
   assert.equal(performanceSummary().count, 1);
 });
 
+test('önbellekten gelen eski istatistikler canlı tahmin kaynaklarından çıkarılır', () => {
+  const { freshStatsSources, markCachedStatsStale } = require('../server');
+  const current = { stats: [{ key: 'xg', value: 1.2 }] };
+  const cached = markCachedStatsStale(
+    { stats: [{ key: 'xg', value: 0.4 }] },
+    Date.now() - 5 * 60 * 1000
+  );
+  const result = freshStatsSources([current, cached, null, { stale: true }]);
+  assert.deepEqual(result, [current]);
+  assert.equal(cached.statsStale, true);
+  assert.ok(cached.statsAgeMs >= 5 * 60 * 1000);
+});
+
 test('kalan maç tahmini gerçek xG olmadan şutlardan sahte xG üretmez', () => {
   const { predictRemainingMatch } = require('../server');
   const result = predictRemainingMatch({
