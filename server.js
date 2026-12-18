@@ -1366,9 +1366,23 @@ function calibratePrediction(pred, predictionType, league = null) {
     row.outcome !== null &&
     Number.isFinite(Number(row.probability))
   );
-  const nearby = resolved.filter(row =>
-    Math.abs(Number(row.probability) - Number(pred.olur)) <= 10
-  );
+  // A match may contribute several five-minute snapshots. Count at most
+  // one observation per match in each calibration band, otherwise a single
+  // fixture would be incorrectly treated as many independent matches.
+  const closestByMatch = new Map();
+  for (const row of resolved) {
+    const distance = Math.abs(Number(row.probability) - Number(pred.olur));
+    if (distance > 10) continue;
+    const key = String(row.matchId || row.id || '');
+    if (!key) continue;
+    const previous = closestByMatch.get(key);
+    if (!previous || distance < previous.distance ||
+        (distance === previous.distance &&
+         Number(row.minute || 0) > Number(previous.row.minute || 0))) {
+      closestByMatch.set(key, { row, distance });
+    }
+  }
+  const nearby = [...closestByMatch.values()].map(item => item.row);
   const leagueKey = norm(league || '');
   const leagueNearby = leagueKey
     ? nearby.filter(row => norm(row.league || '') === leagueKey)
