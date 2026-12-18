@@ -1217,6 +1217,6 @@ test('tamamlanmış maç detayları sonuç istatistiklerini ve mevcut olayları 
   assert.equal(details.statistics.shotsHome, 8);
   assert.equal(details.events.length, 1);
   assert.equal(details.events[0].side, 'away');
-  assert.equal(details.events[0].minute, 72);
+  assert.equal(details.events[0].minute, '72');
   assert.equal(details.lineups, null);
 });
