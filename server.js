@@ -1254,7 +1254,11 @@ function predictHalfMarkets(stats, m, half) {
   let away = unavailable('Deplasman için eşleşen xG, şut veya baskı verisi bekleniyor.');
 
   if (totalProbability != null && weightTotal > 0) {
-    const homeShare = Math.max(0, Math.min(1, weightedHome / weightTotal));
+    const baseHomeShare = Math.max(0, Math.min(1, weightedHome / weightTotal));
+    // Existing six weights remain the base. Live event context is a separate,
+    // tightly bounded adjustment and never invents missing event values.
+    const eventAdjustment = liveEventShareAdjustment(stats);
+    const homeShare = Math.max(0, Math.min(1, baseHomeShare + eventAdjustment));
     const totalHazard = -Math.log(Math.max(1e-9, 1 - totalProbability));
     const homeProbability = 1 - Math.exp(-totalHazard * homeShare);
     const awayProbability = 1 - Math.exp(-totalHazard * (1 - homeShare));
@@ -1275,7 +1279,9 @@ function predictHalfMarkets(stats, m, half) {
         olur,
         olmaz: Math.round((100 - olur) * 10) / 10,
         remainingMinutes: remaining,
-        method: sideLabel + ' • ' + method,
+        method: sideLabel + ' • ' + method +
+          (eventAdjustment !== 0 ? ' + canlı olay düzeltmesi' : ''),
+        eventAdjustment: Math.round(eventAdjustment * 1000) / 1000,
         independentMarket: true,
         provisional: true,
         calibrated: false
@@ -1287,6 +1293,31 @@ function predictHalfMarkets(stats, m, half) {
   }
 
   return { total, home, away };
+}
+
+function liveEventShareAdjustment(stats) {
+  const finite = value => {
+    if (value == null || value === '') return null;
+    const number = Number(value);
+    return Number.isFinite(number) && number >= 0 ? number : null;
+  };
+  let adjustment = 0;
+  const homeCorners = finite(stats.cornersHome);
+  const awayCorners = finite(stats.cornersAway);
+  if (homeCorners != null && awayCorners != null) {
+    adjustment += Math.max(-5, Math.min(5, homeCorners - awayCorners)) * 0.008;
+  }
+  const homeYellow = finite(stats.yellowCardsHome);
+  const awayYellow = finite(stats.yellowCardsAway);
+  if (homeYellow != null && awayYellow != null) {
+    adjustment -= Math.max(-3, Math.min(3, homeYellow - awayYellow)) * 0.004;
+  }
+  const homeRed = finite(stats.redCardsHome);
+  const awayRed = finite(stats.redCardsAway);
+  if (homeRed != null && awayRed != null) {
+    adjustment -= Math.max(-1, Math.min(1, homeRed - awayRed)) * 0.12;
+  }
+  return Math.max(-0.15, Math.min(0.15, adjustment));
 }
 
 function calibratePrediction(pred, predictionType) {
@@ -3845,6 +3876,7 @@ module.exports = {
   buildPitchApiTable,
   localAiReply,
   predictHalfMarkets,
+  liveEventShareAdjustment,
   summarizeMatchStats,
   currentHalf,
   hasReliableHalfTimeBoundary,
