@@ -1744,6 +1744,31 @@ function resolvePredictions(matchId, predictionType, finalTotalGoals) {
   }
 }
 
+function resolveHalfTimePredictions(matchId, finalHomeScore, finalAwayScore, halfTime) {
+  const home = Number(finalHomeScore);
+  const away = Number(finalAwayScore);
+  const htHome = Number(halfTime?.home);
+  const htAway = Number(halfTime?.away);
+  const htTotal = Number(halfTime?.total);
+
+  // Son skor ve devre arası kaydı eksik/uyumsuzsa hiçbir pazarı çözme.
+  if (![home, away, htHome, htAway, htTotal].every(Number.isFinite) ||
+      [home, away, htHome, htAway, htTotal].some(value => value < 0) ||
+      !Number.isInteger(home) || !Number.isInteger(away) ||
+      !Number.isInteger(htHome) || !Number.isInteger(htAway) ||
+      htTotal !== htHome + htAway || home < htHome || away < htAway) {
+    return false;
+  }
+
+  resolvePredictions(matchId, 'first_half_total', htTotal);
+  resolvePredictions(matchId, 'first_half_home', htHome);
+  resolvePredictions(matchId, 'first_half_away', htAway);
+  resolvePredictions(matchId, 'second_half_total', (home + away) - htTotal);
+  resolvePredictions(matchId, 'second_half_home', home - htHome);
+  resolvePredictions(matchId, 'second_half_away', away - htAway);
+  return true;
+}
+
 function totalGoals(m) {
   if (m.homeScore == null || m.awayScore == null) return null;
 
@@ -1780,14 +1805,7 @@ function finishMatch(m) {
 
   if (goals != null) {
     const ht = halfTimeScores.get(m.id);
-    if (ht) {
-      resolvePredictions(m.id, 'first_half_total', ht.total);
-      resolvePredictions(m.id, 'first_half_home', ht.home);
-      resolvePredictions(m.id, 'first_half_away', ht.away);
-      resolvePredictions(m.id, 'second_half_total', goals - ht.total);
-      resolvePredictions(m.id, 'second_half_home', Number(m.homeScore) - ht.home);
-      resolvePredictions(m.id, 'second_half_away', Number(m.awayScore) - ht.away);
-    }
+    if (ht) resolveHalfTimePredictions(m.id, m.homeScore, m.awayScore, ht);
   }
 
   const result = {
@@ -4224,6 +4242,7 @@ module.exports = {
   halfTimeScores,
   halfTimeStats,
   resolvePredictions,
+  resolveHalfTimePredictions,
   totalGoals,
   predictionHistory,
   lastSnapshot,
