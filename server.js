@@ -800,17 +800,19 @@ function extractStats(node, out, side = '', depth = 0, match = null) {
     else if (key && key === teamMatchKey(match.away)) currentSide = 'away';
   }
 
-  const label = squash(pick(
-    node.key,
-    node.stat_name,
-    node.type,
-    node.name,
-    node.label,
-    ''
-  ));
+  // Providers may send a generic key/type alongside the useful label
+  // (or put the type name inside an object). Inspect every candidate so an
+  // unrecognized first field cannot hide a valid statistic name.
+  const typeLabel = node.type && typeof node.type === 'object'
+    ? pick(node.type.key, node.type.name, node.type.label, node.type.type)
+    : node.type;
+  const labels = [
+    node.key, node.stat_name, typeLabel, node.name, node.label,
+    node.statistic, node.description
+  ].filter(value => value != null).map(squash);
 
   for (const stat of Object.keys(STAT_NAMES)) {
-    if (!STAT_NAMES[stat].includes(label)) continue;
+    if (!STAT_NAMES[stat].some(alias => labels.includes(alias))) continue;
 
     if (node.home != null || node.away != null) {
       const home = toNumber(node.home);
