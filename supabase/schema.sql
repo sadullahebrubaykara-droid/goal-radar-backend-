@@ -10,7 +10,11 @@ create table if not exists public.goal_radar_prediction_snapshots (
   away text not null default '',
   league text not null default '',
   half smallint not null check (half in (1, 2, 3)),
-  prediction_type text not null check (prediction_type in ('first_half', 'second_half', 'remaining_match')),
+  prediction_type text not null check (prediction_type in (
+    'first_half', 'second_half', 'remaining_match',
+    'first_half_total', 'first_half_home', 'first_half_away',
+    'second_half_total', 'second_half_home', 'second_half_away'
+  )),
   minute integer,
   added_minute integer,
   score text,
