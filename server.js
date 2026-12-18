@@ -1419,13 +1419,13 @@ function playerStrengthShareAdjustment(playerStats, lineups, match) {
         for (const item of node) visit(item, depth + 1);
         return;
       }
-      const key = String(node.key || '').toLowerCase();
+      const key = String(node.key || node.type || '').toLowerCase();
       if (key && !seen.has(node) && (
         ['rating', 'player_rating'].includes(key) ||
         ['minutes', 'minutes_played', 'played_minutes'].includes(key)
       )) {
         seen.add(node);
-        entries.push(node);
+        entries.push({ ...node, key });
       }
       for (const value of Object.values(node)) {
         if (value && typeof value === 'object') visit(value, depth + 1);
@@ -1433,7 +1433,7 @@ function playerStrengthShareAdjustment(playerStats, lineups, match) {
     };
     visit(row);
     const statValue = keys => {
-      const entry = entries.find(item => keys.includes(String(item.key).toLowerCase()));
+      const entry = entries.find(item => keys.includes(String(item.key || item.type).toLowerCase()));
       if (!entry || String(entry.type || '').toLowerCase() === 'boolean') return null;
       return finite(entry.value ?? entry.total);
     };
