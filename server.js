@@ -1802,11 +1802,12 @@ function performanceSummary(history = predictionHistory) {
     typeof row.outcome === 'boolean' &&
     ['first_half_total', 'second_half_total'].includes(row.predictionType) &&
     row.matchId != null &&
-    Number.isFinite(Number(row.probability))
+    Number.isFinite(Number(row.probability)) &&
+    Number(row.probability) >= 0 &&
+    Number(row.probability) <= 100
   );
-  // Keep the latest observation separately for each match and market.
-  // Averaging every five-minute snapshot hides market-level errors and
-  // lets frequently refreshed fixtures dominate the report.
+  // Evaluate only the latest resolved forecast per match and market.
+  // Repeated snapshots from one fixture must not masquerade as independent samples.
   const latest = new Map();
   for (const row of eligible) {
     const key = String(row.matchId) + ':' + row.predictionType;
@@ -1820,29 +1821,57 @@ function performanceSummary(history = predictionHistory) {
     }
   }
   const rows = [...latest.values()].map(item => item.row);
-  const marketRows = rows.map(row => ({
-    probability: Number(row.probability),
-    success: (Number(row.probability) >= 50) === row.outcome,
-    brier: ((Number(row.probability) / 100) - (row.outcome ? 1 : 0)) ** 2
-  }));
+  const scored = rows.map(row => {
+    const probability = Number(row.probability) / 100;
+    const outcome = row.outcome ? 1 : 0;
+    const epsilon = 1e-15;
+    const clipped = Math.max(epsilon, Math.min(1 - epsilon, probability));
+    return {
+      probability: probability * 100,
+      outcome,
+      correct: (probability >= 0.5) === Boolean(outcome),
+      brier: (probability - outcome) ** 2,
+      logLoss: -(outcome * Math.log(clipped) + (1 - outcome) * Math.log(1 - clipped))
+    };
+  });
   const buckets = [0, 20, 40, 60, 80].map(from => {
-    const bucket = marketRows.filter(row =>
+    const bucket = scored.filter(row =>
       row.probability >= from &&
       (from === 80 ? row.probability <= 100 : row.probability < from + 20)
     );
+    if (!bucket.length) {
+      return {
+        range: `${from}-${from + 20}`,
+        count: 0,
+        predicted_percent: null,
+        actual_percent: null,
+        calibration_error: null,
+        threshold_accuracy: null
+      };
+    }
+    const predicted = bucket.reduce((sum, row) => sum + row.probability, 0) / bucket.length;
+    const observed = bucket.reduce((sum, row) => sum + row.outcome, 0) / bucket.length * 100;
+    const thresholdCorrect = bucket.filter(row => row.correct).length;
     return {
       range: `${from}-${from + 20}`,
       count: bucket.length,
-      actual_percent: bucket.length
-        ? Math.round(1000 * bucket.filter(row => row.success).length / bucket.length) / 10
-        : null
+      predicted_percent: Math.round(predicted * 10) / 10,
+      actual_percent: Math.round(observed * 10) / 10,
+      calibration_error: Math.round(Math.abs(predicted - observed) * 10) / 10,
+      threshold_accuracy: Math.round(thresholdCorrect / bucket.length * 1000) / 10
     };
   });
   return {
     count: rows.length,
     resolvedMarkets: eligible.length,
-    brier: marketRows.length
-      ? marketRows.reduce((sum, row) => sum + row.brier, 0) / marketRows.length
+    accuracy: scored.length
+      ? Math.round(scored.filter(row => row.correct).length / scored.length * 1000) / 10
+      : null,
+    brier: scored.length
+      ? scored.reduce((sum, row) => sum + row.brier, 0) / scored.length
+      : null,
+    logLoss: scored.length
+      ? scored.reduce((sum, row) => sum + row.logLoss, 0) / scored.length
       : null,
     buckets
   };

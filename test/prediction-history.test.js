@@ -1026,17 +1026,23 @@ test('kalibrasyon aynı maçın çoklu anlık görüntülerini ayrı maç saymaz
 
 
 
-test('performans raporu aynı maçın her pazarında yalnızca son tahmini sayar', () => {
+test('performans raporu güvenilirlik bantlarında gerçekleşen gol oranını tahmin oranından ayırır', () => {
   const { performanceSummary } = require('../server');
   const rows = [
     { matchId: 'perf-1', predictionType: 'first_half_total', probability: 60, outcome: true, minute: 10, createdAt: '2026-12-18T10:10:00Z' },
     { matchId: 'perf-1', predictionType: 'first_half_total', probability: 70, outcome: false, minute: 40, createdAt: '2026-12-18T10:40:00Z' },
-    { matchId: 'perf-1', predictionType: 'second_half_total', probability: 90, outcome: true, minute: 85, createdAt: '2026-12-18T11:25:00Z' }
+    { matchId: 'perf-1', predictionType: 'second_half_total', probability: 90, outcome: true, minute: 85, createdAt: '2026-12-18T11:25:00Z' },
+    { matchId: 'perf-2', predictionType: 'first_half_total', probability: 35, outcome: true, minute: 25, createdAt: '2026-12-18T10:25:00Z' }
   ];
   const summary = performanceSummary(rows);
-  assert.equal(summary.count, 2);
-  assert.equal(summary.resolvedMarkets, 3);
-  assert.ok(Math.abs(summary.brier - 0.25) < 1e-12);
+  assert.equal(summary.count, 3);
+  assert.equal(summary.resolvedMarkets, 4);
+  assert.ok(Math.abs(summary.brier - ((0.49 + 0.01 + 0.4225) / 3)) < 1e-12);
+  assert.ok(Number.isFinite(summary.logLoss));
+  assert.equal(summary.buckets[1].count, 1);
+  assert.equal(summary.buckets[1].predicted_percent, 35);
+  assert.equal(summary.buckets[1].actual_percent, 100);
+  assert.equal(summary.buckets[1].threshold_accuracy, 0);
   assert.equal(summary.buckets[3].count, 1);
   assert.equal(summary.buckets[3].actual_percent, 0);
   assert.equal(summary.buckets[4].count, 1);
