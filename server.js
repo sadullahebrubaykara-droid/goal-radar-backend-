@@ -3426,7 +3426,7 @@ async function buildMatchDetails(match) {
   let lineups = null;
   let lineupSource = null;
   let playerStats = null;
-  let events = match.events || null;
+  let events = unwrapEvents(match.events);
   if (pitchId) {
     try {
       const eventBody = await pitchGet('/matches/' + enc(pitchId) + '/events');
