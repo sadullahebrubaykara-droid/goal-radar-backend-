@@ -362,6 +362,41 @@ test('PitchAPI fikstür sağlayıcı kimliklerini takım ve lig detayları için
   assert.equal(normalized.providerTeamIds.pitchapi.away, 'away-team-1');
 });
 
+test('kalan maç tahmini gerçek xG olmadan şutlardan sahte xG üretmez', () => {
+  const { predictRemainingMatch } = require('../server');
+  const result = predictRemainingMatch({
+    shots: 18,
+    shotsOnTarget: 7,
+    dangerousAttacks: 55,
+    attacks: 100,
+    possession: 58
+  }, match('remaining-no-xg', 0, 0, 62));
+  assert.equal(result.available, false);
+  assert.match(result.reason, /Gerçek xG/);
+});
+
+test('kalan maç tahmini altı sabit ağırlığı korur ve düşük kapsamda kapanır', () => {
+  const { predictRemainingMatch } = require('../server');
+  const lowCoverage = predictRemainingMatch({
+    xg: 1.2,
+    shotsOnTarget: 6
+  }, match('remaining-low-coverage', 0, 0, 62));
+  assert.equal(lowCoverage.available, false);
+  assert.equal(lowCoverage.metricCoverage, 75);
+
+  const sufficient = predictRemainingMatch({
+    xg: 1.2,
+    shotsOnTarget: 6,
+    shots: 12,
+    dangerousAttacks: 55,
+    attacks: 100,
+    possession: 58
+  }, match('remaining-sufficient', 0, 0, 62));
+  assert.equal(sufficient.available, true);
+  assert.equal(sufficient.metricCoverage, 100);
+  assert.equal(sufficient.olur + sufficient.olmaz, 100);
+});
+
 test('maçın kalanına ait tahmin maç sonu toplam skoruyla çözülür', () => {
   resetHistory();
   saveSnapshot(match('remaining-1'), 'remaining_match', {
