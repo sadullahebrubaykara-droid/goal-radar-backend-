@@ -24,9 +24,14 @@ const SUPABASE_SERVICE_ROLE_KEY = String(
 const FIXTURE_MS = 180000;
 // Canlı skor/gol kontrolü: her turdan sonra en fazla 15 sn bekle.
 // Çok sayıda canlı maçta PitchAPI istek limiti nedeniyle tur daha uzun sürebilir.
-const LIVE_MS = 15000;
+const LIVE_MS = 10000;
 const PREMATCH_MS = 900000;
-const REQUEST_GAP_MS = 1100;
+// 15,000/day plan: leave a safety reserve and cap average provider traffic
+// at about 8.6 requests/minute (12,343/day at a continuous 7-second gap).
+const REQUEST_GAP_MS = 7000;
+const LIVE_REQUESTS_PER_MINUTE = 6;
+let pitchApiCallsDay = new Date().toISOString().slice(0, 10);
+let pitchApiCallsToday = 0;
 const HISTORY_LIMIT = 5000;
 
 const FINISHED = [
@@ -47,8 +52,8 @@ const LIVE = [
 ];
 
 const matches = new Map();
-// PitchAPI Free live snapshots are capped at 60 requests/minute.
-// Keep a rolling safety budget below the provider limit.
+// Reserve most of the daily quota for fixtures and statistics.
+// Live snapshots are capped at six/minute; the global request gap applies to all PitchAPI calls.
 const liveRequestTimestamps = [];
 const analyses = new Map();
 const completed = new Map();
@@ -503,6 +508,12 @@ async function pitchRequest(path) {
   );
 
   lastRequestAt = Date.now();
+  const requestDay = new Date().toISOString().slice(0, 10);
+  if (requestDay !== pitchApiCallsDay) {
+    pitchApiCallsDay = requestDay;
+    pitchApiCallsToday = 0;
+  }
+  pitchApiCallsToday += 1;
 
   const response = await fetch(API_BASE + path, {
     headers: {
@@ -542,6 +553,11 @@ function pitchGet(path) {
 function teamName(value) {
   if (typeof value === 'string') return value;
   return value?.name || value?.title || '';
+}
+
+function livePollInterval(activeLiveCount) {
+  const count = Math.max(1, Math.floor(Number(activeLiveCount) || 1));
+  return Math.max(10000, Math.ceil(count / LIVE_REQUESTS_PER_MINUTE * 60000));
 }
 
 function parseClock(value) {
@@ -1326,6 +1342,11 @@ function predictHalfMarkets(stats, m, half) {
     const away = finiteNonNegative(stats[metric + 'Away']);
     return home != null && away != null ? home + away : null;
   };
+  // xG is the primary signal (50%). Never manufacture xG from shots.
+  // Without real xG, the overall total-goal market is withheld. The separate
+  // home/away share markets may still use the existing pressure-based fallback.
+  const hasRealXg = metricTotal('xg') != null;
+
   const weightedGoalMetrics = [
     ['xg', 0.50, 1.00],
     ['shotsOnTarget', 0.25, 0.30],
@@ -1342,9 +1363,13 @@ function predictHalfMarkets(stats, m, half) {
     weightedGoalValue += value * conversion * weight;
     availableGoalWeight += weight;
   }
-  const totalXg = availableGoalWeight > 0
-    ? weightedGoalValue / availableGoalWeight
-    : null;
+  // Never renormalize the remaining metrics when a provider omits a field.
+  // That would silently change the user's 50/25/15/7/2/1 weighting.
+  // Missing metrics contribute no invented signal; coverage is exposed so
+  // low-coverage estimates can be withheld rather than presented as strong.
+  const totalWeight = weightedGoalMetrics.reduce((sum, item) => sum + item[1], 0);
+  const metricCoverage = availableGoalWeight / totalWeight;
+  const totalXg = weightedGoalValue / totalWeight;
 
   const baseTotalProbability = totalXg == null
     ? null
@@ -1360,9 +1385,13 @@ function predictHalfMarkets(stats, m, half) {
         -(-Math.log(Math.max(1e-9, 1 - baseTotalProbability))) *
           totalHazardMultiplier
       );
-  const total = totalProbability == null
-    ? unavailable('Bu devre için gerçek şut/xG verisi yok.')
-    : (() => {
+  const total = !hasRealXg
+    ? unavailable('Gerçek xG verisi gelmediği için toplam gol tahmini üretilemiyor.')
+    : metricCoverage < 0.75
+      ? unavailable('Canlı istatistik kapsamı düşük; güvenilir tahmin için daha fazla veri bekleniyor.')
+      : totalProbability == null
+        ? unavailable('Bu devre için yeterli canlı istatistik verisi yok.')
+      : (() => {
         const olur = Math.round(totalProbability * 1000) / 10;
         return {
           available: true,
@@ -1373,7 +1402,8 @@ function predictHalfMarkets(stats, m, half) {
           remainingMinutes: remaining,
           method: 'Altı ağırlıklı canlı istatistik modeli',
           provisional: true,
-          calibrated: false
+          calibrated: false,
+          metricCoverage: Math.round(metricCoverage * 100)
         };
       })();
 
@@ -1390,26 +1420,38 @@ function predictHalfMarkets(stats, m, half) {
   ];
   let weightedHome = 0;
   let weightTotal = 0;
+  let availableShareWeight = 0;
   const usedMetrics = [];
 
   for (const [metric, weight] of metrics) {
     const rawHome = stats[metric + 'Home'];
     const rawAway = stats[metric + 'Away'];
     // Eksik takım verisini Number(null) ile sıfıra çevirmeyin.
-    if (rawHome == null || rawHome === '' || rawAway == null || rawAway === '') continue;
+    if (rawHome == null || rawHome === '' || rawAway == null || rawAway === '') {
+      // Missing paired team data is neutral, not a reason to redistribute
+      // its weight to whichever provider fields happened to arrive.
+      weightedHome += 0.5 * weight;
+      weightTotal += weight;
+      continue;
+    }
     const homeValue = Number(rawHome);
     const awayValue = Number(rawAway);
     if (!Number.isFinite(homeValue) || !Number.isFinite(awayValue) ||
-        homeValue < 0 || awayValue < 0 || homeValue + awayValue <= 0) continue;
+        homeValue < 0 || awayValue < 0 || homeValue + awayValue <= 0) {
+      weightedHome += 0.5 * weight;
+      weightTotal += weight;
+      continue;
+    }
     weightedHome += (homeValue / (homeValue + awayValue)) * weight;
     weightTotal += weight;
+    availableShareWeight += weight;
     usedMetrics.push(metric);
   }
 
   let home = unavailable('Ev sahibi için eşleşen xG, şut veya baskı verisi bekleniyor.');
   let away = unavailable('Deplasman için eşleşen xG, şut veya baskı verisi bekleniyor.');
 
-  if (totalProbability != null && weightTotal > 0) {
+  if (baseTotalProbability != null && weightTotal > 0 && availableShareWeight > 0) {
     const baseHomeShare = Math.max(0, Math.min(1, weightedHome / weightTotal));
     // Existing six weights remain the base. Live event context is a separate,
     // tightly bounded adjustment and never invents missing event values.
@@ -1447,6 +1489,7 @@ function predictHalfMarkets(stats, m, half) {
         eventAdjustment: Math.round(eventAdjustment * 1000) / 1000,
         leagueShareAdjustment: Math.round(leagueShareAdjustment * 1000) / 1000,
         independentMarket: true,
+        metricCoverage: Math.round(availableShareWeight * 100),
         provisional: true,
         calibrated: false
       };
@@ -1751,6 +1794,57 @@ function calibrationSummary() {
     brier,
     minimumSamplesPerBand: 20,
     note: 'Her maç/pazar için yalnızca son çözümlenen tahmin değerlendirilir. 90% hedef değerdir, garanti değildir; yeterli örnek oluşmadan model olasılıkları zorla değiştirilmez.'
+  };
+}
+
+function performanceSummary(history = predictionHistory) {
+  const eligible = history.filter(row =>
+    typeof row.outcome === 'boolean' &&
+    ['first_half_total', 'second_half_total'].includes(row.predictionType) &&
+    row.matchId != null &&
+    Number.isFinite(Number(row.probability))
+  );
+  // Keep the latest observation separately for each match and market.
+  // Averaging every five-minute snapshot hides market-level errors and
+  // lets frequently refreshed fixtures dominate the report.
+  const latest = new Map();
+  for (const row of eligible) {
+    const key = String(row.matchId) + ':' + row.predictionType;
+    const minute = Math.max(0, Number(row.minute || 0)) +
+      Math.max(0, Number(row.addedMinute || 0)) / 10;
+    const timestamp = Date.parse(row.resolvedAt || row.createdAt || '') || 0;
+    const previous = latest.get(key);
+    if (!previous || minute > previous.minute ||
+        (minute === previous.minute && timestamp > previous.timestamp)) {
+      latest.set(key, { row, minute, timestamp });
+    }
+  }
+  const rows = [...latest.values()].map(item => item.row);
+  const marketRows = rows.map(row => ({
+    probability: Number(row.probability),
+    success: (Number(row.probability) >= 50) === row.outcome,
+    brier: ((Number(row.probability) / 100) - (row.outcome ? 1 : 0)) ** 2
+  }));
+  const buckets = [0, 20, 40, 60, 80].map(from => {
+    const bucket = marketRows.filter(row =>
+      row.probability >= from &&
+      (from === 80 ? row.probability <= 100 : row.probability < from + 20)
+    );
+    return {
+      range: `${from}-${from + 20}`,
+      count: bucket.length,
+      actual_percent: bucket.length
+        ? Math.round(1000 * bucket.filter(row => row.success).length / bucket.length) / 10
+        : null
+    };
+  });
+  return {
+    count: rows.length,
+    resolvedMarkets: eligible.length,
+    brier: marketRows.length
+      ? marketRows.reduce((sum, row) => sum + row.brier, 0) / marketRows.length
+      : null,
+    buckets
   };
 }
 
@@ -2345,7 +2439,9 @@ async function fetchPitchApiStats(match) {
     providerStatus.pitchStatsErrors += 1;
     console.warn('PitchAPI maç istatistiği alınamadı:', providerId,
       error.status || 'network_error', error.message);
-    return cached?.data || null;
+    // Never feed an old cached statistics payload into a fresh prediction after a provider error.
+    // Missing current stats must make the market unavailable rather than silently reuse stale values.
+    return null;
   }
 }
 
@@ -2988,10 +3084,7 @@ async function refreshLive() {
     if (backupErrors.length) console.warn('Yedek canlı veri uyarısı:', backupErrors.join(' | '));
     const checkStartedAt = Date.now();
     const activeLiveCount = [...matches.values()].filter(isLive).length;
-    const perMatchLiveInterval = Math.max(
-      10000,
-      Math.ceil(Math.max(1, activeLiveCount) / 45 * 60000)
-    );
+    const perMatchLiveInterval = livePollInterval(activeLiveCount);
     const candidates = [...matches.values()]
       .filter(match => {
         if (match.backupOnly) return false;
@@ -3068,8 +3161,9 @@ async function refreshLive() {
           liveRequestTimestamps[0] < cutoff) {
           liveRequestTimestamps.shift();
         }
-        // PitchAPI Free live snapshot limiti 60/dk; 45/dk güvenlik payı.
-        if (liveRequestTimestamps.length >= 45) break;
+        // Live snapshots receive at most seven requests/minute; the global
+        // seven-second request gap also budgets fixtures and pre-match calls.
+        if (liveRequestTimestamps.length >= LIVE_REQUESTS_PER_MINUTE) break;
         liveRequestTimestamps.push(Date.now());
 
         const live = await pitchGet(`/matches/${enc(previous.id)}/live`);
@@ -3302,6 +3396,11 @@ app.get('/health', (req, res) => {
     ),
     pitchapi_configured: Boolean(API_KEY),
     pitchapi_fixtures: providerStatus.pitchFixtures,
+    pitchapi_requests_today: pitchApiCallsToday,
+    pitchapi_daily_safe_target: 13500,
+    pitchapi_daily_rate_ceiling_estimate: 12343,
+    pitchapi_live_requests_per_minute: LIVE_REQUESTS_PER_MINUTE,
+    pitchapi_request_gap_ms: REQUEST_GAP_MS,
     providers: {
       pitchapi: API_KEY ? 'configured' : 'missing_key',
       goal_api: providerStatus.goal,
@@ -3494,51 +3593,7 @@ app.get('/api/calibration', (req, res) => {
 });
 
 app.get('/api/performance', (req, res) => {
-  const rows = predictionHistory.filter(r =>
-    r.outcome !== null &&
-    ['first_half_total', 'second_half_total'].includes(r.predictionType)
-  );
-  const grouped = new Map();
-  for (const row of rows) {
-    if (!grouped.has(row.matchId)) grouped.set(row.matchId, []);
-    grouped.get(row.matchId).push(row);
-  }
-  const matchRows = [...grouped.values()].map(group => ({
-    probability: group.reduce((sum, row) => sum + Number(row.probability || 0), 0) / group.length,
-    success: group.every(row =>
-      (Number(row.probability) >= 50) === Boolean(row.outcome)
-    ),
-    brier: group.reduce((sum, row) =>
-      sum + ((Number(row.probability) / 100) - (row.outcome ? 1 : 0)) ** 2, 0
-    ) / group.length
-  }));
-
-  const buckets = [0, 20, 40, 60, 80].map(from => {
-    const bucket = matchRows.filter(row =>
-      row.probability >= from &&
-      (from === 80 ? row.probability <= 100 : row.probability < from + 20)
-    );
-    return {
-      range: `${from}-${from + 20}`,
-      count: bucket.length,
-      actual_percent: bucket.length
-        ? Math.round(1000 * bucket.filter(row => row.success).length / bucket.length) / 10
-        : null
-    };
-  });
-
-  const brier = matchRows.length
-    ? matchRows.reduce((sum, row) => sum + row.brier, 0) / matchRows.length
-    : null;
-
-  res.json({
-    success: true,
-    count: matchRows.length,
-    resolvedMarkets: rows.length,
-    brier,
-    buckets,
-    persistence: persistenceMode()
-  });
+  res.json({ success: true, ...performanceSummary() });
 });
 
 // Yapay zekâ servis durumunu Android uygulamasına bildirir.
@@ -4563,6 +4618,7 @@ module.exports = {
   leagueStrengthTotalAdjustment,
   leagueStrengthShareAdjustment,
   calibratePrediction,
+  performanceSummary,
   calibrationSummary,
   summarizeMatchStats,
   currentHalf,
@@ -4583,5 +4639,6 @@ module.exports = {
   lastSnapshot,
   refreshFixtures,
   refreshLive,
+  livePollInterval,
   refreshPreMatch
 };

@@ -16,6 +16,93 @@ const {
   halfStats
 } = require('../server');
 
+
+test('eksik toplam gol metrikleri kalan ağırlıkları yeniden ölçeklemez', () => {
+  const { predictHalfMarkets } = require('../server');
+  const stats = {
+    xg: 1.0,
+    shotsOnTarget: null,
+    shots: null,
+    dangerousAttacks: null,
+    attacks: null,
+    possession: null
+  };
+  const prediction = predictHalfMarkets(stats, match('fixed-weight-coverage', 0, 0, 30), 1);
+  assert.equal(prediction.total.available, false);
+  assert.match(prediction.total.reason, /kapsamı düşük/);
+});
+
+test('takım payında eksik eşleşmiş metrikler nötr kabul edilir ve ağırlık kaydırmaz', () => {
+  const { predictHalfMarkets } = require('../server');
+  const stats = {
+    xgHome: 2, xgAway: 0,
+    shotsOnTargetHome: 4, shotsOnTargetAway: 0,
+    shotsHome: null, shotsAway: null,
+    dangerousAttacksHome: null, dangerousAttacksAway: null,
+    attacksHome: null, attacksAway: null,
+    possessionHome: null, possessionAway: null
+  };
+  const prediction = predictHalfMarkets(stats, match('fixed-team-share', 0, 0, 30), 1);
+  assert.equal(prediction.home.available, true);
+  assert.equal(prediction.away.available, true);
+  assert.equal(prediction.home.metricCoverage, 75);
+  assert.ok(prediction.home.olur > prediction.away.olur);
+});
+
+test('gerçek xG yoksa toplam gol pazarı kapanır, takım payları mevcut baskı verisiyle korunur', () => {
+  const { predictHalfMarkets } = require('../server');
+  const stats = {
+    shots: 18,
+    shotsHome: 11,
+    shotsAway: 7,
+    shotsOnTarget: 7,
+    shotsOnTargetHome: 5,
+    shotsOnTargetAway: 2,
+    dangerousAttacks: 64,
+    dangerousAttacksHome: 39,
+    dangerousAttacksAway: 25,
+    attacks: 110,
+    attacksHome: 62,
+    attacksAway: 48,
+    possession: 56,
+    possessionHome: 56,
+    possessionAway: 44
+  };
+  const result = predictHalfMarkets(stats, match('missing-real-xg'), 1);
+  assert.equal(result.total.available, false);
+  assert.equal(result.home.available, true);
+  assert.equal(result.away.available, true);
+  assert.match(result.total.reason, /xG/);
+  assert.equal(result.home.independentMarket, true);
+  assert.equal(result.away.independentMarket, true);
+});
+
+test('xG değeri sıfırsa eksik veri sayılmaz', () => {
+  const { predictHalfMarkets } = require('../server');
+  const stats = {
+    xg: 0,
+    xgHome: 0,
+    xgAway: 0,
+    shots: 8,
+    shotsHome: 5,
+    shotsAway: 3,
+    shotsOnTarget: 2,
+    shotsOnTargetHome: 1,
+    shotsOnTargetAway: 1,
+    dangerousAttacks: 20,
+    dangerousAttacksHome: 12,
+    dangerousAttacksAway: 8,
+    attacks: 50,
+    attacksHome: 28,
+    attacksAway: 22,
+    possession: 50,
+    possessionHome: 50,
+    possessionAway: 50
+  };
+  const result = predictHalfMarkets(stats, match('zero-real-xg'), 1);
+  assert.equal(result.total.available, true);
+});
+
 function resetHistory() {
   predictionHistory.splice(0, predictionHistory.length);
   lastSnapshot.clear();
@@ -354,7 +441,9 @@ test('toplam gol olasılığı ayrı, ev/deplasman takım payları gol olursa bi
     xgAway: 0.2
   }, match('team-probabilities', 0, 0, 30), 1);
 
-  assert.equal(prediction.total.available, true);
+  // xG alone supplies only half of the fixed six-metric model; do not
+  // present a total-goal estimate as fully supported by the missing metrics.
+  assert.equal(prediction.total.available, false);
   assert.equal(prediction.home.available, true);
   assert.equal(prediction.away.available, true);
   assert.equal(prediction.home.independentMarket, true);
@@ -409,7 +498,7 @@ test('eksik takım istatistiği sıfır kabul edilerek sahte gol payı üretmez'
     xgAway: 1
   }, match('missing-home-split', 0, 0, 30), 1);
 
-  assert.equal(prediction.total.available, true);
+  assert.equal(prediction.total.available, false);
   assert.equal(prediction.home.available, false);
   assert.equal(prediction.away.available, false);
 });
@@ -936,6 +1025,24 @@ test('kalibrasyon aynı maçın çoklu anlık görüntülerini ayrı maç saymaz
 });
 
 
+
+test('performans raporu aynı maçın her pazarında yalnızca son tahmini sayar', () => {
+  const { performanceSummary } = require('../server');
+  const rows = [
+    { matchId: 'perf-1', predictionType: 'first_half_total', probability: 60, outcome: true, minute: 10, createdAt: '2026-12-18T10:10:00Z' },
+    { matchId: 'perf-1', predictionType: 'first_half_total', probability: 70, outcome: false, minute: 40, createdAt: '2026-12-18T10:40:00Z' },
+    { matchId: 'perf-1', predictionType: 'second_half_total', probability: 90, outcome: true, minute: 85, createdAt: '2026-12-18T11:25:00Z' }
+  ];
+  const summary = performanceSummary(rows);
+  assert.equal(summary.count, 2);
+  assert.equal(summary.resolvedMarkets, 3);
+  assert.ok(Math.abs(summary.brier - 0.25) < 1e-12);
+  assert.equal(summary.buckets[3].count, 1);
+  assert.equal(summary.buckets[3].actual_percent, 0);
+  assert.equal(summary.buckets[4].count, 1);
+  assert.equal(summary.buckets[4].actual_percent, 100);
+});
+
 test('kalibrasyon raporu aynı maçın eski anlık görüntülerini tekrar saymaz', () => {
   const { calibrationSummary, predictionHistory } = require('../server');
   const originalLength = predictionHistory.length;
@@ -1321,4 +1428,12 @@ test('PitchAPI canlı dakika alanı nesne biçiminde gelse de dakika ve uzatma a
   });
   assert.equal(normalized.minute, 81);
   assert.equal(normalized.addedMinute, 2);
+});
+
+
+test('15 bin günlük API bütçesinde canlı maç kontrol aralığı maç sayısına göre ölçeklenir', () => {
+  const { livePollInterval } = require('../server');
+  assert.equal(livePollInterval(6), 60000);
+  assert.equal(livePollInterval(12), 120000);
+  assert.equal(livePollInterval(24), 240000);
 });
