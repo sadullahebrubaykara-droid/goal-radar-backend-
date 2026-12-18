@@ -1745,3 +1745,49 @@ test('skoru eksik FT yanıtı düzeltilince sonuçlar ve yarı tahminleri sonrad
   }
 });
 
+test('yedek sağlayıcı eşleşmesi belirsiz aynı takım fikstürlerini birleştirmez', () => {
+  const { findBackupFixtureMatch, sameFixtureTeams, teamMatchKey } = require('../server');
+  const currentTime = Date.parse('2026-12-19T12:00:00.000Z');
+  const incoming = {
+    home: 'Amed Sport',
+    away: 'Sakaryaspor',
+    kickoff: '2026-12-19T12:00:00.000Z'
+  };
+  const sameFixture = {
+    id: 'primary-1',
+    home: 'Amedspor FC',
+    away: 'Sakaryaspor',
+    kickoff: '2026-12-19T12:30:00.000Z'
+  };
+  const otherFixture = {
+    id: 'primary-2',
+    home: 'Amedspor',
+    away: 'Sakaryaspor',
+    kickoff: '2026-12-19T16:00:00.000Z'
+  };
+
+  assert.equal(teamMatchKey('Amed Sport'), teamMatchKey('Amedspor FC'));
+  assert.equal(sameFixtureTeams(sameFixture, incoming), true);
+  assert.equal(sameFixtureTeams({
+    home: 'Sakaryaspor', away: 'Amedspor'
+  }, incoming), false);
+
+  assert.equal(findBackupFixtureMatch([sameFixture], incoming, currentTime), sameFixture);
+  assert.equal(findBackupFixtureMatch(
+    [sameFixture, otherFixture], incoming, currentTime
+  ), null);
+
+  const noKickoff = { id: 'no-date', home: incoming.home, away: incoming.away };
+  assert.equal(findBackupFixtureMatch(
+    [sameFixture, noKickoff], incoming, currentTime
+  ), null);
+
+  const farAway = {
+    id: 'different-day',
+    home: incoming.home,
+    away: incoming.away,
+    kickoff: '2026-12-20T12:00:00.000Z'
+  };
+  assert.equal(findBackupFixtureMatch([farAway], incoming, currentTime), null);
+});
+
