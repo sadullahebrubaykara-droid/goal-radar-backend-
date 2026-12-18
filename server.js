@@ -4501,6 +4501,8 @@ if (require.main === module) {
 
 module.exports = {
   normalizeMatch,
+  teamMatchKey,
+  sameFixtureTeams,
   parseClock,
   dateInTimeZone,
   normalizeGoalApiStats,
