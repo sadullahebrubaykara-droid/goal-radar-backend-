@@ -1942,3 +1942,27 @@ test('sağlayıcının kendi istatistik zaman damgası eski veya geçersizse kay
   ], now);
   assert.equal(filtered.length, 0);
 });
+
+
+test('GOAL ve SportAPI normalizasyonu sağlayıcı istatistik zamanını korur', () => {
+  const { normalizeGoalApiStats, normalizeSportApiStats } = require('../server');
+  const updatedAt = '2026-12-19T11:59:00.000Z';
+  const goal = normalizeGoalApiStats({
+    updated_at: updatedAt,
+    fullTime: {
+      home: { shots: 8 },
+      away: { shots: 5 }
+    }
+  }, { home: 'Home FC', away: 'Away FC' });
+  assert.equal(goal.providerUpdatedAt, updatedAt);
+
+  const sport = normalizeSportApiStats({
+    success: true,
+    meta: { stats_updated_at: updatedAt },
+    data: {
+      home: { shots: 8 },
+      away: { shots: 5 }
+    }
+  });
+  assert.equal(sport.providerUpdatedAt, updatedAt);
+});

@@ -2551,29 +2551,35 @@ function hasRecognizedPitchStats(data, match = null) {
 function extractProviderStatsTimestamp(source) {
   if (!source || typeof source !== 'object') return undefined;
   const containers = [
-    source,
+    source.stats_metadata,
     source.meta,
     source.metadata,
-    source.stats_metadata,
+    source.data?.stats_metadata,
     source.data?.meta,
-    source.data?.metadata
+    source.data?.metadata,
+    source.data,
+    source
   ].filter(value => value && typeof value === 'object' && !Array.isArray(value));
-  const keys = [
+  const explicitKeys = [
     'stats_updated_at', 'statsUpdatedAt', 'statistics_updated_at',
-    'statisticsUpdatedAt', 'last_stats_update', 'lastStatsUpdate',
+    'statisticsUpdatedAt', 'last_stats_update', 'lastStatsUpdate'
+  ];
+  const genericKeys = [
     'updated_at', 'updatedAt', 'last_updated', 'lastUpdated',
     'timestamp', 'generated_at', 'generatedAt'
   ];
-  for (const container of containers) {
-    for (const key of keys) {
-      if (!Object.prototype.hasOwnProperty.call(container, key)) continue;
-      const raw = container[key];
-      if (raw == null || raw === '') return null;
-      const numeric = Number(raw);
-      const parsed = Number.isFinite(numeric) && numeric > 0
-        ? new Date(numeric < 1e12 ? numeric * 1000 : numeric).getTime()
-        : Date.parse(String(raw));
-      return Number.isFinite(parsed) ? parsed : null;
+  for (const keys of [explicitKeys, genericKeys]) {
+    for (const container of containers) {
+      for (const key of keys) {
+        if (!Object.prototype.hasOwnProperty.call(container, key)) continue;
+        const raw = container[key];
+        if (raw == null || raw === '') return null;
+        const numeric = Number(raw);
+        const parsed = Number.isFinite(numeric) && numeric > 0
+          ? new Date(numeric < 1e12 ? numeric * 1000 : numeric).getTime()
+          : Date.parse(String(raw));
+        return Number.isFinite(parsed) ? parsed : null;
+      }
     }
   }
   return undefined;
