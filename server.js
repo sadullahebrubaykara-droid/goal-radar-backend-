@@ -1183,10 +1183,6 @@ function predictHalfMarkets(stats, m, half) {
   // Ev sahibi ve deplasman pazarları birbirinden bağımsızdır:
   // "ev sahibi kalan sürede gol atar mı?" ve "deplasman kalan sürede gol atar mı?"
   // Takım payını toplam %100'e bölmek, gol atma olasılığı gibi gösterilemez.
-  const elapsed = half === 1
-    ? Math.max(1, minute + added)
-    : Math.max(1, minute - 45 + added);
-
   const teamGoalMarket = side => {
     const xg = stats['xg' + side];
     const shotsOnTarget = stats['shotsOnTarget' + side];
