@@ -6,7 +6,7 @@ const crypto = require('crypto');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
-const BUILD_ID = 'gp-2026-12-18-live-stats-v8';
+const BUILD_ID = 'gp-2026-12-19-pitchapi-sse-v1';
 const API_KEY = String(env.PITCHAPI_KEY || env.PITCHAPI_API_KEY || '').trim();
 const API_BASE = 'https://api.pitchapi.dev/v1'; // PitchAPI'nin resmi v1 adresi; Render ortam değişkenindeki hatalı base URL 404 üretmesin.
 const GOAL_API_KEY = String(env.GOAL_API_KEY || '').trim();
@@ -70,6 +70,8 @@ const halfTimeStats = new Map();
 const lastPeriod = new Map();
 const sportApiStatsCache = new Map();
 const pitchApiStatsCache = new Map();
+const pitchLiveStreams = new Map();
+const pitchLiveSnapshots = new Map();
 const goalApiStatsCache = new Map();
 const matchDetailsCache = new Map();
 const matchSquadCache = new Map();
@@ -552,6 +554,145 @@ function pitchGet(path) {
   requestChain = run.catch(() => {});
   return run;
 }
+
+function parsePitchSseFrame(frame) {
+  let event = 'message';
+  const data = [];
+  for (const line of String(frame || '').split(/\\r?\\n/)) {
+    if (!line || line.startsWith(':')) continue;
+    const colon = line.indexOf(':');
+    const field = colon < 0 ? line : line.slice(0, colon);
+    const value = colon < 0 ? '' : line.slice(colon + 1).replace(/^ /, '');
+    if (field === 'event') event = value || 'message';
+    if (field === 'data') data.push(value);
+  }
+  return { event, data: data.join('\\n') };
+}
+
+function stopPitchLiveStream(matchId) {
+  const stream = pitchLiveStreams.get(String(matchId));
+  if (!stream) return;
+  stream.ended = true;
+  stream.controller.abort();
+  pitchLiveStreams.delete(String(matchId));
+  pitchLiveSnapshots.delete(String(matchId));
+}
+
+function ensurePitchLiveStream(matchId) {
+  const id = String(matchId);
+  if (!API_KEY || !id) return null;
+  const current = pitchLiveStreams.get(id);
+  if (current && !current.ended) return current;
+  const stream = {
+    controller: new AbortController(),
+    connected: false,
+    ended: false,
+    lastEventAt: 0,
+    lastSnapshot: null,
+    sequence: 0,
+    consumedSequence: 0,
+    retryMs: 3000
+  };
+  pitchLiveStreams.set(id, stream);
+  void pumpPitchLiveStream(id, stream);
+  return stream;
+}
+
+async function pumpPitchLiveStream(matchId, stream) {
+  while (!stream.controller.signal.aborted && !stream.ended) {
+    const match = matches.get(matchId);
+    if (!match || !isLive(match)) break;
+    try {
+      const response = await fetch(
+        API_BASE + '/matches/' + enc(matchId) + '/live/stream',
+        {
+          headers: {
+            'X-API-KEY': API_KEY,
+            Accept: 'text/event-stream',
+            'Cache-Control': 'no-cache'
+          },
+          signal: stream.controller.signal
+        }
+      );
+      if (!response.ok || !response.body) {
+        throw new Error('PitchAPI SSE HTTP ' + response.status);
+      }
+      stream.connected = true;
+      stream.retryMs = 3000;
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (!stream.controller.signal.aborted) {
+        const part = await reader.read();
+        if (part.done) break;
+        buffer += decoder.decode(part.value, { stream: true });
+        const frames = buffer.split(/\\r?\\n\\r?\\n/);
+        buffer = frames.pop() || '';
+        for (const frame of frames) {
+          const parsed = parsePitchSseFrame(frame);
+          if (parsed.event === 'snapshot' && parsed.data) {
+            try {
+              const snapshot = unwrap(JSON.parse(parsed.data));
+              if (snapshot && typeof snapshot === 'object') {
+                stream.lastSnapshot = snapshot;
+                stream.lastEventAt = Date.now();
+                stream.sequence += 1;
+                pitchLiveSnapshots.set(matchId, stream.sequence);
+              }
+            } catch (error) {
+              console.warn('PitchAPI SSE snapshot JSON geçersiz:', matchId);
+            }
+          } else if (parsed.event === 'end') {
+            stream.ended = true;
+            if (parsed.data) {
+              try {
+                const finalSnapshot = unwrap(JSON.parse(parsed.data));
+                if (finalSnapshot && typeof finalSnapshot === 'object') {
+                  stream.lastSnapshot = finalSnapshot;
+                  stream.lastEventAt = Date.now();
+                  stream.sequence += 1;
+                  pitchLiveSnapshots.set(matchId, stream.sequence);
+                }
+              } catch (_) {}
+            }
+            break;
+          }
+        }
+        if (stream.ended) break;
+      }
+      stream.connected = false;
+      if (stream.ended) break;
+    } catch (error) {
+      stream.connected = false;
+      if (stream.controller.signal.aborted) break;
+      if (error.name !== 'AbortError') {
+        console.warn('PitchAPI SSE bağlantısı yenilenecek:', matchId, error.message);
+      }
+    }
+    if (stream.controller.signal.aborted || stream.ended) break;
+    await sleep(stream.retryMs);
+    stream.retryMs = Math.min(30000, stream.retryMs * 2);
+  }
+  stream.connected = false;
+  if (pitchLiveStreams.get(matchId) === stream && !stream.ended) {
+    pitchLiveStreams.delete(matchId);
+  }
+}
+
+function takePitchLiveSnapshot(matchId) {
+  const stream = pitchLiveStreams.get(String(matchId));
+  if (!stream) return { snapshot: null, waiting: false };
+  if (stream.sequence > stream.consumedSequence) {
+    stream.consumedSequence = stream.sequence;
+    return { snapshot: stream.lastSnapshot, waiting: false };
+  }
+  const eventAge = Date.now() - stream.lastEventAt;
+  if (stream.connected && stream.lastEventAt > 0 && eventAge < 25000) {
+    return { snapshot: null, waiting: true };
+  }
+  return { snapshot: null, waiting: false };
+}
+
 
 function teamName(value) {
   if (typeof value === 'string') return value;
@@ -2099,6 +2240,7 @@ function totalGoals(m) {
 }
 
 function finishMatch(m) {
+  stopPitchLiveStream(m.id);
   // Skor daha önce doğrulanmışsa tekrarlanan FT yanıtını yok say.
   // Eksik skorla gelen ilk FT kaydı ise sağlayıcı düzeltmesini kabul et.
   const previousCompleted = completed.get(m.id);
@@ -3406,7 +3548,10 @@ async function refreshLive() {
         if (liveRequestTimestamps.length >= LIVE_REQUESTS_PER_MINUTE) break;
         liveRequestTimestamps.push(Date.now());
 
-        const live = await pitchGet(`/matches/${enc(previous.id)}/live`);
+        ensurePitchLiveStream(previous.id);
+        const streamed = takePitchLiveSnapshot(previous.id);
+        if (streamed.waiting) continue;
+        const live = streamed.snapshot || await pitchGet(`/matches/${enc(previous.id)}/live`);
         const status = norm(pick(
           live?.status,
           live?.clock?.period,
@@ -3476,6 +3621,7 @@ async function refreshLive() {
 
         if (next.live) {
           matches.set(previous.id, next);
+          ensurePitchLiveStream(previous.id);
           try {
             await analyze(next, live);
           } catch (error) {
