@@ -77,7 +77,7 @@ let sportApiStatsDay = new Date().toISOString().slice(0, 10);
 let sportApiStatsCalls = 0;
 
 const providerPollAt = { goal: 0, sport: 0 };
-const providerStatus = { goal: 'not_checked', sportapi: 'not_checked' };
+const providerStatus = { goal: 'not_checked', sportapi: 'not_checked', pitchStats: 'not_checked', pitchStatsOk: 0, pitchStatsErrors: 0, pitchStatsEmpty: 0 };
 
 const state = {
   fixtureAt: null,
@@ -1774,9 +1774,24 @@ async function fetchPitchApiStats(match) {
   try {
     const data = await pitchGet('/matches/' + enc(providerId) + '/stats');
     pitchApiStatsCache.set(providerId, { at: Date.now(), data });
+    const hasRows = Array.isArray(data?.stats) && data.stats.length > 0;
+    const hasPeriods = Array.isArray(data?.periods) && data.periods.length > 0;
+    if (hasRows || hasPeriods) {
+      providerStatus.pitchStats = 'ok';
+      providerStatus.pitchStatsOk += 1;
+    } else {
+      providerStatus.pitchStats = 'empty_response';
+      providerStatus.pitchStatsEmpty += 1;
+    }
     return data;
   } catch (error) {
     state.apiError = error.message;
+    providerStatus.pitchStats = error.status
+      ? 'http_' + error.status
+      : 'error';
+    providerStatus.pitchStatsErrors += 1;
+    console.warn('PitchAPI maç istatistiği alınamadı:', providerId,
+      error.status || 'network_error', error.message);
     return cached?.data || null;
   }
 }
@@ -3183,6 +3198,12 @@ app.get('/health/sportmonks', (req, res) => {
     status: state.apiError ? 'degraded' : 'healthy',
     provider: 'multi_provider',
     pitchapi_configured: Boolean(API_KEY),
+    pitchapi_stats: {
+      status: providerStatus.pitchStats,
+      successful_responses: providerStatus.pitchStatsOk,
+      empty_responses: providerStatus.pitchStatsEmpty,
+      errors: providerStatus.pitchStatsErrors
+    },
     goal_api_status: providerStatus.goal,
     sportapi_status: providerStatus.sportapi,
     match_count: list.length,
