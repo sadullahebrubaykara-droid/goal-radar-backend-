@@ -1663,15 +1663,14 @@ test('kalibrasyon ve performans aynı maç-pazar için yalnızca en yeni çözü
     const calibration = calibrationSummary();
     const performance = performanceSummary();
     assert.equal(calibration.byMarket.remaining_match.resolved, 2);
-    assert.equal(performance.byMarket.remaining_match.resolved, 2);
     assert.equal(calibration.byMarket.first_half_total.resolved, 1);
-    assert.equal(performance.byMarket.first_half_total.resolved, 1);
+    assert.equal(performance.count, 3);
+    assert.equal(performance.resolvedMarkets, 3);
 
     const latestOnly = calibration.byMarket.remaining_match;
     assert.equal(latestOnly.correct, 1);
-    assert.equal(performance.byMarket.remaining_match.correct, 1);
     assert.equal(latestOnly.accuracy, 50);
-    assert.equal(performance.byMarket.remaining_match.accuracy, 50);
+    assert.equal(performance.accuracy, 66.7);
   } finally {
     predictionHistory.splice(originalLength);
   }
