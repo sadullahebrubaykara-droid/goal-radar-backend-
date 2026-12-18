@@ -3164,6 +3164,23 @@ app.get('/api/matches', (req, res) => {
   });
 });
 
+function dateInTimeZone(value, timeZone = 'Europe/Istanbul') {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return null;
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).formatToParts(date);
+    const part = type => parts.find(item => item.type === type)?.value || '';
+    return part('year') + '-' + part('month') + '-' + part('day');
+  } catch {
+    return null;
+  }
+}
+
 app.get('/api/matches/today', (req, res) => {
   // The daily list follows Türkiye local midnight by default. Clients may
   // override the timezone explicitly using a valid IANA timezone.
@@ -3174,18 +3191,7 @@ app.get('/api/matches/today', (req, res) => {
     timeZone = 'Europe/Istanbul';
   }
 
-  const localDate = value => {
-    const date = new Date(value);
-    if (!Number.isFinite(date.getTime())) return null;
-    const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit'
-    }).formatToParts(date);
-    const part = type => parts.find(item => item.type === type)?.value || '';
-    return part('year') + '-' + part('month') + '-' + part('day');
-  };
+  const localDate = value => dateInTimeZone(value, timeZone);
   const today = localDate(Date.now());
 
   const activeToday = [...matches.values()].filter(
@@ -3226,7 +3232,7 @@ app.get('/api/matches/today', (req, res) => {
     success: true,
     total: list.length,
     live: list.filter(m => m.live).length,
-    completed: completedToday.length,
+    completed: list.filter(match => completedToday.some(result => String(result.id) === String(match.id))).length,
     time_zone: timeZone,
     local_date: today,
     matches: list
@@ -4334,6 +4340,7 @@ if (require.main === module) {
 
 module.exports = {
   normalizeMatch,
+  dateInTimeZone,
   normalizeGoalApiStats,
   normalizeMatchEvents,
   buildPitchApiTable,
