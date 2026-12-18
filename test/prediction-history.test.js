@@ -560,39 +560,6 @@ test('lig sıralaması ve son beş formu takım gol payına sınırlı etki eder
 
 
 
-test('oyuncu kalitesi dakika ağırlıklı hesaplanır ve eksik takım puanında sıfır etki verir', () => {
-  const { playerStrengthShareAdjustment } = require('../server');
-  const m = {
-    ...match('player-quality'),
-    providerTeamIds: { pitchapi: { home: 'home-id', away: 'away-id' } }
-  };
-  const stats = [
-    { player: { id: 'h1' }, team: { id: 'home-id' }, groups: [
-      { key: 'top_stats', stats: [
-        { key: 'rating', type: 'double', value: 8.0 },
-        { key: 'minutes_played', type: 'integer', value: 90 }
-      ]}
-    ]},
-    { player: { id: 'h2' }, team: { id: 'home-id' }, groups: [
-      { key: 'top_stats', stats: [
-        { key: 'rating', type: 'double', value: 6.0 },
-        { key: 'minutes_played', type: 'integer', value: 30 }
-      ]}
-    ]},
-    { player: { id: 'a1' }, team: { id: 'away-id' }, groups: [
-      { key: 'top_stats', stats: [
-        { key: 'rating', type: 'double', value: 6.0 },
-        { key: 'minutes_played', type: 'integer', value: 90 }
-      ]}
-    ]}
-  ];
-  const adjustment = playerStrengthShareAdjustment(stats, null, m);
-  assert.ok(adjustment > 0);
-  assert.ok(adjustment <= 0.025);
-  assert.equal(playerStrengthShareAdjustment(stats.slice(0, 2), null, m), 0);
-  assert.equal(playerStrengthShareAdjustment(null, null, m), 0);
-});
-
 test('oyuncu kalite düzeltmesi ev/deplasman payına sınırlı eklenir', () => {
   const { liveEventShareAdjustment } = require('../server');
   assert.equal(liveEventShareAdjustment({ playerStrengthShareAdjustment: 0.08 }), 0.025);
@@ -728,7 +695,7 @@ test('tek takımın devre istatistiği devre toplamı olarak uydurulmaz', () => 
 });
 
 
-test('bağlamsal güç, korner ve sarı kartlar toplam gol yoğunluğunu sınırlı değiştirir', () => {
+test('lig durumu, korner ve sarı kartlar toplam gol yoğunluğunu sınırlı değiştirir', () => {
   const {
     contextualTotalGoalAdjustment,
     predictHalfMarkets
@@ -736,7 +703,6 @@ test('bağlamsal güç, korner ve sarı kartlar toplam gol yoğunluğunu sınır
   assert.equal(contextualTotalGoalAdjustment({}), 0);
   assert.ok(contextualTotalGoalAdjustment({
     leagueStrengthTotalAdjustment: 0.04,
-    playerStrengthTotalAdjustment: 0.04,
     cornersHome: 5,
     cornersAway: 4,
     yellowCardsHome: 0,
@@ -744,7 +710,6 @@ test('bağlamsal güç, korner ve sarı kartlar toplam gol yoğunluğunu sınır
   }) > 0);
   assert.ok(contextualTotalGoalAdjustment({
     leagueStrengthTotalAdjustment: -0.04,
-    playerStrengthTotalAdjustment: -0.04,
     cornersHome: 0,
     cornersAway: 0,
     yellowCardsHome: 4,
@@ -752,7 +717,6 @@ test('bağlamsal güç, korner ve sarı kartlar toplam gol yoğunluğunu sınır
   }) < 0);
   assert.ok(Math.abs(contextualTotalGoalAdjustment({
     leagueStrengthTotalAdjustment: 1,
-    playerStrengthTotalAdjustment: 1,
     cornersHome: 100,
     cornersAway: 100,
     yellowCardsHome: 0,
@@ -774,32 +738,17 @@ test('bağlamsal güç, korner ve sarı kartlar toplam gol yoğunluğunu sınır
     cornersHome: 5,
     cornersAway: 4,
     leagueStrengthTotalAdjustment: 0.03,
-    playerStrengthTotalAdjustment: 0.02
   }, match('context-total-adjusted', 0, 0, 25), 1);
   assert.ok(contextual.total.olur > plain.total.olur);
 });
 
-test('lig ve oyuncu toplam güç düzeltmeleri eksik veriyle tahmin uydurmaz', () => {
-  const {
-    leagueStrengthTotalAdjustment,
-    playerStrengthTotalAdjustment
-  } = require('../server');
+test('lig gücü eksik veriyle tahmin uydurmaz', () => {
+  const { leagueStrengthTotalAdjustment } = require('../server');
   assert.equal(leagueStrengthTotalAdjustment(null, 'A', 'B'), 0);
   assert.equal(leagueStrengthTotalAdjustment([
     { position: 1, team: { name: 'A' }, formGuide: 'WWWWW' }
   ], 'A', 'B'), 0);
-  assert.equal(playerStrengthTotalAdjustment(null, match('no-player-stats')), 0);
-  assert.equal(playerStrengthTotalAdjustment([
-    { player: { id: 'p1' }, team: { id: 'home' }, groups: [
-      { stats: [
-        { key: 'rating', value: 8 },
-        { key: 'minutes_played', value: 90 }
-      ]}
-    ]}
-  ], {
-    ...match('one-team-player-stats'),
-    providerTeamIds: { pitchapi: { home: 'home', away: 'away' } }
-  }), 0);
+
 });
 
 
