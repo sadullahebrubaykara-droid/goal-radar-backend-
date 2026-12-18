@@ -1197,3 +1197,26 @@ test('günlük maç tarihi Türkiye saat dilimine göre bitiş gününü esas al
   assert.equal(dateInTimeZone('not-a-date'), null);
   assert.equal(dateInTimeZone('2026-12-18T21:30:00.000Z', 'Invalid/Timezone'), null);
 });
+
+
+test('tamamlanmış maç detayları sonuç istatistiklerini ve mevcut olayları korur', () => {
+  const { buildCompletedMatchDetails } = require('../server');
+  const match = {
+    id: 'finished-detail-1',
+    home: 'Home FC',
+    away: 'Away FC',
+    status: 'FT',
+    finishedAt: '2026-12-18T20:30:00.000Z',
+    finalStatistics: { shotsHome: 8, shotsAway: 4, cornersHome: 5, cornersAway: 2 },
+    events: [
+      { type: 'Card', detail: 'Red Card', minute: 72, team: { name: 'Away FC' } }
+    ]
+  };
+  const details = buildCompletedMatchDetails(match);
+  assert.equal(details.matchId, 'finished-detail-1');
+  assert.equal(details.statistics.shotsHome, 8);
+  assert.equal(details.events.length, 1);
+  assert.equal(details.events[0].side, 'away');
+  assert.equal(details.events[0].minute, 72);
+  assert.equal(details.lineups, null);
+});
