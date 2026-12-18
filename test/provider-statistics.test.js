@@ -105,5 +105,5 @@ test('PitchAPI nested stats arrays are recognized by the same parser as predicti
   const stats = summarizeMatchStats([payload], match);
   assert.equal(stats.shots, 20);
   assert.equal(stats.shotsOnTarget, 8);
-  assert.equal(stats.xg, 2.1);
+  assert.ok(Math.abs(stats.xg - 2.1) < 1e-9);
 });
