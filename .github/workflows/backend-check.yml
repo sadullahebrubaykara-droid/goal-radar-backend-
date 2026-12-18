@@ -92,18 +92,31 @@ jobs:
             console.error('No primary PitchAPI fixtures were loaded; only backup-provider matches may be available.');
             process.exit(1);
           }
-          if (live.length) {
-            const m = live[0];
-            console.log('LIVE PITCHAPI MATCH:', JSON.stringify({
-              id: m.id, home: m.home, away: m.away, minute: m.minute,
-              statistics: m.analysis?.statistics || null,
-              firstHalf: m.analysis?.firstHalf || null,
-              secondHalf: m.analysis?.secondHalf || null
-            }));
-            if (!h.pitchapi_stats || (!h.pitchapi_stats.successful_responses && !h.pitchapi_stats.errors && !h.pitchapi_stats.empty_responses)) {
-              console.log('::warning::A live PitchAPI fixture exists but no stats fetch has been recorded yet.');
-            }
-          } else {
+          const liveAll = all.filter(m => m.live === true || ['live','started','in_play','inplay','1h','2h','first_half','second_half'].includes(String(m.status || '').toLowerCase()));
+          const metrics = ['xg','shots','shotsOnTarget','corners','yellowCards','redCards','dangerousAttacks','attacks','possession'];
+          const coverage = liveAll.map(m => {
+            const st = m.analysis?.statistics || {};
+            const present = metrics.filter(k => st[k] != null && Number.isFinite(Number(st[k])));
+            return {
+              home: m.home, away: m.away, minute: m.minute, status: m.status,
+              primaryPitchAPI: m.provider === 'pitchapi' || (m.sources || []).includes('pitchapi'),
+              metricsPresent: present,
+              metricsMissing: metrics.filter(k => !present.includes(k)),
+              statistics: st
+            };
+          });
+          console.log('ALL LIVE MATCH STATISTICS COVERAGE:', JSON.stringify({
+            totalLive: liveAll.length,
+            pitchApiLive: live.length,
+            withAnyStats: coverage.filter(m => m.metricsPresent.length).length,
+            withXg: coverage.filter(m => m.metricsPresent.includes('xg')).length,
+            matches: coverage
+          }));
+          if (live.length && !coverage.some(m => m.primaryPitchAPI && m.metricsPresent.length)) {
+            console.error('Live PitchAPI fixtures exist but none expose recognized live statistics.');
+            process.exit(1);
+          }
+          if (!live.length) {
             console.log('No live primary PitchAPI fixture at smoke-test time; live stats verification is deferred.');
           }
           NODE
