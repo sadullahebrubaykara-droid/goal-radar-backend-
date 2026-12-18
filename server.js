@@ -251,6 +251,7 @@ async function restorePersistentState() {
           awayScore: row.away_score,
           status: row.status,
           statistics: row.statistics || null,
+          events: Array.isArray(row.events) ? row.events : [],
           finishedAt: row.finished_at
         };
         resultHistory.push(result);
@@ -295,6 +296,7 @@ async function persistResult(result) {
         away_score: result.awayScore,
         status: result.status,
         statistics: result.statistics || null,
+        events: Array.isArray(result.events) ? result.events : [],
         finished_at: result.finishedAt
       }],
       prefer: 'resolution=merge-duplicates,return=minimal'
@@ -1899,6 +1901,7 @@ function finishMatch(m) {
     status: m.status,
     // Maçın genel istatistikleri maç sonunda tek bir final kaydıdır.
     statistics: finalStatistics,
+    events: normalizeMatchEvents(m.events, m),
     finishedAt: now()
   };
 
@@ -4150,13 +4153,17 @@ async function buildMatchDetails(match) {
 function buildCompletedMatchDetails(match, result = null) {
   const statistics = match.finalStatistics || match.statistics ||
     result?.statistics || null;
+  const events = normalizeMatchEvents(
+    Array.isArray(match.events) && match.events.length ? match.events : result?.events,
+    match
+  );
   return {
     success: true,
     matchId: String(match.id || match.matchId),
     status: match.status || result?.status || 'FT',
     finishedAt: match.finishedAt || result?.finishedAt || null,
     statistics,
-    events: normalizeMatchEvents(match.events, match),
+    events,
     lineups: null,
     standings: null,
     form: null,
