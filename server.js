@@ -1358,7 +1358,7 @@ function liveEventShareAdjustment(stats) {
   return Math.max(-0.15, Math.min(0.15, adjustment));
 }
 
-function calibratePrediction(pred, predictionType) {
+function calibratePrediction(pred, predictionType, league = null) {
   if (!pred?.available) return pred;
 
   const resolved = predictionHistory.filter(row =>
@@ -1369,19 +1369,29 @@ function calibratePrediction(pred, predictionType) {
   const nearby = resolved.filter(row =>
     Math.abs(Number(row.probability) - Number(pred.olur)) <= 10
   );
+  const leagueKey = norm(league || '');
+  const leagueNearby = leagueKey
+    ? nearby.filter(row => norm(row.league || '') === leagueKey)
+    : [];
 
-  // Az örneklemle modeli aşırı oynatma: en az 20 tamamlanmış örnek gerekir.
-  if (nearby.length < 20) {
+  // Lig özelinde yeterli örnek yoksa global havuza dön; küçük lig
+  // örneklemi olasılığı tek başına sürüklemesin.
+  const useLeague = leagueNearby.length >= 20;
+  const calibrationRows = useLeague ? leagueNearby : nearby;
+
+  if (calibrationRows.length < 20) {
     return {
       ...pred,
       calibrated: false,
-      calibrationSamples: nearby.length,
+      calibrationSamples: calibrationRows.length,
+      calibrationScope: useLeague ? 'league' : 'global',
       calibrationNotice: 'Kalibrasyon için en az 20 benzer sonuç bekleniyor.'
     };
   }
 
-  const observed = nearby.filter(row => row.outcome).length / nearby.length * 100;
-  const weight = nearby.length / (nearby.length + 30);
+  const observed = calibrationRows.filter(row => row.outcome).length /
+    calibrationRows.length * 100;
+  const weight = calibrationRows.length / (calibrationRows.length + 30);
   const calibrated = Math.max(1, Math.min(99,
     Number(pred.olur) * (1 - weight) + observed * weight
   ));
@@ -1392,7 +1402,8 @@ function calibratePrediction(pred, predictionType) {
     olur,
     olmaz: Math.round((100 - olur) * 10) / 10,
     calibrated: true,
-    calibrationSamples: nearby.length,
+    calibrationSamples: calibrationRows.length,
+    calibrationScope: useLeague ? 'league' : 'global',
     observedRate: Math.round(observed * 10) / 10
   };
 }
@@ -1751,14 +1762,14 @@ async function analyze(m, live) {
     : closedMarket(half === 0 ? 'İkinci yarı başlamadı.' : 'İkinci yarı verisi bekleniyor.');
 
   const calibratedFirstHalf = {
-    total: calibratePrediction(firstMarkets.total, 'first_half_total'),
-    home: calibratePrediction(firstMarkets.home, 'first_half_home'),
-    away: calibratePrediction(firstMarkets.away, 'first_half_away')
+    total: calibratePrediction(firstMarkets.total, 'first_half_total', m.league),
+    home: calibratePrediction(firstMarkets.home, 'first_half_home', m.league),
+    away: calibratePrediction(firstMarkets.away, 'first_half_away', m.league)
   };
   const calibratedSecondHalf = {
-    total: calibratePrediction(secondMarkets.total, 'second_half_total'),
-    home: calibratePrediction(secondMarkets.home, 'second_half_home'),
-    away: calibratePrediction(secondMarkets.away, 'second_half_away')
+    total: calibratePrediction(secondMarkets.total, 'second_half_total', m.league),
+    home: calibratePrediction(secondMarkets.home, 'second_half_home', m.league),
+    away: calibratePrediction(secondMarkets.away, 'second_half_away', m.league)
   };
 
   const goals = totalGoals(m);
@@ -4350,14 +4361,14 @@ async function analyze(m, live) {
     : closedMarket(half === 0 ? 'İkinci yarı başlamadı.' : 'İkinci yarı verisi bekleniyor.');
 
   const calibratedFirstHalf = {
-    total: calibratePrediction(firstMarkets.total, 'first_half_total'),
-    home: calibratePrediction(firstMarkets.home, 'first_half_home'),
-    away: calibratePrediction(firstMarkets.away, 'first_half_away')
+    total: calibratePrediction(firstMarkets.total, 'first_half_total', m.league),
+    home: calibratePrediction(firstMarkets.home, 'first_half_home', m.league),
+    away: calibratePrediction(firstMarkets.away, 'first_half_away', m.league)
   };
   const calibratedSecondHalf = {
-    total: calibratePrediction(secondMarkets.total, 'second_half_total'),
-    home: calibratePrediction(secondMarkets.home, 'second_half_home'),
-    away: calibratePrediction(secondMarkets.away, 'second_half_away')
+    total: calibratePrediction(secondMarkets.total, 'second_half_total', m.league),
+    home: calibratePrediction(secondMarkets.home, 'second_half_home', m.league),
+    away: calibratePrediction(secondMarkets.away, 'second_half_away', m.league)
   };
 
   const goals = totalGoals(m);
