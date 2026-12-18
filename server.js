@@ -3972,6 +3972,7 @@ module.exports = {
   liveEventShareAdjustment,
   leagueStrengthShareAdjustment,
   calibratePrediction,
+  calibrationSummary,
   summarizeMatchStats,
   currentHalf,
   hasReliableHalfTimeBoundary,
