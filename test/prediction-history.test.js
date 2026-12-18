@@ -388,7 +388,7 @@ test('kalan maç pazarı kalibrasyon ve performans raporlarına dahil edilir', (
     resolvedAt: '2026-12-18T21:00:00.000Z'
   });
   assert.equal(calibrationSummary().byMarket.remaining_match.resolved, 1);
-  assert.equal(performanceSummary().resolved, 1);
+  assert.equal(performanceSummary().count, 1);
 });
 
 test('kalan maç tahmini gerçek xG olmadan şutlardan sahte xG üretmez', () => {
