@@ -835,3 +835,29 @@ test('korner ve kart olayları ilk ve ikinci yarının ev/deplasman pazarlarına
     }
   }
 });
+
+
+test('PitchAPI sağlık kontrolü istatistikleri iç içe sağlayıcı yanıtlarında da tanır', () => {
+  const { hasRecognizedPitchStats } = require('../server');
+
+  assert.equal(hasRecognizedPitchStats({
+    match_stats: {
+      team_stats: {
+        home: { total_shots: 8 },
+        away: { total_shots: 3 }
+      }
+    }
+  }), true);
+
+  assert.equal(hasRecognizedPitchStats({
+    response: {
+      statistics: [
+        { name: 'Corners', home: 0, away: 0 }
+      ]
+    }
+  }), true);
+
+  assert.equal(hasRecognizedPitchStats({
+    events: [{ type: 'yellow_card', minute: 25 }]
+  }), false);
+});
