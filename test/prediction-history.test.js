@@ -82,6 +82,10 @@ test('devre arası kaydı veya geçerli son skor yoksa altı pazar çözülmez',
     false
   );
   assert.equal(
+    resolveHalfTimePredictions(matchId, '', 1, { home: 0, away: 0, total: 0 }),
+    false
+  );
+  assert.equal(
     resolveHalfTimePredictions(matchId, 0, 0, { home: 1, away: 0, total: 1 }),
     false
   );
