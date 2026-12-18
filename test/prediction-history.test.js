@@ -16,6 +16,39 @@ const {
   halfStats
 } = require('../server');
 
+
+test('eksik toplam gol metrikleri kalan ağırlıkları yeniden ölçeklemez', () => {
+  const { predictHalfMarkets } = require('../server');
+  const stats = {
+    xg: 1.0,
+    shotsOnTarget: 4,
+    shots: null,
+    dangerousAttacks: null,
+    attacks: null,
+    possession: null
+  };
+  const prediction = predictHalfMarkets(stats, match('fixed-weight-coverage', 0, 0, 30), 1);
+  assert.equal(prediction.total.available, false);
+  assert.match(prediction.total.reason, /kapsamı düşük/);
+});
+
+test('takım payında eksik eşleşmiş metrikler nötr kabul edilir ve ağırlık kaydırmaz', () => {
+  const { predictHalfMarkets } = require('../server');
+  const stats = {
+    xgHome: 2, xgAway: 0,
+    shotsOnTargetHome: 4, shotsOnTargetAway: 0,
+    shotsHome: null, shotsAway: null,
+    dangerousAttacksHome: null, dangerousAttacksAway: null,
+    attacksHome: null, attacksAway: null,
+    possessionHome: null, possessionAway: null
+  };
+  const prediction = predictHalfMarkets(stats, match('fixed-team-share', 0, 0, 30), 1);
+  assert.equal(prediction.home.available, true);
+  assert.equal(prediction.away.available, true);
+  assert.equal(prediction.home.metricCoverage, 100);
+  assert.ok(prediction.home.olur > prediction.away.olur);
+});
+
 test('gerçek xG yoksa toplam gol pazarı kapanır, takım payları mevcut baskı verisiyle korunur', () => {
   const { predictHalfMarkets } = require('../server');
   const stats = {
