@@ -1162,17 +1162,19 @@ function predictHalfMarkets(stats, m, half) {
           ? Math.max(0, stats.shots) * 0.10
           : null;
 
-  const total = totalXg == null
+  const totalProbability = totalXg == null
+    ? null
+    : poissonGoalProbability(totalXg, elapsed, remaining);
+  const total = totalProbability == null
     ? unavailable('Bu devre için gerçek şut/xG verisi yok.')
     : (() => {
-        const olur = Math.round(
-          poissonGoalProbability(totalXg, elapsed, remaining) * 1000
-        ) / 10;
+        const olur = Math.round(totalProbability * 1000) / 10;
         return {
           available: true,
           half,
           olur,
           olmaz: Math.round((100 - olur) * 10) / 10,
+          raw: totalProbability,
           remainingMinutes: remaining,
           method: 'Devre toplam xG/şut',
           provisional: true,
@@ -1180,48 +1182,66 @@ function predictHalfMarkets(stats, m, half) {
         };
       })();
 
-  // Ev sahibi ve deplasman pazarları birbirinden bağımsızdır:
-  // "ev sahibi kalan sürede gol atar mı?" ve "deplasman kalan sürede gol atar mı?"
-  // Takım payını toplam %100'e bölmek, gol atma olasılığı gibi gösterilemez.
-  const teamGoalMarket = side => {
-    const xg = stats['xg' + side];
-    const shotsOnTarget = stats['shotsOnTarget' + side];
-    const shots = stats['shots' + side];
+  // Aynı maç için iki bağımsız takım gol pazarı üret. Eski modeldeki
+  // ağırlıklar aynen korunur; baskı/atak verileri takımın toplam gol
+  // yoğunluğundaki payını belirler. Toplam gol yoğunluğu bu paya bölünür.
+  const metrics = [
+    ['xg', 0.50],
+    ['shotsOnTarget', 0.25],
+    ['shots', 0.15],
+    ['dangerousAttacks', 0.07],
+    ['attacks', 0.02],
+    ['possession', 0.01]
+  ];
+  let weightedHome = 0;
+  let weightTotal = 0;
+  const usedMetrics = [];
 
-    let expectedGoals = null;
-    let method = '';
-    if (xg != null && Number.isFinite(Number(xg))) {
-      expectedGoals = Math.max(0, Number(xg));
-      method = 'takım xG';
-    } else if (shotsOnTarget != null && Number.isFinite(Number(shotsOnTarget))) {
-      expectedGoals = Math.max(0, Number(shotsOnTarget)) * 0.30;
-      method = 'takım isabetli şut temelli';
-    } else if (shots != null && Number.isFinite(Number(shots))) {
-      expectedGoals = Math.max(0, Number(shots)) * 0.10;
-      method = 'takım şut temelli';
-    }
+  for (const [metric, weight] of metrics) {
+    const homeValue = Number(stats[metric + 'Home']);
+    const awayValue = Number(stats[metric + 'Away']);
+    if (!Number.isFinite(homeValue) || !Number.isFinite(awayValue) ||
+        homeValue < 0 || awayValue < 0 || homeValue + awayValue <= 0) continue;
+    weightedHome += (homeValue / (homeValue + awayValue)) * weight;
+    weightTotal += weight;
+    usedMetrics.push(metric);
+  }
 
-    if (expectedGoals == null) {
-      return unavailable('Bu takım için ayrı xG/şut verisi henüz gelmedi.');
-    }
+  let home = unavailable('Ev sahibi için eşleşen xG, şut veya baskı verisi bekleniyor.');
+  let away = unavailable('Deplasman için eşleşen xG, şut veya baskı verisi bekleniyor.');
 
-    const probability = poissonGoalProbability(expectedGoals, elapsed, remaining);
-    const olur = Math.round(probability * 1000) / 10;
-    return {
-      available: true,
-      half,
-      olur,
-      olmaz: Math.round((100 - olur) * 10) / 10,
-      remainingMinutes: remaining,
-      method,
-      independentMarket: true,
-      provisional: true,
-      calibrated: false
+  if (totalProbability != null && weightTotal > 0) {
+    const homeShare = Math.max(0, Math.min(1, weightedHome / weightTotal));
+    const totalHazard = -Math.log(Math.max(1e-9, 1 - totalProbability));
+    const homeProbability = 1 - Math.exp(-totalHazard * homeShare);
+    const awayProbability = 1 - Math.exp(-totalHazard * (1 - homeShare));
+    const method = usedMetrics.map(key => ({
+      xg: 'xG',
+      shotsOnTarget: 'isabetli şut',
+      shots: 'şut',
+      dangerousAttacks: 'tehlikeli atak',
+      attacks: 'atak',
+      possession: 'topa sahip olma'
+    })[key]).join(' + ');
+
+    const makeMarket = (probability, sideLabel) => {
+      const olur = Math.round(probability * 1000) / 10;
+      return {
+        available: true,
+        half,
+        olur,
+        olmaz: Math.round((100 - olur) * 10) / 10,
+        remainingMinutes: remaining,
+        method: sideLabel + ' • ' + method,
+        independentMarket: true,
+        provisional: true,
+        calibrated: false
+      };
     };
-  };
 
-  const home = teamGoalMarket('Home');
-  const away = teamGoalMarket('Away');
+    home = makeMarket(homeProbability, 'Ev sahibi');
+    away = makeMarket(awayProbability, 'Deplasman');
+  }
 
   return { total, home, away };
 }
