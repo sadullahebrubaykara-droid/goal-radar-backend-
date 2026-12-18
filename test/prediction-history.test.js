@@ -96,6 +96,45 @@ test('devre arası kaydı veya geçerli son skor yoksa altı pazar çözülmez',
   assert.ok(predictionHistory.every(row => row.outcome === null));
 });
 
+test('maç olayları farklı sağlayıcı alanlarından Android zaman çizelgesine uyarlanır', () => {
+  const { normalizeMatchEvents } = require('../server');
+  const m = {
+    home: 'Ev Sahibi',
+    away: 'Deplasman',
+    providerTeamIds: { pitchapi: { home: 'h1', away: 'a1' } }
+  };
+  const events = normalizeMatchEvents({
+    data: { events: [
+      {
+        time: { minute: 72, added: 4 },
+        type: { name: 'Goal' },
+        description: 'Normal Goal',
+        team: { id: 'h1', name: 'Ev Sahibi' },
+        player: { name: 'Oyuncu A' }
+      },
+      {
+        elapsed: 18,
+        event_type: 'Yellow Card',
+        team_id: 'a1',
+        team_name: 'Deplasman',
+        player_name: 'Oyuncu B'
+      }
+    ] }
+  }, m);
+
+  assert.equal(events.length, 2);
+  assert.equal(events[0].minute, '18');
+  assert.equal(events[0].side, 'away');
+  assert.equal(events[0].type, 'Yellow Card');
+  assert.equal(events[0].player.name, 'Oyuncu B');
+  assert.equal(events[1].minute, '72');
+  assert.equal(events[1].addedMinute, '4');
+  assert.equal(events[1].side, 'home');
+  assert.equal(events[1].type, 'Goal');
+  assert.equal(events[1].detail, 'Normal Goal');
+  assert.equal(events[1].player.name, 'Oyuncu A');
+});
+
 test('PitchAPI season results produce a points table and last-five form', () => {
   const { buildPitchApiTable } = require('../server');
   const fixtures = [
