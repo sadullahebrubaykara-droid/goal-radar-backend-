@@ -39,11 +39,16 @@ create table if not exists public.goal_radar_results (
   away_score integer,
   status text,
   statistics jsonb,
+  events jsonb,
   finished_at timestamptz not null default now()
 );
 
 create index if not exists goal_radar_results_finished_idx
   on public.goal_radar_results (finished_at desc);
+
+-- Existing deployments: add event history without dropping any saved results.
+alter table public.goal_radar_results
+  add column if not exists events jsonb;
 
 create table if not exists public.goal_radar_notification_devices (
   token text primary key,
