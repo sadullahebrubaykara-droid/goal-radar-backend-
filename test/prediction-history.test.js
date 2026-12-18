@@ -839,3 +839,33 @@ test('altı tahmin pazarı ilk ve ikinci yarıda ayrı ayrı üretilir', () => {
   assert.equal(secondHalf.home.half, 2);
   assert.equal(secondHalf.away.half, 2);
 });
+
+
+test('PitchAPI type alanındaki oyuncu puanı ve dakika verileri iki güç düzeltmesinde okunur', () => {
+  const {
+    playerStrengthShareAdjustment,
+    playerStrengthTotalAdjustment
+  } = require('../server');
+  const players = [
+    {
+      player: { id: 'home-player' },
+      team: { name: 'Ev Sahibi' },
+      statistics: [
+        { type: 'rating', value: 8 },
+        { type: 'minutes', value: 90 }
+      ]
+    },
+    {
+      player: { id: 'away-player' },
+      team: { name: 'Deplasman' },
+      statistics: [
+        { type: 'rating', value: 6 },
+        { type: 'minutes', value: 90 }
+      ]
+    }
+  ];
+  const m = match('typed-player-stats');
+  assert.ok(playerStrengthShareAdjustment(players, [], m) > 0);
+  assert.ok(playerStrengthTotalAdjustment(players, m) > 0);
+  assert.equal(playerStrengthTotalAdjustment(players.slice(0, 1), m), 0);
+});
