@@ -1439,12 +1439,17 @@ function liveEventShareAdjustment(stats) {
     const number = Number(value);
     return Number.isFinite(number) && number >= 0 ? number : null;
   };
+  const signedFinite = value => {
+    if (value == null || value === '') return null;
+    const number = Number(value);
+    return Number.isFinite(number) ? number : null;
+  };
   let adjustment = 0;
-  const playerAdjustment = finite(stats.playerStrengthShareAdjustment);
+  const playerAdjustment = signedFinite(stats.playerStrengthShareAdjustment);
   if (playerAdjustment != null) {
     adjustment += Math.max(-0.025, Math.min(0.025, playerAdjustment));
   }
-  const leagueAdjustment = finite(stats.leagueStrengthShareAdjustment);
+  const leagueAdjustment = signedFinite(stats.leagueStrengthShareAdjustment);
   if (leagueAdjustment != null) {
     adjustment += Math.max(-0.04, Math.min(0.04, leagueAdjustment));
   }
