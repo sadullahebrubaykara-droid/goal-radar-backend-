@@ -344,6 +344,33 @@ function unwrapList(data) {
   return [];
 }
 
+function unwrapEvents(data) {
+  const queue = [data];
+  const seen = new Set();
+
+  while (queue.length) {
+    const current = queue.shift();
+    if (!current || typeof current !== 'object' || seen.has(current)) continue;
+    seen.add(current);
+
+    if (Array.isArray(current)) {
+      return current.filter(item => item && typeof item === 'object');
+    }
+
+    for (const key of ['events', 'incidents', 'timeline', 'match_events']) {
+      if (Array.isArray(current[key])) return current[key];
+    }
+
+    for (const key of ['data', 'result', 'response', 'payload', 'match']) {
+      if (current[key] && typeof current[key] === 'object') {
+        queue.push(current[key]);
+      }
+    }
+  }
+
+  return [];
+}
+
 function retrySeconds(header) {
   if (!header) return 60;
 
@@ -3399,7 +3426,10 @@ async function buildMatchDetails(match) {
   if (pitchId) {
     try {
       const eventBody = await pitchGet('/matches/' + enc(pitchId) + '/events');
-      events = unwrapList(eventBody);
+      const fetchedEvents = unwrapEvents(eventBody);
+      // Keep incidents already present on the fixture if the events endpoint
+      // responds with an empty or differently wrapped payload.
+      if (fetchedEvents.length) events = fetchedEvents;
     } catch (error) {
       console.warn('PitchAPI maç olayları alınamadı:', match.id, error.message);
     }
