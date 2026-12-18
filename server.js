@@ -2094,9 +2094,10 @@ function totalGoals(m) {
 }
 
 function finishMatch(m) {
-  // Aynı maç sağlayıcıdan birden fazla kez FT gelirse sonuç ve maç sonu
-  // istatistikleri ikinci kez kalibrasyon geçmişine yazılmaz.
-  if (completed.has(m.id)) return;
+  // Skor daha önce doğrulanmışsa tekrarlanan FT yanıtını yok say.
+  // Eksik skorla gelen ilk FT kaydı ise sağlayıcı düzeltmesini kabul et.
+  const previousCompleted = completed.get(m.id);
+  if (previousCompleted && totalGoals(previousCompleted) != null) return;
 
   const goals = totalGoals(m);
   const finalAnalysis = analyses.get(m.id) || null;
@@ -2129,7 +2130,10 @@ function finishMatch(m) {
     finishedAt: now()
   };
 
-  if (!resultHistory.some(r => r.matchId === m.id)) {
+  const existingResultIndex = resultHistory.findIndex(r => r.matchId === m.id);
+  if (existingResultIndex >= 0) {
+    resultHistory[existingResultIndex] = result;
+  } else {
     pushBounded(resultHistory, result, 1000);
   }
   persistResult(result);
@@ -2141,8 +2145,12 @@ function finishMatch(m) {
   lastScore.delete(m.id);
   lastPeriod.delete(m.id);
   halfTimeGoals.delete(m.id);
-  halfTimeScores.delete(m.id);
-  halfTimeStats.delete(m.id);
+  // Skor henüz gelmediyse devre arası verisini sakla; düzeltilmiş FT
+  // yanıtı geldiğinde ilk/ikinci yarı tahminlerini çözebilmeliyiz.
+  if (goals != null) {
+    halfTimeScores.delete(m.id);
+    halfTimeStats.delete(m.id);
+  }
   for (const key of lastSnapshot.keys()) {
     if (key.startsWith(m.id + ':')) lastSnapshot.delete(key);
   }
@@ -4791,6 +4799,7 @@ module.exports = {
   resolvePredictions,
   resolveHalfTimePredictions,
   totalGoals,
+  finishMatch,
   predictionHistory,
   lastSnapshot,
   refreshFixtures,
