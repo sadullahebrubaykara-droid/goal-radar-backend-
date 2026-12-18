@@ -1794,3 +1794,22 @@ test('yedek sağlayıcı eşleşmesi belirsiz aynı takım fikstürlerini birle�
   assert.equal(findBackupFixtureMatch([farAway], incoming, currentTime), null);
 });
 
+test('olay takımı tarafı aktif yedek sağlayıcının takım kimlikleriyle çözülür', () => {
+  const { normalizeMatchEvents } = require('../server');
+  const match = {
+    provider: 'sportapi',
+    home: 'Home FC',
+    away: 'Away FC',
+    providerTeamIds: {
+      sportapi: { home: 'sp-home-11', away: 'sp-away-22' }
+    }
+  };
+  const events = normalizeMatchEvents([
+    { id: 1, team: { id: 'sp-home-11' }, type: 'goal', minute: 12 },
+    { id: 2, team: { id: 'sp-away-22' }, type: 'yellow card', minute: 31 }
+  ], match);
+
+  assert.equal(events[0].side, 'home');
+  assert.equal(events[1].side, 'away');
+});
+
