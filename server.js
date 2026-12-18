@@ -910,9 +910,12 @@ function summarizeMatchStats(sources, match = null) {
       if (result[stat] == null && total != null) result[stat] = total;
       if (result[stat + 'Home'] == null && home != null) result[stat + 'Home'] = home;
       if (result[stat + 'Away'] == null && away != null) result[stat + 'Away'] = away;
+      // A missing opponent split is unknown, not zero. Never synthesize
+      // a match total from only the home or away value.
       if (result[stat] == null &&
-          (result[stat + 'Home'] != null || result[stat + 'Away'] != null)) {
-        result[stat] = (result[stat + 'Home'] || 0) + (result[stat + 'Away'] || 0);
+          result[stat + 'Home'] != null &&
+          result[stat + 'Away'] != null) {
+        result[stat] = result[stat + 'Home'] + result[stat + 'Away'];
       }
     }
   }
