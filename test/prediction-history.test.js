@@ -536,3 +536,24 @@ test('canlı olay düzeltmesi korner ve kart farklarını sınırlı uygular', (
     redCardsHome: 0, redCardsAway: 1
   }), 0.15);
 });
+
+
+test('lig sıralaması ve son beş formu takım gol payına sınırlı etki eder', () => {
+  const { leagueStrengthShareAdjustment } = require('../server');
+  const standings = [
+    { position: 1, team: { name: 'Ev Sahibi' }, formGuide: 'WWDWW' },
+    { position: 10, team: { name: 'Deplasman' }, formGuide: 'LLDLL' },
+    { position: 11, team: { name: 'Diğer' }, formGuide: 'DDDDD' }
+  ];
+  const advantage = leagueStrengthShareAdjustment(
+    standings, 'Ev Sahibi', 'Deplasman'
+  );
+  assert.ok(advantage > 0);
+  assert.ok(advantage <= 0.04);
+  assert.equal(leagueStrengthShareAdjustment(
+    standings, 'Bulunmayan', 'Deplasman'
+  ), 0);
+  assert.equal(leagueStrengthShareAdjustment(
+    null, 'Ev Sahibi', 'Deplasman'
+  ), 0);
+});
