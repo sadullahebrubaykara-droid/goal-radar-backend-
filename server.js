@@ -6,7 +6,7 @@ const crypto = require('crypto');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
-const BUILD_ID = 'gp-2026-12-18-live-stats-v7';
+const BUILD_ID = 'gp-2026-12-18-live-stats-v8';
 const API_KEY = String(env.PITCHAPI_KEY || env.PITCHAPI_API_KEY || '').trim();
 const API_BASE = 'https://api.pitchapi.dev/v1'; // PitchAPI'nin resmi v1 adresi; Render ortam değişkenindeki hatalı base URL 404 üretmesin.
 const GOAL_API_KEY = String(env.GOAL_API_KEY || '').trim();
@@ -79,7 +79,7 @@ let sportApiStatsDay = new Date().toISOString().slice(0, 10);
 let sportApiStatsCalls = 0;
 
 const providerPollAt = { goal: 0, sport: 0, bbs: 0 };
-const providerStatus = { goal: 'not_checked', sportapi: 'not_checked', bigballsdata: 'not_checked', pitchStats: 'not_checked', pitchStatsOk: 0, pitchStatsErrors: 0, pitchStatsEmpty: 0, goalStats: 'not_checked', sportapiStats: 'not_checked', pitchFixtures: { status: 'not_checked', lastAttemptAt: null, successfulDates: 0, emptyDates: 0, matchCount: 0, error: null }, snapshotWrites: 0, snapshotWriteErrors: 0 };
+const providerStatus = { goal: 'not_checked', sportapi: 'not_checked', bigballsdata: 'not_checked', pitchStats: 'not_checked', pitchStatsOk: 0, pitchLiveStatsOk: 0, pitchStatsErrors: 0, pitchStatsEmpty: 0, goalStats: 'not_checked', sportapiStats: 'not_checked', pitchFixtures: { status: 'not_checked', lastAttemptAt: null, successfulDates: 0, emptyDates: 0, matchCount: 0, error: null }, snapshotWrites: 0, snapshotWriteErrors: 0 };
 
 const state = {
   fixtureAt: null,
@@ -2078,7 +2078,14 @@ async function analyze(m, live) {
   // never fall back to a GOAL/SportAPI ID for a PitchAPI request.
   const pitchApiProviderId = m.providerMatchIds?.pitchapi ||
     (provider === 'pitchapi' ? (m.providerMatchId || m.id) : null);
-  if (!m.backupOnly && pitchApiProviderId) {
+  // PitchAPI's live snapshot already carries the current team statistics.
+  // Use /stats only as a fallback when the live payload has no recognized
+  // metrics; repeatedly calling an empty secondary endpoint wastes quota.
+  const liveHasStats = hasRecognizedPitchStats(live, m);
+  if (liveHasStats) {
+    providerStatus.pitchLiveStatsOk += 1;
+    providerStatus.pitchStats = 'ok_live_snapshot';
+  } else if (!m.backupOnly && pitchApiProviderId) {
     stats = await fetchPitchApiStats({
       ...m,
       providerMatchIds: {
@@ -3944,6 +3951,7 @@ app.get('/health/sportmonks', (req, res) => {
     pitchapi_stats: {
       status: providerStatus.pitchStats,
       successful_responses: providerStatus.pitchStatsOk,
+      live_snapshot_successful_responses: providerStatus.pitchLiveStatsOk,
       empty_responses: providerStatus.pitchStatsEmpty,
       errors: providerStatus.pitchStatsErrors
     },
