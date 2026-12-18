@@ -2226,8 +2226,10 @@ function normalizeGoalApiStats(payload, match, requestedHalf = 0) {
 
   const selectedHalfRows = requestedHalf === 1
     ? pairRows(firstHalf).length ? pairRows(firstHalf) : pairRows(fullTime)
+    // Full-time totals are cumulative, never a substitute for second-half data.
+    // Second-half markets can use them only after subtracting a saved halftime baseline.
     : requestedHalf === 2
-      ? pairRows(secondHalf).length ? pairRows(secondHalf) : pairRows(fullTime)
+      ? pairRows(secondHalf)
       : [];
   if (requestedHalf === 1 || requestedHalf === 2) {
     const period = requestedHalf === 1 ? 'FirstHalf' : 'SecondHalf';
