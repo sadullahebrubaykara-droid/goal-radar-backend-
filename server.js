@@ -569,6 +569,55 @@ function parsePitchSseFrame(frame) {
   return { event, data: data.join('\n') };
 }
 
+async function pitchStreamRequest(path, signal) {
+  if (!API_KEY) throw new Error('PITCHAPI_KEY ortam değişkeni eksik.');
+  const run = requestChain.then(async () => {
+    if (signal.aborted) {
+      const error = new Error('PitchAPI SSE isteği iptal edildi.');
+      error.name = 'AbortError';
+      throw error;
+    }
+    if (Date.now() < state.pausedUntil) {
+      const error = new Error('PitchAPI kota beklemesinde.');
+      error.status = 429;
+      throw error;
+    }
+    await sleep(Math.max(0, REQUEST_GAP_MS - (Date.now() - lastRequestAt)));
+    if (signal.aborted) {
+      const error = new Error('PitchAPI SSE isteği iptal edildi.');
+      error.name = 'AbortError';
+      throw error;
+    }
+    lastRequestAt = Date.now();
+    const requestDay = new Date().toISOString().slice(0, 10);
+    if (requestDay !== pitchApiCallsDay) {
+      pitchApiCallsDay = requestDay;
+      pitchApiCallsToday = 0;
+    }
+    pitchApiCallsToday += 1;
+    const response = await fetch(API_BASE + path, {
+      headers: {
+        'X-API-KEY': API_KEY,
+        Accept: 'text/event-stream',
+        'Cache-Control': 'no-cache'
+      },
+      signal
+    });
+    if (response.status === 429) {
+      state.pausedUntil =
+        Date.now() + retrySeconds(response.headers.get('retry-after')) * 1000;
+    }
+    if (!response.ok || !response.body) {
+      const error = new Error('PitchAPI SSE HTTP ' + response.status);
+      error.status = response.status;
+      throw error;
+    }
+    return response;
+  });
+  requestChain = run.then(() => {}, () => {});
+  return run;
+}
+
 function stopPitchLiveStream(matchId) {
   const stream = pitchLiveStreams.get(String(matchId));
   if (!stream) return;
@@ -603,20 +652,10 @@ async function pumpPitchLiveStream(matchId, stream) {
     const match = matches.get(matchId);
     if (!match || !isLive(match)) break;
     try {
-      const response = await fetch(
-        API_BASE + '/matches/' + enc(matchId) + '/live/stream',
-        {
-          headers: {
-            'X-API-KEY': API_KEY,
-            Accept: 'text/event-stream',
-            'Cache-Control': 'no-cache'
-          },
-          signal: stream.controller.signal
-        }
+      const response = await pitchStreamRequest(
+        '/matches/' + enc(matchId) + '/live/stream',
+        stream.controller.signal
       );
-      if (!response.ok || !response.body) {
-        throw new Error('PitchAPI SSE HTTP ' + response.status);
-      }
       stream.connected = true;
       stream.retryMs = 3000;
       const reader = response.body.getReader();
@@ -670,7 +709,11 @@ async function pumpPitchLiveStream(matchId, stream) {
       }
     }
     if (stream.controller.signal.aborted || stream.ended) break;
-    await sleep(stream.retryMs);
+    const retryDelay = Math.max(
+      stream.retryMs,
+      state.pausedUntil > Date.now() ? state.pausedUntil - Date.now() : 0
+    );
+    await sleep(retryDelay);
     stream.retryMs = Math.min(30000, stream.retryMs * 2);
   }
   stream.connected = false;
