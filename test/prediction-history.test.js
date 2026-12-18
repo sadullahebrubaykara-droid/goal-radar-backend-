@@ -696,3 +696,33 @@ test('kalibrasyon raporu aynı maçın eski anlık görüntülerini tekrar sayma
     predictionHistory.splice(originalLength);
   }
 });
+
+
+test('tek takımın maç geneli istatistiği toplam gol pazarına tam maç verisi gibi aktarılmaz', () => {
+  const { summarizeMatchStats, predictHalfMarkets } = require('../server');
+  const summary = summarizeMatchStats([{
+    stats: [
+      { key: 'expected_goals', home: 1.4 }
+    ]
+  }], match('one-sided-overall-xg'));
+  assert.equal(summary.xgHome, 1.4);
+  assert.equal(summary.xgAway, undefined);
+  assert.equal(summary.xg, undefined);
+
+  const prediction = predictHalfMarkets(summary, match('one-sided-overall-xg', 0, 0, 25), 1);
+  assert.equal(prediction.total.available, false);
+});
+
+test('tek takımın devre istatistiği devre toplamı olarak uydurulmaz', () => {
+  const { halfStats } = require('../server');
+  const result = halfStats([{
+    stats_halves: {
+      first: [
+        { key: 'total_shots', home: 7 }
+      ]
+    }
+  }], 1, match('one-sided-half-stats'));
+  assert.equal(result.shotsHome, 7);
+  assert.equal(result.shotsAway, null);
+  assert.equal(result.shots, null);
+});
