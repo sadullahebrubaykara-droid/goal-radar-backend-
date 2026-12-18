@@ -26,7 +26,12 @@ const FIXTURE_MS = 180000;
 // Çok sayıda canlı maçta PitchAPI istek limiti nedeniyle tur daha uzun sürebilir.
 const LIVE_MS = 15000;
 const PREMATCH_MS = 900000;
-const REQUEST_GAP_MS = 1100;
+// 15,000/day plan: leave a safety reserve and cap average provider traffic
+// at about 8.6 requests/minute (12,343/day at a continuous 7-second gap).
+const REQUEST_GAP_MS = 7000;
+const LIVE_REQUESTS_PER_MINUTE = 7;
+let pitchApiCallsDay = new Date().toISOString().slice(0, 10);
+let pitchApiCallsToday = 0;
 const HISTORY_LIMIT = 5000;
 
 const FINISHED = [
@@ -503,6 +508,12 @@ async function pitchRequest(path) {
   );
 
   lastRequestAt = Date.now();
+  const requestDay = new Date().toISOString().slice(0, 10);
+  if (requestDay !== pitchApiCallsDay) {
+    pitchApiCallsDay = requestDay;
+    pitchApiCallsToday = 0;
+  }
+  pitchApiCallsToday += 1;
 
   const response = await fetch(API_BASE + path, {
     headers: {
@@ -542,6 +553,11 @@ function pitchGet(path) {
 function teamName(value) {
   if (typeof value === 'string') return value;
   return value?.name || value?.title || '';
+}
+
+function livePollInterval(activeLiveCount) {
+  const count = Math.max(1, Math.floor(Number(activeLiveCount) || 1));
+  return Math.max(10000, Math.ceil(count / LIVE_REQUESTS_PER_MINUTE * 60000));
 }
 
 function parseClock(value) {
@@ -3066,10 +3082,7 @@ async function refreshLive() {
     if (backupErrors.length) console.warn('Yedek canlı veri uyarısı:', backupErrors.join(' | '));
     const checkStartedAt = Date.now();
     const activeLiveCount = [...matches.values()].filter(isLive).length;
-    const perMatchLiveInterval = Math.max(
-      10000,
-      Math.ceil(Math.max(1, activeLiveCount) / 45 * 60000)
-    );
+    const perMatchLiveInterval = livePollInterval(activeLiveCount);
     const candidates = [...matches.values()]
       .filter(match => {
         if (match.backupOnly) return false;
@@ -3146,8 +3159,9 @@ async function refreshLive() {
           liveRequestTimestamps[0] < cutoff) {
           liveRequestTimestamps.shift();
         }
-        // PitchAPI Free live snapshot limiti 60/dk; 45/dk güvenlik payı.
-        if (liveRequestTimestamps.length >= 45) break;
+        // Live snapshots receive at most seven requests/minute; the global
+        // seven-second request gap also budgets fixtures and pre-match calls.
+        if (liveRequestTimestamps.length >= LIVE_REQUESTS_PER_MINUTE) break;
         liveRequestTimestamps.push(Date.now());
 
         const live = await pitchGet(`/matches/${enc(previous.id)}/live`);
@@ -3380,6 +3394,8 @@ app.get('/health', (req, res) => {
     ),
     pitchapi_configured: Boolean(API_KEY),
     pitchapi_fixtures: providerStatus.pitchFixtures,
+    pitchapi_requests_today: pitchApiCallsToday,
+    pitchapi_daily_budget_target: 13500,
     providers: {
       pitchapi: API_KEY ? 'configured' : 'missing_key',
       goal_api: providerStatus.goal,
@@ -4618,5 +4634,6 @@ module.exports = {
   lastSnapshot,
   refreshFixtures,
   refreshLive,
+  livePollInterval,
   refreshPreMatch
 };
