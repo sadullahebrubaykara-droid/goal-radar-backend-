@@ -1219,4 +1219,13 @@ test('tamamlanmış maç detayları sonuç istatistiklerini ve mevcut olayları 
   assert.equal(details.events[0].side, 'away');
   assert.equal(details.events[0].minute, '72');
   assert.equal(details.lineups, null);
+
+  const restored = buildCompletedMatchDetails({ matchId: 'finished-detail-1' }, {
+    matchId: 'finished-detail-1',
+    statistics: { shotsHome: 8, shotsAway: 4 },
+    events: [{ type: 'Corner', minute: 83, team: { name: 'Home FC' } }]
+  });
+  assert.equal(restored.events.length, 1);
+  assert.equal(restored.events[0].type, 'corner');
+  assert.equal(restored.events[0].minute, '83');
 });
