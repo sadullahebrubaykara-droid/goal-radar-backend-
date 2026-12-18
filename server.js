@@ -2371,6 +2371,11 @@ async function refreshLive() {
             live?.score_away, live?.away_score, live?.awayScore,
             summary?.score_away, summary?.away_score, previous.awayScore
           ),
+          // Live snapshots already carry the match timeline. Preserve it on
+          // the fixture so details remain useful even if /events is delayed.
+          events: unwrapEvents(live?.events).length
+            ? unwrapEvents(live.events)
+            : previous.events,
           updatedAt: now(),
           lastProviderCheckAt: now(),
           providerStale: live?.stale === true,
