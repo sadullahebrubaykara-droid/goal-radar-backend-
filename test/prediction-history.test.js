@@ -1881,6 +1881,7 @@ test('bildirim yalnızca aynı skor, dakika, devre ve güncel tahmin snapshotı 
     half: 2,
     score: '1-0',
     minute: 63,
+    probability: 72,
     analysisUpdatedAt: analysis.updatedAt
   };
 
