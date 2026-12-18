@@ -3431,10 +3431,39 @@ app.use((req, res, next) => {
   next();
 });
 
+function analysisForMatch(match, analysis, currentTime = Date.now(), activeLiveCount = 1) {
+  if (!analysis || !isLive(match)) return analysis || null;
+
+  const updatedAt = Date.parse(analysis.updatedAt || '');
+  const staleAfterMs = Math.max(120000, livePollInterval(activeLiveCount) * 2);
+  const ageMs = Number.isFinite(updatedAt) ? Math.max(0, currentTime - updatedAt) : Infinity;
+  if (match.providerStale !== true && ageMs <= staleAfterMs) return analysis;
+
+  const unavailable = {
+    available: false,
+    reason: 'Canlı veri güncel değil; güvenilir tahmin için yeni istatistik bekleniyor.'
+  };
+  const closedMarkets = {
+    total: unavailable,
+    home: unavailable,
+    away: unavailable
+  };
+  return {
+    ...analysis,
+    firstHalf: closedMarkets,
+    secondHalf: closedMarkets,
+    remainingMatch: unavailable,
+    statisticsStale: true,
+    dataFreshness: 'provider_stale',
+    dataFreshnessAgeMs: Number.isFinite(ageMs) ? ageMs : null
+  };
+}
+
 function matchView(m) {
+  const activeLiveCount = [...matches.values()].filter(isLive).length;
   return {
     ...m,
-    analysis: analyses.get(m.id) || null,
+    analysis: analysisForMatch(m, analyses.get(m.id), Date.now(), activeLiveCount),
     preMatchAnalysis: preMatchAnalyses.get(m.id) || null
   };
 }
@@ -3456,7 +3485,7 @@ app.get('/health', (req, res) => {
   const liveList = list.filter(isLive);
 
   const usable = liveList.filter(m =>
-    hasUsableMarkets(analyses.get(m.id))
+    hasUsableMarkets(analysisForMatch(m, analyses.get(m.id), Date.now(), liveList.length))
   );
 
   const liveRefreshOld =
@@ -4544,7 +4573,6 @@ app.get('/api/matches/:matchId/details', async (req, res) => {
 app.get('/api/analysis/:matchId', (req, res) => {
   const id = String(req.params.matchId);
   const match = matches.get(id);
-  const analysis = analyses.get(id);
 
   if (!match) {
     return res.status(404).json({
@@ -4552,6 +4580,13 @@ app.get('/api/analysis/:matchId', (req, res) => {
       error: 'Maç bulunamadı.'
     });
   }
+
+  const analysis = analysisForMatch(
+    match,
+    analyses.get(id),
+    Date.now(),
+    [...matches.values()].filter(isLive).length
+  );
 
   res.json({
     success: true,
@@ -4572,7 +4607,6 @@ app.get('/api/analysis/:matchId', (req, res) => {
 app.get('/api/matches/:matchId/statistics', (req, res) => {
   const id = String(req.params.matchId);
   const match = matches.get(id);
-  const analysis = analyses.get(id);
 
   if (!match) {
     return res.status(404).json({
@@ -4580,6 +4614,13 @@ app.get('/api/matches/:matchId/statistics', (req, res) => {
       error: 'Maç bulunamadı.'
     });
   }
+
+  const analysis = analysisForMatch(
+    match,
+    analyses.get(id),
+    Date.now(),
+    [...matches.values()].filter(isLive).length
+  );
 
   res.json({
     success: true,
@@ -4724,6 +4765,7 @@ module.exports = {
   localAiReply,
   predictHalfMarkets,
   hasRecognizedPitchStats,
+  analysisForMatch,
   markCachedStatsStale,
   freshStatsSources,
   liveEventShareAdjustment,

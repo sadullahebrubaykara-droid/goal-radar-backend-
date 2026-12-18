@@ -391,6 +391,33 @@ test('kalan maç pazarı kalibrasyon ve performans raporlarına dahil edilir', (
   assert.equal(performanceSummary().count, 1);
 });
 
+test('eski canlı analiz tahminleri API görünümünde kullanılamaz hale gelir', () => {
+  const { analysisForMatch } = require('../server');
+  const match = { id: 'stale-analysis', status: 'live', live: true, providerStale: false };
+  const fresh = {
+    updatedAt: new Date(1_000_000).toISOString(),
+    firstHalf: { total: { available: true } },
+    secondHalf: { total: { available: true } },
+    remainingMatch: { available: true }
+  };
+  assert.equal(
+    analysisForMatch(match, fresh, 1_100_000, 1).remainingMatch.available,
+    true
+  );
+
+  const stale = analysisForMatch(match, fresh, 1_300_001, 1);
+  assert.equal(stale.dataFreshness, 'provider_stale');
+  assert.equal(stale.statisticsStale, true);
+  assert.equal(stale.firstHalf.total.available, false);
+  assert.equal(stale.secondHalf.total.available, false);
+  assert.equal(stale.remainingMatch.available, false);
+
+  const providerStale = analysisForMatch(
+    { ...match, providerStale: true }, fresh, 1_000_001, 1
+  );
+  assert.equal(providerStale.remainingMatch.available, false);
+});
+
 test('önbellekten gelen eski istatistikler canlı tahmin kaynaklarından çıkarılır', () => {
   const { freshStatsSources, markCachedStatsStale } = require('../server');
   const current = { stats: [{ key: 'xg', value: 1.2 }] };
