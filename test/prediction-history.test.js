@@ -378,11 +378,10 @@ test('kalan maç tahmini gerçek xG olmadan şutlardan sahte xG üretmez', () =>
 test('kalan maç tahmini altı sabit ağırlığı korur ve düşük kapsamda kapanır', () => {
   const { predictRemainingMatch } = require('../server');
   const lowCoverage = predictRemainingMatch({
-    xg: 1.2,
-    shotsOnTarget: 6
+    xg: 1.2
   }, match('remaining-low-coverage', 0, 0, 62));
   assert.equal(lowCoverage.available, false);
-  assert.equal(lowCoverage.metricCoverage, 75);
+  assert.equal(lowCoverage.metricCoverage, 50);
 
   const sufficient = predictRemainingMatch({
     xg: 1.2,
