@@ -77,7 +77,7 @@ let sportApiStatsDay = new Date().toISOString().slice(0, 10);
 let sportApiStatsCalls = 0;
 
 const providerPollAt = { goal: 0, sport: 0 };
-const providerStatus = { goal: 'not_checked', sportapi: 'not_checked', pitchStats: 'not_checked', pitchStatsOk: 0, pitchStatsErrors: 0, pitchStatsEmpty: 0 };
+const providerStatus = { goal: 'not_checked', sportapi: 'not_checked', pitchStats: 'not_checked', pitchStatsOk: 0, pitchStatsErrors: 0, pitchStatsEmpty: 0, snapshotWrites: 0, snapshotWriteErrors: 0 };
 
 const state = {
   fixtureAt: null,
@@ -192,7 +192,11 @@ function persistSnapshot(row) {
         prefer: 'resolution=merge-duplicates,return=minimal'
       }
     ))
+    .then(() => {
+      providerStatus.snapshotWrites += 1;
+    })
     .catch(error => {
+      providerStatus.snapshotWriteErrors += 1;
       console.warn('Tahmin Supabase kaydı başarısız:', error.message);
     });
 
@@ -3220,6 +3224,10 @@ app.get('/health/sportmonks', (req, res) => {
       successful_responses: providerStatus.pitchStatsOk,
       empty_responses: providerStatus.pitchStatsEmpty,
       errors: providerStatus.pitchStatsErrors
+    },
+    prediction_snapshot_writes: {
+      successful: providerStatus.snapshotWrites,
+      errors: providerStatus.snapshotWriteErrors
     },
     goal_api_status: providerStatus.goal,
     sportapi_status: providerStatus.sportapi,
