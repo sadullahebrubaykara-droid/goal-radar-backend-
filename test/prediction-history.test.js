@@ -987,7 +987,7 @@ test('istatistik ayrıştırıcı genel anahtar yerine geçerli sağlayıcı eti
   const summary = summarizeMatchStats([{
     stats: [
       { key: 'stat_17', name: 'Total Shots', home: 9, away: 4 },
-      { key: 'metric_2', type: { id: 8, name: 'Corners' }, home: 6, away: 2 },
+      { key: 'metric_2', type: { key: 'type_8', name: 'Corners' }, home: 6, away: 2 },
       { key: 'unknown', stat_name: 'Expected Goals', home: 1.25, away: 0.45 }
     ]
   }], m);
