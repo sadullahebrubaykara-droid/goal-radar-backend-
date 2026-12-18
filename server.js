@@ -899,8 +899,10 @@ function summarizeMatchStats(sources, match = null) {
     for (const stat of Object.keys(STAT_NAMES)) {
       const home = found[stat + 'Home'];
       const away = found[stat + 'Away'];
-      const total = home != null || away != null
-        ? (home || 0) + (away || 0)
+      // A single team's split is not a match total. Keep it as a side
+      // value, but only derive a total when both sides are present.
+      const total = home != null && away != null
+        ? home + away
         : found[stat];
 
       // Merge missing team splits from later providers even when an earlier
@@ -951,8 +953,9 @@ function halfStats(sources, half, match = null) {
       const away = found[stat + 'Away'];
       if (home != null) out[stat + 'Home'] = home;
       if (away != null) out[stat + 'Away'] = away;
-      const value = home != null || away != null
-        ? (home || 0) + (away || 0)
+      // Do not turn a one-sided half statistic into a full-match-half total.
+      const value = home != null && away != null
+        ? home + away
         : found[stat];
       if (value != null) out[stat] = value;
     }
