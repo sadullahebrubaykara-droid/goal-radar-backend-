@@ -1404,6 +1404,7 @@ function predictHalfMarkets(stats, m, half) {
   ];
   let weightedHome = 0;
   let weightTotal = 0;
+  let availableShareWeight = 0;
   const usedMetrics = [];
 
   for (const [metric, weight] of metrics) {
@@ -1471,7 +1472,7 @@ function predictHalfMarkets(stats, m, half) {
         eventAdjustment: Math.round(eventAdjustment * 1000) / 1000,
         leagueShareAdjustment: Math.round(leagueShareAdjustment * 1000) / 1000,
         independentMarket: true,
-        metricCoverage: Math.round(weightTotal * 100),
+        metricCoverage: Math.round(availableShareWeight * 100),
         provisional: true,
         calibrated: false
       };
