@@ -1780,6 +1780,9 @@ test('yedek sağlayıcı eşleşmesi belirsiz aynı takım fikstürlerini birle�
   const noKickoff = { id: 'no-date', home: incoming.home, away: incoming.away };
   assert.equal(findBackupFixtureMatch(
     [sameFixture, noKickoff], incoming, currentTime
+  ), sameFixture);
+  assert.equal(findBackupFixtureMatch(
+    [noKickoff], { home: incoming.home, away: incoming.away }, currentTime
   ), null);
 
   const farAway = {
