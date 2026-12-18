@@ -3453,6 +3453,7 @@ function analysisForMatch(match, analysis, currentTime = Date.now(), activeLiveC
     firstHalf: closedMarkets,
     secondHalf: closedMarkets,
     remainingMatch: unavailable,
+    statistics: {},
     statisticsStale: true,
     dataFreshness: 'provider_stale',
     dataFreshnessAgeMs: Number.isFinite(ageMs) ? ageMs : null
