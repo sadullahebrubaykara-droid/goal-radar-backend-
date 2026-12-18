@@ -204,6 +204,18 @@ test('geçersiz şut ve xG değerleri NaN olasılık üretmez', () => {
   assert.equal(Number.isFinite(prediction.total.olur), false);
 });
 
+test('eksik takım istatistiği sıfır kabul edilerek sahte gol payı üretmez', () => {
+  const prediction = require('../server').predictHalfMarkets({
+    xg: 2,
+    xgHome: null,
+    xgAway: 1
+  }, match('missing-home-split', 0, 0, 30), 1);
+
+  assert.equal(prediction.total.available, true);
+  assert.equal(prediction.home.available, false);
+  assert.equal(prediction.away.available, false);
+});
+
 test('PitchAPI takım dizisindeki istatistikler ev ve deplasmana ayrılır', () => {
   const { summarizeMatchStats } = require('../server');
   const source = {
