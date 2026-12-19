@@ -6,7 +6,7 @@ const crypto = require('crypto');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
-const BUILD_ID = 'gp-2026-12-19-pitchapi-sse-v1';
+const BUILD_ID = 'gp-2026-12-19-live-latency-v2';
 const API_KEY = String(env.PITCHAPI_KEY || env.PITCHAPI_API_KEY || '').trim();
 const API_BASE = 'https://api.pitchapi.dev/v1'; // PitchAPI'nin resmi v1 adresi; Render ortam değişkenindeki hatalı base URL 404 üretmesin.
 const GOAL_API_KEY = String(env.GOAL_API_KEY || '').trim();
@@ -22,14 +22,14 @@ const SUPABASE_SERVICE_ROLE_KEY = String(
 
 
 const FIXTURE_MS = 180000;
-// Canlı skor/gol kontrolü: her turdan sonra en fazla 15 sn bekle.
-// Çok sayıda canlı maçta PitchAPI istek limiti nedeniyle tur daha uzun sürebilir.
-const LIVE_MS = 10000;
+// Canlı akış (SSE) önceliklidir; kontrol döngüsü kısa tutulur.
+const LIVE_MS = 5000;
 const PREMATCH_MS = 900000;
-// 15,000/day plan: leave a safety reserve and cap average provider traffic
-// at about 8.6 requests/minute (12,343/day at a continuous 7-second gap).
-const REQUEST_GAP_MS = 7000;
-const LIVE_REQUESTS_PER_MINUTE = 6;
+// Önceki 7 sn global bekleme ve 6/dk canlı kota, maç sayısı arttıkça
+// her maçın dakikasını dakikalarca geriden getiriyordu. Sağlayıcı hesabının
+// güncel plan limiti esas alınır; canlı akışlarda gereksiz yapay bekleme yoktur.
+const REQUEST_GAP_MS = 500;
+const LIVE_REQUESTS_PER_MINUTE = 120;
 let pitchApiCallsDay = new Date().toISOString().slice(0, 10);
 let pitchApiCallsToday = 0;
 const HISTORY_LIMIT = 5000;
@@ -756,7 +756,9 @@ function teamName(value) {
 
 function livePollInterval(activeLiveCount) {
   const count = Math.max(1, Math.floor(Number(activeLiveCount) || 1));
-  return Math.max(10000, Math.ceil(count / LIVE_REQUESTS_PER_MINUTE * 60000));
+  // Her maç yaklaşık 10 saniyede bir ele alınır; SSE snapshot varsa
+  // doğrudan o kullanılır, akış yoksa REST snapshot yedeği devreye girer.
+  return Math.max(5000, Math.ceil(count / LIVE_REQUESTS_PER_MINUTE * 60000));
 }
 
 function parseClock(value) {
@@ -3604,9 +3606,8 @@ async function refreshLive() {
           liveRequestTimestamps[0] < cutoff) {
           liveRequestTimestamps.shift();
         }
-        // Live snapshots receive at most seven requests/minute; the global
-        // seven-second request gap also budgets fixtures and pre-match calls.
-        if (liveRequestTimestamps.length >= LIVE_REQUESTS_PER_MINUTE) break;
+        // Sağlayıcının gerçek kota yanıtı (429/Retry-After) dışında
+        // canlı maçları yapay bir dakikalık istek sınırıyla geciktirme.
         liveRequestTimestamps.push(Date.now());
 
         ensurePitchLiveStream(previous.id);
