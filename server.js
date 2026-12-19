@@ -2912,11 +2912,16 @@ async function analyze(m, live) {
   // PitchAPI's live snapshot already carries the current team statistics.
   // Use /stats only as a fallback when the live payload has no recognized
   // metrics; repeatedly calling an empty secondary endpoint wastes quota.
+  const half = currentHalf(m, live);
   const liveHasStats = hasRecognizedPitchStats(live, m);
-  if (liveHasStats) {
+  const liveStatsSufficient = hasSufficientPitchStats(live, m, half);
+  if (liveHasStats && liveStatsSufficient) {
     providerStatus.pitchLiveStatsOk += 1;
     providerStatus.pitchStats = 'ok_live_snapshot';
   } else if (!m.backupOnly && pitchApiProviderId) {
+    // A few recognized fields (for example possession or corners alone)
+    // must not suppress the dedicated stats request. Fetch the fuller
+    // PitchAPI stats payload until xG and the model's coverage gate are met.
     stats = await fetchPitchApiStats({
       ...m,
       providerMatchIds: {
@@ -2948,7 +2953,6 @@ async function analyze(m, live) {
   // Cached backup-provider statistics are never treated as current live data.
   sources = freshStatsSources(sources);
 
-  const half = currentHalf(m, live);
   // Use only already-fetched, cached details. Never fan out extra provider
   // requests from the live analysis loop.
   const cachedDetails = matchDetailsCache.get(m.id)?.data;
@@ -3181,6 +3185,47 @@ function hasRecognizedPitchStats(data, match = null) {
   return Object.keys(parsed).length > 0;
 }
 
+function hasSufficientPitchStats(data, match = null, half = 0) {
+  if (!hasRecognizedPitchStats(data, match)) return false;
+
+  const summary = summarizeMatchStats([data], match);
+  const weightedMetrics = [
+    ['xg', 0.50],
+    ['shotsOnTarget', 0.25],
+    ['shots', 0.15],
+    ['dangerousAttacks', 0.07],
+    ['attacks', 0.02],
+    ['possession', 0.01]
+  ];
+  let coverage = 0;
+
+  for (const [metric, weight] of weightedMetrics) {
+    const direct = summary[metric];
+    const home = summary[metric + 'Home'];
+    const away = summary[metric + 'Away'];
+    const value = direct != null
+      ? direct
+      : home != null && away != null
+        ? Number(home) + Number(away)
+        : null;
+    if (value != null && Number.isFinite(Number(value)) && Number(value) >= 0) {
+      coverage += weight;
+    }
+  }
+
+  // xG is mandatory and the same 75% coverage gate used by the live model
+  // must be met before a snapshot can suppress the dedicated /stats fallback.
+  if (summary.xg == null || coverage < 0.75) return false;
+
+  // In the second half, cumulative full-match values are not a substitute
+  // for second-half data unless a halftime baseline has been recorded.
+  if (half === 2 && marketStatsForHalf([data], match, 2).xg == null) {
+    return false;
+  }
+
+  return true;
+}
+
 function extractProviderStatsTimestamp(source) {
   if (!source || typeof source !== 'object') return undefined;
   const containers = [
@@ -3218,11 +3263,10 @@ function extractProviderStatsTimestamp(source) {
   return undefined;
 }
 
-function markCachedStatsStale(data, cachedAt) {
+function markCachedStatsFresh(data, cachedAt) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return data;
   return {
     ...data,
-    statsStale: true,
     statsAgeMs: Math.max(0, Date.now() - Number(cachedAt || 0))
   };
 }
@@ -3253,7 +3297,7 @@ async function fetchPitchApiStats(match) {
   // Successful stats are cached for two minutes. Empty live responses are
   // retried sooner because providers often publish stats a few minutes after kickoff.
   if (cached && Date.now() - cached.at < (cached.recognized ? 120 * 1000 : 20 * 1000)) {
-    return cached.recognized ? markCachedStatsStale(cached.data, cached.at) : cached.data;
+    return cached.recognized ? markCachedStatsFresh(cached.data, cached.at) : cached.data;
   }
   try {
     const data = await pitchGet('/matches/' + enc(providerId) + '/stats');
@@ -3476,14 +3520,14 @@ async function fetchGoalApiStats(match) {
   // GOAL API can publish statistics after kickoff. Retry empty responses
   // every minute; keep successful results cached for 30 minutes.
   if (cached && Date.now() - cached.at < (cached.data?.stats?.length ? 30 * 60 * 1000 : 60 * 1000)) {
-    return cached.data?.stats?.length ? markCachedStatsStale(cached.data, cached.at) : cached.data;
+    return cached.data?.stats?.length ? markCachedStatsFresh(cached.data, cached.at) : cached.data;
   }
   // GOAL API free allowance is reserved primarily for live fixtures and
   // team detail requests. Stats are supplemental and capped per day.
   if (goalApiStatsCalls >= 150) {
     providerStatus.goalStats = 'daily_cap';
     return cached?.data?.stats?.length
-      ? markCachedStatsStale(cached.data, cached.at)
+      ? markCachedStatsFresh(cached.data, cached.at)
       : null;
   }
   goalApiStatsCalls++;
@@ -3503,7 +3547,7 @@ async function fetchGoalApiStats(match) {
     providerStatus.goalStatsError = error.message;
     console.warn('GOAL API maç istatistiği alınamadı:', providerId, error.message);
     return cached?.data?.stats?.length
-      ? markCachedStatsStale(cached.data, cached.at)
+      ? markCachedStatsFresh(cached.data, cached.at)
       : null;
   }
 }
@@ -3555,12 +3599,12 @@ async function fetchSportApiStats(match) {
   // Positive cache: 15 min. Negative cache: 60 sec, so stats published
   // after kickoff are retried without repeatedly spending the daily quota.
   if (cached && Date.now() - cached.at < (cached.data ? 15 * 60 * 1000 : 60 * 1000)) {
-    return cached.data ? markCachedStatsStale(cached.data, cached.at) : null;
+    return cached.data ? markCachedStatsFresh(cached.data, cached.at) : null;
   }
   // SportAPI free allowance: 1,000/day and 7,000/month. Reserve requests
   // for fixture refresh and avoid rapid polling of the stats endpoint.
   if (sportApiStatsCalls >= 500) {
-    return cached?.data ? markCachedStatsStale(cached.data, cached.at) : null;
+    return cached?.data ? markCachedStatsFresh(cached.data, cached.at) : null;
   }
   sportApiStatsCalls++;
   try {
@@ -5727,6 +5771,7 @@ module.exports = {
   predictHalfMarkets,
   enforceMarketCoherence,
   hasRecognizedPitchStats,
+  hasSufficientPitchStats,
   analysisForMatch,
   isCurrentPredictionNotification,
   markCachedStatsStale,
