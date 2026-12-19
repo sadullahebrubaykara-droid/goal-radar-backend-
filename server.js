@@ -1449,8 +1449,9 @@ function combineMatchStats(sources) {
 function eventAdjustedMetricValue(metric, value, stats, side = null) {
   if (value == null || !Number.isFinite(Number(value))) return value;
   const suffix = side === 'home' ? 'Home' : side === 'away' ? 'Away' : '';
-  const read = key => {
-    const raw = stats?.[key + suffix];
+  const oppositeSuffix = side === 'home' ? 'Away' : side === 'away' ? 'Home' : '';
+  const read = (key, useSuffix = suffix) => {
+    const raw = stats?.[key + useSuffix];
     if (raw == null || raw === '') return null;
     const number = Number(raw);
     return Number.isFinite(number) && number >= 0 ? number : null;
@@ -1458,15 +1459,21 @@ function eventAdjustedMetricValue(metric, value, stats, side = null) {
   let adjustment = 0;
   if (metric === 'dangerousAttacks') {
     const corners = read('corners');
-    if (corners != null) adjustment += Math.min(2, corners * 0.25);
+    if (corners != null) adjustment += Math.min(6, corners * 0.75);
   }
   if (metric === 'attacks') {
     const reds = read('redCards');
+    const opponentReds = side ? read('redCards', oppositeSuffix) : null;
     const yellows = read('yellowCards');
-    if (reds != null) adjustment += Math.min(3, reds * 1.5);
+    if (side) {
+      if (reds != null) adjustment -= Math.min(6, reds * 6);
+      if (opponentReds != null) adjustment += Math.min(1.5, opponentReds * 1.5);
+    } else if (reds != null) {
+      adjustment += Math.min(2, reds);
+    }
     if (yellows != null) adjustment -= Math.min(1.5, Math.max(0, yellows - 3) * 0.25);
   }
-  return Math.max(0, Number(value) + Math.max(-1.5, Math.min(3, adjustment)));
+  return Math.max(0, Number(value) + Math.max(-6, Math.min(6, adjustment)));
 }
 
 function predictRemainingMatch(stats, m) {
