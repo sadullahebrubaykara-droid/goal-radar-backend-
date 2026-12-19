@@ -3,11 +3,11 @@
 const express = require('express');
 const cors = require('cors');
 const crypto = require('crypto');
-const { resolveClockTimestamp, MAX_CLOCK_EXTRAPOLATION_MS } = require('./live-clock');
+const { resolveClockTimestamp, applyEstimatedClock } = require('./live-clock');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
-const BUILD_ID = 'gp-2026-12-20-pitchapi-clock-freshness-v1';
+const BUILD_ID = 'gp-2026-12-20-notification-clock-alignment-v1';
 const API_KEY = String(env.PITCHAPI_KEY || env.PITCHAPI_API_KEY || '').trim();
 const API_BASE = 'https://api.pitchapi.dev/v1'; // PitchAPI'nin resmi v1 adresi; Render ortam değişkenindeki hatalı base URL 404 üretmesin.
 const GOAL_API_KEY = String(env.GOAL_API_KEY || '').trim();
@@ -3052,7 +3052,7 @@ function isCurrentPredictionNotification(match, analysis, data, currentTime = Da
       Number(data.half) !== Number(analysis.currentHalf) ||
       Number(data.probability) !== Number(activeMarket.olur) ||
       String(data.score || '') !== `${match.homeScore}-${match.awayScore}` ||
-      Number(data.minute) !== Number(match.minute)) return false;
+      Number(data.minute) !== Number(applyEstimatedClock(match, currentTime).minute)) return false;
 
   return true;
 }
@@ -4442,7 +4442,7 @@ async function refreshLive() {
           matches.set(previous.id, next);
           ensurePitchLiveStream(previous.id);
           try {
-            await analyze(next, live);
+            await analyze(applyEstimatedClock(next), live);
           } catch (error) {
             hadError = true;
             state.apiError = `${previous.id}: ${error.message}`;
@@ -4581,52 +4581,7 @@ function analysisForMatch(match, analysis, currentTime = Date.now(), activeLiveC
 function matchView(m) {
   const currentTime = Date.now();
   const activeLiveCount = [...matches.values()].filter(isLive).length;
-  const view = { ...m };
-
-  // Advance from PitchAPI's fetched_at / age_seconds timestamp, not the
-  // time our server received the snapshot. This accounts for upstream delay.
-  // Clock freshness is separate from stale stats: the last clock anchor can
-  // advance briefly while analysis remains correctly marked stale.
-  const clockAt = Date.parse(m.clockUpdatedAt || '');
-  const clockAge = Number.isFinite(clockAt)
-    ? Math.max(0, currentTime - clockAt)
-    : Infinity;
-  if (isLive(m) && clockAge <= MAX_CLOCK_EXTRAPOLATION_MS &&
-      Number.isFinite(Number(m.clockAnchorMinute))) {
-    const elapsedMinutes = Math.floor(clockAge / 60000);
-    if (elapsedMinutes > 0) {
-      const status = norm(m.status);
-      const atHalfTime = ['ht', 'half_time', 'halftime', 'break'].includes(status);
-      if (!atHalfTime) {
-        const baseMinute = Math.max(0, Number(m.clockAnchorMinute));
-        const baseAdded = Math.max(0, Number(m.clockAnchorAddedMinute || 0));
-        const secondHalf = status.includes('second') || status === '2h' ||
-          status === '2ndhalf' || baseMinute >= 46;
-        if (secondHalf) {
-          const toStoppage = Math.max(0, 90 - baseMinute);
-          if (baseMinute >= 90 || elapsedMinutes >= toStoppage) {
-            view.minute = 90;
-            view.addedMinute = baseAdded + Math.max(0, elapsedMinutes - toStoppage);
-          } else {
-            view.minute = baseMinute + elapsedMinutes;
-            view.addedMinute = 0;
-          }
-        } else {
-          const toStoppage = Math.max(0, 45 - baseMinute);
-          if (baseMinute >= 45 || elapsedMinutes >= toStoppage) {
-            view.minute = 45;
-            view.addedMinute = baseAdded + Math.max(0, elapsedMinutes - toStoppage);
-          } else {
-            view.minute = baseMinute + elapsedMinutes;
-            view.addedMinute = 0;
-          }
-        }
-        view.clockEstimated = true;
-        view.clockAgeMs = clockAge;
-      }
-    }
-  }
-
+  const view = applyEstimatedClock(m, currentTime);
   return {
     ...view,
     analysis: analysisForMatch(m, analyses.get(m.id), currentTime, activeLiveCount),

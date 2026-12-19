@@ -21,4 +21,63 @@ function resolveClockTimestamp(snapshot, receivedAt = Date.now()) {
   return candidates.length ? Math.min(...candidates) : safeReceivedAt;
 }
 
-module.exports = { MAX_CLOCK_EXTRAPOLATION_MS, resolveClockTimestamp };
+function applyEstimatedClock(match, currentTime = Date.now()) {
+  const view = { ...match };
+  const clockAt = Date.parse(match?.clockUpdatedAt || '');
+  const clockAge = Number.isFinite(clockAt)
+    ? Math.max(0, currentTime - clockAt)
+    : Infinity;
+  if (isLiveClockMatch(match) && clockAge <= MAX_CLOCK_EXTRAPOLATION_MS &&
+      Number.isFinite(Number(match.clockAnchorMinute))) {
+    const elapsedMinutes = Math.floor(clockAge / 60000);
+    if (elapsedMinutes > 0) {
+      const status = String(match.status || '').toLowerCase().trim().replace(/[\s-]+/g, '_');
+      const atHalfTime = ['ht', 'half_time', 'halftime', 'break'].includes(status);
+      if (!atHalfTime) {
+        const baseMinute = Math.max(0, Number(match.clockAnchorMinute));
+        const baseAdded = Math.max(0, Number(match.clockAnchorAddedMinute || 0));
+        const secondHalf = status.includes('second') || status === '2h' ||
+          status === '2ndhalf' || baseMinute >= 46;
+        if (secondHalf) {
+          const toStoppage = Math.max(0, 90 - baseMinute);
+          if (baseMinute >= 90 || elapsedMinutes >= toStoppage) {
+            view.minute = 90;
+            view.addedMinute = baseAdded + Math.max(0, elapsedMinutes - toStoppage);
+          } else {
+            view.minute = baseMinute + elapsedMinutes;
+            view.addedMinute = 0;
+          }
+        } else {
+          const toStoppage = Math.max(0, 45 - baseMinute);
+          if (baseMinute >= 45 || elapsedMinutes >= toStoppage) {
+            view.minute = 45;
+            view.addedMinute = baseAdded + Math.max(0, elapsedMinutes - toStoppage);
+          } else {
+            view.minute = baseMinute + elapsedMinutes;
+            view.addedMinute = 0;
+          }
+        }
+        view.clockEstimated = true;
+        view.clockAgeMs = clockAge;
+      }
+    }
+  }
+  return view;
+}
+
+function isLiveClockMatch(match) {
+  const status = String(match?.status || '').toLowerCase().trim().replace(/[\s-]+/g, '_');
+  return match?.live === true || [
+    'live', 'started', 'in_play', 'inplay', 'in_progress', 'inprogress',
+    '1h', '2h', 'first_half', 'second_half', 'firsthalf', 'secondhalf',
+    'first_half_in_progress', 'second_half_in_progress', 'halftime',
+    'half_time', 'ht', 'break', 'extra_time', 'extra_time_first_half',
+    'extra_time_second_half', 'et', 'penalties', 'penalty', 'penalty_shootout'
+  ].includes(status);
+}
+
+module.exports = {
+  MAX_CLOCK_EXTRAPOLATION_MS,
+  resolveClockTimestamp,
+  applyEstimatedClock
+};
