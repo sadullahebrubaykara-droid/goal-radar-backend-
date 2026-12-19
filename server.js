@@ -1456,24 +1456,31 @@ function eventAdjustedMetricValue(metric, value, stats, side = null) {
     const number = Number(raw);
     return Number.isFinite(number) && number >= 0 ? number : null;
   };
-  let adjustment = 0;
+  let adjusted = Number(value);
   if (metric === 'dangerousAttacks') {
     const corners = read('corners');
-    if (corners != null) adjustment += Math.min(6, corners * 0.75);
+    // Corners are a bounded contribution to the existing pressure metric,
+    // not a seventh independent factor.
+    if (corners != null) adjusted += Math.min(6, corners * 0.75);
   }
   if (metric === 'attacks') {
     const reds = read('redCards');
     const opponentReds = side ? read('redCards', oppositeSuffix) : null;
     const yellows = read('yellowCards');
     if (side) {
-      if (reds != null) adjustment -= Math.min(6, reds * 6);
-      if (opponentReds != null) adjustment += Math.min(6, opponentReds * 6);
+      // A sending-off changes the team's attacking capacity directionally.
+      // Multiplicative scaling remains visible even when attacks has a small
+      // model weight, while keeping the event bounded.
+      if (reds != null) adjusted *= Math.max(0.65, 1 - Math.min(1, reds) * 0.20);
+      if (opponentReds != null) adjusted *= Math.min(1.35, 1 + Math.min(1, opponentReds) * 0.20);
     } else if (reds != null) {
-      adjustment += Math.min(2, reds);
+      adjusted += Math.min(2, reds);
     }
-    if (yellows != null) adjustment -= Math.min(1.5, Math.max(0, yellows - 3) * 0.25);
+    if (yellows != null) {
+      adjusted *= Math.max(0.95, 1 - Math.min(0.05, Math.max(0, yellows - 3) * 0.01));
+    }
   }
-  return Math.max(0, Number(value) + Math.max(-6, Math.min(6, adjustment)));
+  return Math.max(0, adjusted);
 }
 
 function predictRemainingMatch(stats, m) {
