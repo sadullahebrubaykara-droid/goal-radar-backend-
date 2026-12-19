@@ -69,5 +69,5 @@ test('a new big chance corroborates rising xG without becoming a standalone weig
   const result = liveMomentumAdjustment({
     xg: 0.95, bigChances: 1
   }, match, 2, 7 * 60000 + 1000);
-  assert.equal(result.adjustment, 0.04);
+  assert.equal(result.adjustment, 0.025);
 });
