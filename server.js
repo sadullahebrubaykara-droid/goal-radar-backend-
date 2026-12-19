@@ -3136,6 +3136,7 @@ async function sendPushNotification(title, body, data = {}) {
 
 async function sendFollowAlertToUser(userId, match, marketKey, threshold, probability) {
   if (!supabaseConfigured()) return { sent: 0 };
+  if (fcmNotificationCooldownUntil > Date.now()) return { sent: 0, reason: 'fcm_temporarily_paused' };
   const params = new URLSearchParams({
     select: 'token',
     user_id: 'eq.' + userId,
@@ -3286,7 +3287,6 @@ async function processFollowAlertNotifications(match, analysis) {
       pushBounded(notificationEvents, {
         type: 'follow_threshold',
         matchId: String(match.id),
-        userId: candidate.userId,
         marketKey: candidate.marketKey,
         threshold: candidate.threshold,
         probability: candidate.probability,
