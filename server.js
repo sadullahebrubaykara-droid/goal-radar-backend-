@@ -1988,10 +1988,9 @@ function liveEventShareAdjustment(stats) {
     return Number.isFinite(number) ? number : null;
   };
   let adjustment = 0;
-  const leagueAdjustment = signedFinite(stats.leagueStrengthShareAdjustment);
-  if (leagueAdjustment != null) {
-    adjustment += Math.max(-0.04, Math.min(0.04, leagueAdjustment));
-  }
+  // League-strength share is applied once by predictHalfMarkets().
+  // Keeping it out of this live-event helper prevents a duplicated league
+  // adjustment from biasing the home/away split.
   const homeCorners = finite(stats.cornersHome);
   const awayCorners = finite(stats.cornersAway);
   if (homeCorners != null && awayCorners != null) {
