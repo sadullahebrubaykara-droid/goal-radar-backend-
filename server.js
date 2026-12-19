@@ -4002,8 +4002,13 @@ app.get('/api/matches/today', (req, res) => {
   const localDate = value => dateInTimeZone(value, timeZone);
   const today = localDate(Date.now());
 
+  // A live match must never disappear from the live feed just because its
+  // kickoff timestamp falls on a different local calendar date (UTC/local
+  // midnight offsets and provider date corrections can cause this).
+  // Keep every currently live fixture visible until its status is confirmed
+  // finished; apply the local-day filter only to non-live fixtures.
   const activeToday = [...matches.values()].filter(
-    m => !m.kickoff || localDate(m.kickoff) === today
+    m => isLive(m) || !m.kickoff || localDate(m.kickoff) === today
   ).map(matchView);
 
   // Completed matches are persisted in goal_radar_results and restored into
