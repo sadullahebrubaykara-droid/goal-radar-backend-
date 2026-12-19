@@ -2288,7 +2288,7 @@ function performanceSummary(history = predictionHistory) {
         ? null : Math.round(observedAccuracy * 1000) / 10,
       lower_95_confidence_bound: lower95 == null
         ? null : Math.round(lower95 * 10) / 10,
-      verified_90: count >= 100 && lower95 >= 0.90
+      verified_90: count >= 100 && lower95 >= 90
     };
   });
   const ninetyBand = confidenceBands.find(band => band.range === '90-100');
