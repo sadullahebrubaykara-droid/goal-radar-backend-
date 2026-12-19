@@ -1258,7 +1258,11 @@ test('lig durumu, korner ve sarı kartlar toplam gol yoğunluğunu sınırlı de
     shotsOnTargetHome: 3,
     shotsOnTargetAway: 2,
     shotsHome: 7,
-    shotsAway: 5
+    shotsAway: 5,
+    dangerousAttacksHome: 20,
+    dangerousAttacksAway: 18,
+    attacksHome: 45,
+    attacksAway: 42
   };
   const plain = predictHalfMarkets(base, match('context-total-plain', 0, 0, 25), 1);
   const contextual = predictHalfMarkets({
