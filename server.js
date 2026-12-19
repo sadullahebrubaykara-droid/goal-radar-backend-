@@ -3621,13 +3621,14 @@ async function refreshLive() {
           summaryStatus,
           previous.status
         ));
-        const rawMinute = pick(
+        const providerClockValue = pick(
           live?.clock?.minute,
           live?.minute,
           live?.elapsed,
           summary?.clock?.minute,
-          previous.minute
+          null
         );
+        const rawMinute = pick(providerClockValue, previous.minute);
         const parsed = parseClock(rawMinute);
 
         const next = {
@@ -3663,7 +3664,14 @@ async function refreshLive() {
           providerStale: live?.stale === true,
           lastProviderStatus: status,
           lastProviderLive: live?.live === true,
-          lastProviderMinute: parsed.minute
+          lastProviderMinute: parsed.minute,
+          // Anchor the visible clock only when the provider actually sent
+          // a clock value; failed/partial polls must not restart its timer.
+          ...(providerClockValue == null ? {} : {
+            clockUpdatedAt: now(),
+            clockAnchorMinute: parsed.minute,
+            clockAnchorAddedMinute: parsed.added
+          })
         };
 
         if (isOver(next)) {
@@ -3798,10 +3806,53 @@ function analysisForMatch(match, analysis, currentTime = Date.now(), activeLiveC
 }
 
 function matchView(m) {
+  const currentTime = Date.now();
   const activeLiveCount = [...matches.values()].filter(isLive).length;
+  const view = { ...m };
+
+  // The provider clock is a snapshot. Advance the displayed minute locally
+  // between snapshots so the match clock does not appear frozen while the
+  // backend waits for its next provider update. Never extrapolate stale data,
+  // halftime, or a clock anchor older than 90 seconds.
+  const clockAt = Date.parse(m.clockUpdatedAt || '');
+  const clockAge = Number.isFinite(clockAt)
+    ? Math.max(0, currentTime - clockAt)
+    : Infinity;
+  if (isLive(m) && m.providerStale !== true &&
+      clockAge <= 90000 && Number.isFinite(Number(m.clockAnchorMinute))) {
+    const elapsedMinutes = Math.floor(clockAge / 60000);
+    if (elapsedMinutes > 0) {
+      const status = norm(m.status);
+      const atHalfTime = ['ht', 'half_time', 'halftime', 'break'].includes(status);
+      if (!atHalfTime) {
+        const baseMinute = Math.max(0, Number(m.clockAnchorMinute));
+        const baseAdded = Math.max(0, Number(m.clockAnchorAddedMinute || 0));
+        const secondHalf = status.includes('second') || status === '2h' ||
+          status === '2ndhalf' || baseMinute >= 46;
+        if (secondHalf) {
+          if (baseMinute >= 90) {
+            view.minute = 90;
+            view.addedMinute = baseAdded + elapsedMinutes;
+          } else {
+            view.minute = Math.min(90, baseMinute + elapsedMinutes);
+            view.addedMinute = view.minute === 90 ? baseAdded : 0;
+          }
+        } else if (baseMinute >= 45) {
+          view.minute = 45;
+          view.addedMinute = baseAdded + elapsedMinutes;
+        } else {
+          view.minute = Math.min(45, baseMinute + elapsedMinutes);
+          view.addedMinute = view.minute === 45 ? baseAdded : 0;
+        }
+        view.clockEstimated = true;
+        view.clockAgeMs = clockAge;
+      }
+    }
+  }
+
   return {
-    ...m,
-    analysis: analysisForMatch(m, analyses.get(m.id), Date.now(), activeLiveCount),
+    ...view,
+    analysis: analysisForMatch(m, analyses.get(m.id), currentTime, activeLiveCount),
     preMatchAnalysis: preMatchAnalyses.get(m.id) || null
   };
 }
