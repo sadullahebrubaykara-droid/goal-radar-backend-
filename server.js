@@ -2380,7 +2380,7 @@ async function getFirebaseAccessToken() {
   const issuedAt = Math.floor(Date.now() / 1000);
   const unsigned = encode({ alg: 'RS256', typ: 'JWT' }) + '.' + encode({
     iss: serviceAccount.client_email,
-    scope: 'https://www.googleapis.com/auth/firebase.messaging',
+    scope: 'https://www.googleapis.com/auth/firebase.messaging https://www.googleapis.com/auth/identitytoolkit',
     aud: 'https://oauth2.googleapis.com/token',
     iat: issuedAt,
     exp: issuedAt + 3600
@@ -4550,6 +4550,61 @@ app.get('/api/notifications', (req, res) => {
     events: notificationEvents.slice(-limit).reverse(),
     delivery: env.FIREBASE_SERVICE_ACCOUNT_JSON ? 'FCM HTTP v1 enabled' : 'service_account_required'
   });
+});
+
+// One-time, fixed-account moderator claim assignment. The target UID is intentionally
+// not accepted from the request body, preventing this endpoint from becoming a
+// general-purpose privilege escalation API.
+app.post('/api/admin/moderator/grant-primary', requireAdmin, async (req, res) => {
+  const moderatorUid = 'ppZuUKmz7NRWPizPu7Et8tpi9Bq1';
+  try {
+    const credentials = await getFirebaseAccessToken();
+    if (!credentials) {
+      return res.status(503).json({
+        success: false,
+        error: 'FIREBASE_SERVICE_ACCOUNT_JSON yapılandırılmamış.'
+      });
+    }
+
+    const response = await fetch(
+      'https://identitytoolkit.googleapis.com/v1/projects/' +
+        encodeURIComponent(credentials.projectId) + '/accounts:update',
+      {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer ' + credentials.token,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          localId: moderatorUid,
+          customAttributes: JSON.stringify({ moderator: true })
+        }),
+        signal: AbortSignal.timeout(15000)
+      }
+    );
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      console.error('Firebase moderator claim update failed:', response.status,
+        payload.error?.message || 'unknown error');
+      return res.status(502).json({
+        success: false,
+        error: 'Firebase moderatör yetkisi atanamadı. Servis hesabı izinlerini kontrol edin.'
+      });
+    }
+
+    return res.json({
+      success: true,
+      moderatorUid,
+      claim: 'moderator',
+      assigned: true
+    });
+  } catch (error) {
+    console.error('Firebase moderator claim error:', error.message);
+    return res.status(502).json({
+      success: false,
+      error: 'Firebase moderatör yetkisi atanırken hata oluştu.'
+    });
+  }
 });
 
 app.post('/api/refresh', requireAdmin, async (req, res) => {
