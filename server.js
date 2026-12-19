@@ -1798,7 +1798,7 @@ function predictHalfMarkets(stats, m, half) {
     const baseHomeShare = Math.max(0, Math.min(1, weightedHome / weightTotal));
     // Existing six weights remain the base. Live event context is a separate,
     // tightly bounded adjustment and never invents missing event values.
-    const eventAdjustment = liveEventShareAdjustment(stats);
+    const eventAdjustment = liveEventShareAdjustment(stats) + redCardShareAdjustment(stats, m);
     const leagueShareAdjustment = Number.isFinite(Number(stats.leagueStrengthShareAdjustment))
       ? Math.max(-0.04, Math.min(0.04, Number(stats.leagueStrengthShareAdjustment)))
       : 0;
@@ -2001,9 +2001,116 @@ function leagueStrengthTotalAdjustment(standings, homeName, awayName) {
 
 
 function liveEventShareAdjustment() {
-  // Corners/cards are already folded into the existing dangerous-attacks
-  // and attacks contributions; do not apply them a second time here.
+  // Corners and cards already contribute to the six base metrics.
+  // Red-card game-state context is handled separately below to avoid
+  // counting the same event twice.
   return 0;
+}
+
+function redCardShareAdjustment(stats, match) {
+  if (!stats || !match) return 0;
+
+  const finite = value => {
+    if (value == null || value === '') return null;
+    const number = Number(value);
+    return Number.isFinite(number) && number >= 0 ? number : null;
+  };
+  const eventRows = Array.isArray(match.events) ? match.events : [];
+  const eventCards = { home: [], away: [] };
+  for (const event of eventRows) {
+    const type = String(
+      event?.type?.name || event?.type?.key || event?.type ||
+      event?.kind || event?.incident || event?.detail || ''
+    ).toLowerCase();
+    if (!/(red[\\s_-]*card|second[\\s_-]*yellow|sent[\\s_-]*off)/.test(type)) continue;
+    const sideText = String(event?.side || event?.teamSide ||
+      event?.team_side || '').toLowerCase();
+    const side = sideText.includes('home') || sideText === '1'
+      ? 'home'
+      : sideText.includes('away') || sideText === '2'
+        ? 'away' : null;
+    if (!side) continue;
+    const rawMinute = event?.minute ?? event?.elapsed ??
+      event?.time?.minute ?? null;
+    const minuteMatch = String(rawMinute ?? '').match(/\\d+/);
+    eventCards[side].push({
+      minute: minuteMatch ? Number(minuteMatch[0]) : null
+    });
+  }
+
+  const cardsFor = side => {
+    const statCount = finite(stats['redCards' + (side === 'home' ? 'Home' : 'Away')]);
+    const eventCount = eventCards[side].length;
+    return Math.max(statCount ?? 0, eventCount);
+  };
+  const homeReds = cardsFor('home');
+  const awayReds = cardsFor('away');
+  if (homeReds <= 0 && awayReds <= 0) return 0;
+
+  // This is a contextual share adjustment, not a seventh model factor.
+  // It uses existing side-split live evidence only to judge whether a
+  // dismissed team is still creating enough threat to resist a blanket penalty.
+  const pressureMetrics = [
+    ['xg', 0.50],
+    ['shotsOnTarget', 0.25],
+    ['shots', 0.15],
+    ['dangerousAttacks', 0.08],
+    ['corners', 0.02]
+  ];
+  const pressureShare = side => {
+    let weighted = 0;
+    let coverage = 0;
+    for (const [metric, weight] of pressureMetrics) {
+      const home = finite(stats[metric + 'Home']);
+      const away = finite(stats[metric + 'Away']);
+      if (home == null || away == null || home + away <= 0) continue;
+      const share = side === 'home' ? home / (home + away) : away / (home + away);
+      weighted += share * weight;
+      coverage += weight;
+    }
+    return coverage >= 0.25 ? weighted / coverage : null;
+  };
+
+  const scoreHome = finite(match.homeScore);
+  const scoreAway = finite(match.awayScore);
+  if (scoreHome == null || scoreAway == null) return 0;
+
+  const currentMinute = Math.max(0, Number(match.minute || 0) +
+    Number(match.addedMinute || 0));
+  const timingFor = side => {
+    const card = eventCards[side][0];
+    if (!card || card.minute == null) return 0.70;
+    // Ignore malformed future incidents rather than anticipating a dismissal.
+    if (card.minute > currentMinute) return 0;
+    return Math.max(0.35, Math.min(1, (90 - card.minute) / 60));
+  };
+
+  const sideEffect = (side, redCount) => {
+    if (redCount <= 0) return 0;
+    const trailing = side === 'home'
+      ? scoreHome < scoreAway
+      : scoreAway < scoreHome;
+    const leading = side === 'home'
+      ? scoreHome > scoreAway
+      : scoreAway > scoreHome;
+    const pressure = pressureShare(side);
+    const timing = timingFor(side);
+    const dismissalPenalty = Math.min(0.05, 0.025 * Math.min(2, redCount));
+
+    // A trailing side may take more risks, but that is not assumed blindly:
+    // its own xG/shot/pressure evidence must also be present and meaningful.
+    let riskResponse = 0;
+    if (trailing && pressure != null && pressure > 0.50) {
+      riskResponse = Math.min(0.075, 0.025 + (pressure - 0.50) * 0.18);
+    }
+    const gameStatePenalty = leading ? 0.008 : 0;
+    return timing * (riskResponse - dismissalPenalty - gameStatePenalty);
+  };
+
+  const homeEffect = sideEffect('home', homeReds);
+  const awayEffect = sideEffect('away', awayReds);
+  // Positive values move the share toward the home team; negative toward away.
+  return Math.max(-0.10, Math.min(0.10, homeEffect - awayEffect));
 }
 
 function wilsonLowerBound(successes, samples, z = 1.96) {
@@ -5788,6 +5895,7 @@ module.exports = {
   freshStatsSources,
   extractProviderStatsTimestamp,
   liveEventShareAdjustment,
+  redCardShareAdjustment,
   contextualTotalGoalAdjustment,
   leagueStrengthTotalAdjustment,
   leagueStrengthShareAdjustment,
