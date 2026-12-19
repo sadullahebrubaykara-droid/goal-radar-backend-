@@ -1976,3 +1976,47 @@ test('PitchAPI SSE snapshot olayı CRLF satır sonlarını doğru ayrıştırır
   assert.equal(parsed.event, 'snapshot');
   assert.equal(parsed.data, '{"minute":45}');
 });
+
+
+test('kalibrasyon sonrası takım gol olasılıkları toplam gol olasılığıyla tutarlı kalır', () => {
+  const { enforceMarketCoherence } = require('../server');
+  const markets = enforceMarketCoherence({
+    total: { available: true, olur: 30, olmaz: 70 },
+    home: { available: true, olur: 68, olmaz: 32 },
+    away: { available: true, olur: 50, olmaz: 50 }
+  });
+
+  assert.ok(markets.home.olur <= markets.total.olur);
+  assert.ok(markets.away.olur <= markets.total.olur);
+  for (const market of [markets.total, markets.home, markets.away]) {
+    assert.equal(Math.round((market.olur + market.olmaz) * 10) / 10, 100);
+  }
+  assert.equal(markets.jointOutcomes.totalPercent, 100);
+  assert.equal(
+    Math.round((markets.jointOutcomes.homeOnly + markets.jointOutcomes.both) * 10) / 10,
+    markets.home.olur
+  );
+  assert.equal(
+    Math.round((markets.jointOutcomes.awayOnly + markets.jointOutcomes.both) * 10) / 10,
+    markets.away.olur
+  );
+  assert.equal(markets.jointOutcomes.anyGoal, markets.total.olur);
+  assert.equal(markets.jointOutcomes.noGoal, markets.total.olmaz);
+  assert.equal(markets.home.coherenceAdjusted, true);
+  assert.equal(markets.away.coherenceAdjusted, true);
+});
+
+test('kalibrasyon sonrası tutarlı takım pazarları gereksiz yere değiştirilmez', () => {
+  const { enforceMarketCoherence } = require('../server');
+  const markets = enforceMarketCoherence({
+    total: { available: true, olur: 60, olmaz: 40 },
+    home: { available: true, olur: 40, olmaz: 60 },
+    away: { available: true, olur: 30, olmaz: 70 }
+  });
+
+  assert.equal(markets.home.olur, 40);
+  assert.equal(markets.away.olur, 30);
+  assert.equal(markets.home.coherenceAdjusted, false);
+  assert.equal(markets.away.coherenceAdjusted, false);
+  assert.equal(markets.jointOutcomes.totalPercent, 100);
+});
