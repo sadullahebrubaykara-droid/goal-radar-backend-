@@ -2000,7 +2000,7 @@ function calibratePrediction(pred, predictionType, league = null, goalsAtSnapsho
     row.predictionType === predictionType &&
     typeof row.outcome === 'boolean' &&
     Number.isFinite(Number(row.probability)) &&
-    (row.predictionPhase || 'pre_goal') === predictionPhase
+    (row.predictionPhase || (Number(row.goalsSoFar || 0) > 0 ? 'post_goal' : 'pre_goal')) === predictionPhase
   );
   const closestByMatch = new Map();
   for (const row of resolved) {
@@ -2026,8 +2026,16 @@ function calibratePrediction(pred, predictionType, league = null, goalsAtSnapsho
   const successes = calibrationRows.filter(row => row.outcome).length;
   const observed = samples ? successes / samples * 100 : null;
   const lowerBound = samples ? wilsonLowerBound(successes, samples) * 100 : null;
-  const verified90 = Number(pred.olur) >= 90 && samples >= 100 &&
-    lowerBound != null && lowerBound >= 90;
+  const highConfidenceRows = calibrationRows.filter(row =>
+    Number(row.probability) >= 90 && Number(row.probability) <= 100
+  );
+  const highConfidenceSuccesses = highConfidenceRows.filter(row => row.outcome).length;
+  const highConfidenceLower95 = highConfidenceRows.length
+    ? wilsonLowerBound(highConfidenceSuccesses, highConfidenceRows.length) * 100
+    : null;
+  const verified90 = Number(pred.olur) >= 90 &&
+    highConfidenceRows.length >= 100 &&
+    highConfidenceLower95 != null && highConfidenceLower95 >= 90;
 
   // Fewer than 100 independent matches is not enough to move the model's
   // displayed probability or claim that a high-confidence band is proven.
@@ -2058,7 +2066,7 @@ function calibratePrediction(pred, predictionType, league = null, goalsAtSnapsho
     calibrationScope: useLeague ? 'league' : 'global',
     calibrationPhase: predictionPhase,
     observedRate: Math.round(observed * 10) / 10,
-    observedRateLower95: Math.round(lowerBound * 10) / 10,
+    observedRateLower95: Math.round(lowerBound * 10) / 10,\n    highConfidenceSamples: highConfidenceRows.length,\n    highConfidenceLower95: highConfidenceLower95 == null ? null : Math.round(highConfidenceLower95 * 10) / 10,
     calibrationNotice: verified90
       ? 'Bu %90+ güven bandı en az 100 bağımsız maçta %95 Wilson alt sınırıyla doğrulandı.'
       : 'Kalibrasyon uygulanıyor; %90 başarı seviyesi henüz istatistiksel olarak doğrulanmadı.'
@@ -2127,12 +2135,13 @@ function calibrationSummary() {
     byMarket[type] = metrics(scoreRows(rows.filter(row => row.predictionType === type)));
   }
   const scored = scoreRows(rows);
-  const reliabilityBuckets = [0, 20, 40, 60, 80].map(from => {
+  const reliabilityBuckets = [0, 20, 40, 60, 80, 90].map(from => {
+    const upper = from === 90 ? 100 : from + 20;
     const bucket = scored.filter(row =>
-      row.p >= from && (from === 80 ? row.p <= 100 : row.p < from + 20)
+      row.p >= from && (from === 90 ? row.p <= upper : row.p < upper)
     );
     return {
-      range: `${from}-${from + 20}`,
+      range: `${from}-${upper}`,
       count: bucket.length,
       predicted_percent: bucket.length
         ? Math.round(bucket.reduce((sum, row) => sum + row.p, 0) / bucket.length * 10) / 10
@@ -2142,6 +2151,13 @@ function calibrationSummary() {
         : null
     };
   });
+  const phaseRows = phase => rows.filter(row =>
+    (row.predictionPhase || (Number(row.goalsSoFar || 0) > 0 ? 'post_goal' : 'pre_goal')) === phase
+  );
+  const byPhase = {
+    pre_goal: metrics(scoreRows(phaseRows('pre_goal'))),
+    post_goal: metrics(scoreRows(phaseRows('post_goal')))
+  };
 
   for (const row of rows) {
     if (!byMatch.has(row.matchId)) byMatch.set(row.matchId, []);
@@ -2165,7 +2181,7 @@ function calibrationSummary() {
     brier: overall.brier,
     logLoss: overall.logLoss,
     reliabilityBuckets,
-    minimumSamplesPerBand: 20,
+    minimumSamplesPerBand: 100,
     note: 'Her maç/pazar için yalnızca son çözümlenen tahmin değerlendirilir. Kalibrasyon örnek sayısı yetersizse model olasılıkları zorla değiştirilmez.'
   };
 }
