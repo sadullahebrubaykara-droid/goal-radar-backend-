@@ -6,7 +6,7 @@ const crypto = require('crypto');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
-const BUILD_ID = 'gp-2026-12-19-confidence-gate-v1';
+const BUILD_ID = 'gp-2026-12-19-calibration-market-accuracy-v2';
 const API_KEY = String(env.PITCHAPI_KEY || env.PITCHAPI_API_KEY || '').trim();
 const API_BASE = 'https://api.pitchapi.dev/v1'; // PitchAPI'nin resmi v1 adresi; Render ortam değişkenindeki hatalı base URL 404 üretmesin.
 const GOAL_API_KEY = String(env.GOAL_API_KEY || '').trim();
@@ -2426,7 +2426,10 @@ function calibrationSummary() {
     enabled: true,
     evaluatedMatches: evaluated.length,
     correctMatches,
-    measuredAccuracy: evaluated.length
+    // Main accuracy is market-level: each independently resolved market is one
+    // observation. The strict all-markets-per-match score is kept separately.
+    measuredAccuracy: overall.accuracy,
+    measuredMatchAccuracy: evaluated.length
       ? Math.round(correctMatches / evaluated.length * 1000) / 10
       : null,
     resolvedMarkets: rows.length,
@@ -2436,7 +2439,7 @@ function calibrationSummary() {
     logLoss: overall.logLoss,
     reliabilityBuckets,
     minimumSamplesPerBand: 100,
-    note: 'Her maç/pazar için yalnızca son çözümlenen tahmin değerlendirilir. Kalibrasyon örnek sayısı yetersizse model olasılıkları zorla değiştirilmez.'
+    note: 'Ölçülen doğruluk, son çözümlenmiş her maç/pazar tahmininin ayrı değerlendirilmesiyle hesaplanır. Maç bazlı katı başarı ayrıca gösterilir. Bu ölçüm gelecek tahmin başarısı garantisi değildir.'
   };
 }
 
