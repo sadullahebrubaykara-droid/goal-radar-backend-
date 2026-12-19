@@ -3,10 +3,11 @@
 const express = require('express');
 const cors = require('cors');
 const crypto = require('crypto');
+const { resolveClockTimestamp, MAX_CLOCK_EXTRAPOLATION_MS } = require('./live-clock');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
-const BUILD_ID = 'gp-2026-12-19-calibration-market-accuracy-v2';
+const BUILD_ID = 'gp-2026-12-20-pitchapi-clock-freshness-v1';
 const API_KEY = String(env.PITCHAPI_KEY || env.PITCHAPI_API_KEY || '').trim();
 const API_BASE = 'https://api.pitchapi.dev/v1'; // PitchAPI'nin resmi v1 adresi; Render ortam değişkenindeki hatalı base URL 404 üretmesin.
 const GOAL_API_KEY = String(env.GOAL_API_KEY || '').trim();
@@ -4392,7 +4393,7 @@ async function refreshLive() {
           // Anchor the visible clock only when the provider actually sent
           // a clock value; failed/partial polls must not restart its timer.
           ...(providerClockValue == null ? {} : {
-            clockUpdatedAt: now(),
+            clockUpdatedAt: new Date(resolveClockTimestamp(live, Date.now())).toISOString(),
             clockAnchorMinute: parsed.minute,
             clockAnchorAddedMinute: parsed.added
           })
@@ -4582,16 +4583,16 @@ function matchView(m) {
   const activeLiveCount = [...matches.values()].filter(isLive).length;
   const view = { ...m };
 
-  // The provider clock is a snapshot. Advance the displayed minute locally
-  // between snapshots so the match clock does not appear frozen while the
-  // backend waits for its next provider update. Never extrapolate stale data,
-  // halftime, or a clock anchor older than 90 seconds.
+  // Advance from PitchAPI's fetched_at / age_seconds timestamp, not the
+  // time our server received the snapshot. This accounts for upstream delay.
+  // Clock freshness is separate from stale stats: the last clock anchor can
+  // advance briefly while analysis remains correctly marked stale.
   const clockAt = Date.parse(m.clockUpdatedAt || '');
   const clockAge = Number.isFinite(clockAt)
     ? Math.max(0, currentTime - clockAt)
     : Infinity;
-  if (isLive(m) && m.providerStale !== true &&
-      clockAge <= 90000 && Number.isFinite(Number(m.clockAnchorMinute))) {
+  if (isLive(m) && clockAge <= MAX_CLOCK_EXTRAPOLATION_MS &&
+      Number.isFinite(Number(m.clockAnchorMinute))) {
     const elapsedMinutes = Math.floor(clockAge / 60000);
     if (elapsedMinutes > 0) {
       const status = norm(m.status);
