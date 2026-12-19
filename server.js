@@ -2962,10 +2962,14 @@ function finishMatch(m) {
 }
 
 async function getFirebaseAccessToken() {
-  const raw = String(env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
+  let raw = String(env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
+  if (!raw && env.FIREBASE_SERVICE_ACCOUNT_JSON_BASE64) {
+    raw = Buffer.from(String(env.FIREBASE_SERVICE_ACCOUNT_JSON_BASE64), 'base64').toString('utf8');
+  }
   if (!raw) return null;
 
   const serviceAccount = JSON.parse(raw);
+  serviceAccount.project_id = String(serviceAccount.project_id || env.FIREBASE_PROJECT_ID || '').trim();
   if (!serviceAccount.client_email || !serviceAccount.private_key || !serviceAccount.project_id) {
     throw new Error('Firebase service account JSON eksik alan içeriyor.');
   }
@@ -3217,19 +3221,37 @@ async function processFollowAlertNotifications(match, analysis) {
   if (!preferences?.length) return;
 
   const candidates = [];
+  const transitions = new Map();
+  const subscribedMarkets = new Set(
+    preferences.flatMap(preference => Array.isArray(preference.market_keys) ? preference.market_keys : [])
+  );
+  for (const marketKey of subscribedMarkets) {
+    const probability = marketProbability(analysis, marketKey);
+    if (probability == null) continue;
+    const stateKey = String(match.id) + ':' + marketKey;
+    const previous = followAlertPreviousProbabilities.get(stateKey);
+    followAlertPreviousProbabilities.set(stateKey, probability);
+    transitions.set(marketKey, {
+      probability,
+      crossed: previous == null ? [] : crossedThresholds(
+        previous, probability, [65, 70, 75, 80, 85, 90, 95]
+      )
+    });
+  }
+
   for (const preference of preferences) {
     const userId = String(preference.user_id || '');
     if (!userId) continue;
+    const selectedThresholds = (preference.thresholds || []).map(Number);
     for (const marketKey of preference.market_keys || []) {
-      const probability = marketProbability(analysis, marketKey);
-      if (probability == null) continue;
-      const stateKey = String(match.id) + ':' + marketKey;
-      const previous = followAlertPreviousProbabilities.get(stateKey);
-      followAlertPreviousProbabilities.set(stateKey, probability);
-      if (previous == null) continue;
-      const thresholds = (preference.thresholds || []).map(Number);
-      for (const threshold of crossedThresholds(previous, probability, thresholds)) {
-        candidates.push({ userId, marketKey, threshold, probability });
+      const transition = transitions.get(marketKey);
+      if (!transition || !transition.crossed.length) continue;
+      for (const threshold of transition.crossed) {
+        if (selectedThresholds.includes(threshold)) {
+          candidates.push({
+            userId, marketKey, threshold, probability: transition.probability
+          });
+        }
       }
     }
   }
@@ -4629,7 +4651,7 @@ async function refreshLive() {
 async function requireFirebaseUser(req, res, next) {
   try {
     const authorization = String(req.get('authorization') || '');
-    const match = /^Bearer\\s+(.+)$/i.exec(authorization);
+    const match = /^Bearer\s+(.+)$/i.exec(authorization);
     if (!match) return res.status(401).json({ success: false, error: 'Firebase oturumu gerekli.' });
     const projectId = firebaseProjectId(env);
     if (!projectId) return res.status(503).json({ success: false, error: 'Firebase proje kimliği sunucuda yapılandırılmamış.' });
