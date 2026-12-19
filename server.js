@@ -6,7 +6,7 @@ const crypto = require('crypto');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
-const BUILD_ID = 'gp-2026-12-19-live-latency-v2';
+const BUILD_ID = 'gp-2026-12-19-coherent-markets-v1';
 const API_KEY = String(env.PITCHAPI_KEY || env.PITCHAPI_API_KEY || '').trim();
 const API_BASE = 'https://api.pitchapi.dev/v1'; // PitchAPI'nin resmi v1 adresi; Render ortam değişkenindeki hatalı base URL 404 üretmesin.
 const GOAL_API_KEY = String(env.GOAL_API_KEY || '').trim();
@@ -1786,6 +1786,82 @@ function predictHalfMarkets(stats, m, half) {
   return { total, home, away };
 }
 
+
+function enforceMarketCoherence(markets) {
+  if (!markets || typeof markets !== 'object') return markets;
+  const total = markets.total;
+  if (!total?.available || !Number.isFinite(Number(total.olur))) return markets;
+
+  const round = value => Math.round(Math.max(0, Math.min(100, value)) * 10) / 10;
+  const totalYes = round(Number(total.olur));
+  total.olur = totalYes;
+  total.olmaz = round(100 - totalYes);
+
+  const available = ['home', 'away'].filter(side =>
+    markets[side]?.available && Number.isFinite(Number(markets[side].olur))
+  );
+  for (const side of available) {
+    const market = markets[side];
+    const original = round(Number(market.olur));
+    const bounded = round(Math.min(original, totalYes));
+    market.olur = bounded;
+    market.olmaz = round(100 - bounded);
+    market.coherenceAdjusted = bounded !== original;
+    market.coherenceRule = 'Takımın gol atma olasılığı toplam gol olasılığını aşamaz.';
+  }
+
+  if (available.length === 2) {
+    let homeYes = Number(markets.home.olur);
+    let awayYes = Number(markets.away.olur);
+    let deficit = Math.max(0, totalYes - homeYes - awayYes);
+
+    if (deficit > 0) {
+      for (let pass = 0; pass < 3 && deficit > 0.0001; pass++) {
+        const homeRoom = Math.max(0, totalYes - homeYes);
+        const awayRoom = Math.max(0, totalYes - awayYes);
+        const room = homeRoom + awayRoom;
+        if (room <= 0) break;
+        const addHome = Math.min(homeRoom, deficit * (homeRoom / room));
+        const addAway = Math.min(awayRoom, deficit - addHome);
+        homeYes = round(homeYes + addHome);
+        awayYes = round(awayYes + addAway);
+        deficit = Math.max(0, totalYes - homeYes - awayYes);
+      }
+      if (deficit >= 0.05) {
+        if (homeYes < totalYes && (totalYes - homeYes) >= (totalYes - awayYes)) {
+          homeYes = round(homeYes + Math.min(deficit, totalYes - homeYes));
+        } else if (awayYes < totalYes) {
+          awayYes = round(awayYes + Math.min(deficit, totalYes - awayYes));
+        }
+      }
+      markets.home.olur = homeYes;
+      markets.home.olmaz = round(100 - homeYes);
+      markets.away.olur = awayYes;
+      markets.away.olmaz = round(100 - awayYes);
+      markets.home.coherenceAdjusted = true;
+      markets.away.coherenceAdjusted = true;
+    }
+
+    const both = round(Math.max(0, homeYes + awayYes - totalYes));
+    const homeOnly = round(Math.max(0, homeYes - both));
+    const awayOnly = round(Math.max(0, awayYes - both));
+    const noGoal = round(100 - totalYes);
+    markets.jointOutcomes = {
+      noGoal,
+      homeOnly,
+      awayOnly,
+      both,
+      anyGoal: totalYes,
+      totalPercent: round(noGoal + homeOnly + awayOnly + both),
+      method: 'Coherent calibrated goal-market probabilities'
+    };
+  } else {
+    markets.jointOutcomes = null;
+  }
+
+  return markets;
+}
+
 function leagueStrengthShareAdjustment(standings, homeName, awayName) {
   if (!Array.isArray(standings) || standings.length < 2) return 0;
   const homeKey = teamMatchKey(homeName);
@@ -2679,16 +2755,16 @@ async function analyze(m, live) {
     ? predictHalfMarkets(secondHalfStats, m, 2)
     : closedMarket(half === 0 ? 'İkinci yarı başlamadı.' : 'İkinci yarı verisi bekleniyor.');
 
-  const calibratedFirstHalf = {
+  const calibratedFirstHalf = enforceMarketCoherence({
     total: calibratePrediction(firstMarkets.total, 'first_half_total', m.league),
     home: calibratePrediction(firstMarkets.home, 'first_half_home', m.league),
     away: calibratePrediction(firstMarkets.away, 'first_half_away', m.league)
-  };
-  const calibratedSecondHalf = {
+  });
+  const calibratedSecondHalf = enforceMarketCoherence({
     total: calibratePrediction(secondMarkets.total, 'second_half_total', m.league),
     home: calibratePrediction(secondMarkets.home, 'second_half_home', m.league),
     away: calibratePrediction(secondMarkets.away, 'second_half_away', m.league)
-  };
+  });
 
   const goals = totalGoals(m);
   const previousGoals = lastScore.get(m.id);
@@ -2756,7 +2832,7 @@ async function analyze(m, live) {
     scoreChanged,
     periodChanged,
     modelNotice:
-      'İlk ve ikinci yarı toplam gol olasılığı ayrı hesaplanır. Ev sahibi gol atar/atamaz ve deplasman gol atar/atamaz pazarları birbirinden bağımsız hesaplanır; takımın gol atma payı değildir.'
+      'İlk ve ikinci yarı toplam gol olasılığı ayrı hesaplanır. Ev sahibi ve deplasman gol olasılıkları toplam gol olasılığını aşamaz. İki takımın da gol atması mümkün olduğundan takım pazarları birbirini dışlamaz; ortak sonuç dağılımı ayrıca hesaplanır.'
   };
 
   analyses.set(m.id, analysis);
@@ -5402,6 +5478,7 @@ module.exports = {
   buildPitchApiTable,
   localAiReply,
   predictHalfMarkets,
+  enforceMarketCoherence,
   hasRecognizedPitchStats,
   analysisForMatch,
   isCurrentPredictionNotification,
