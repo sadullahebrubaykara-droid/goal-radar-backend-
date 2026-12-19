@@ -1092,7 +1092,8 @@ const STAT_NAMES = {
   redCards: ['redcards', 'redcard'],
   fouls: ['fouls', 'totalfouls'],
   saves: ['saves', 'goalkeepersaves', 'keepersaves'],
-  xg: ['expectedgoals', 'expectedgoalsxg', 'xg']
+  xg: ['expectedgoals', 'expectedgoalsxg', 'xg'],
+  bigChances: ['bigchances', 'bigchance']
 };
 
 const HALF_KEYS = {
@@ -1339,7 +1340,8 @@ function halfStats(sources, half, match = null) {
     possession: null, possessionHome: null, possessionAway: null,
     corners: null, cornersHome: null, cornersAway: null,
     yellowCards: null, yellowCardsHome: null, yellowCardsAway: null,
-    redCards: null, redCardsHome: null, redCardsAway: null
+    redCards: null, redCardsHome: null, redCardsAway: null,
+    bigChances: null, bigChancesHome: null, bigChancesAway: null
   };
 
   for (const source of sources) {
@@ -1356,7 +1358,7 @@ function halfStats(sources, half, match = null) {
 
     for (const stat of [
       'shots', 'shotsOnTarget', 'xg', 'dangerousAttacks', 'attacks',
-      'possession', 'corners', 'yellowCards', 'redCards'
+      'possession', 'corners', 'yellowCards', 'redCards', 'bigChances'
     ]) {
       const home = found[stat + 'Home'];
       const away = found[stat + 'Away'];
@@ -1392,7 +1394,8 @@ function marketStatsForHalf(sources, match, half) {
       'possession', 'possessionHome', 'possessionAway',
       'corners', 'cornersHome', 'cornersAway',
       'yellowCards', 'yellowCardsHome', 'yellowCardsAway',
-      'redCards', 'redCardsHome', 'redCardsAway']) {
+      'redCards', 'redCardsHome', 'redCardsAway',
+      'bigChances', 'bigChancesHome', 'bigChancesAway']) {
       if (result[key] == null && overall[key] != null) {
         result[key] = overall[key];
       }
@@ -1415,7 +1418,8 @@ function marketStatsForHalf(sources, match, half) {
         'attacks', 'attacksHome', 'attacksAway',
       'corners', 'cornersHome', 'cornersAway',
       'yellowCards', 'yellowCardsHome', 'yellowCardsAway',
-      'redCards', 'redCardsHome', 'redCardsAway']) {
+      'redCards', 'redCardsHome', 'redCardsAway',
+      'bigChances', 'bigChancesHome', 'bigChancesAway']) {
         if (result[key] == null &&
             overall[key] != null &&
             atHalfTime[key] != null) {
@@ -1718,10 +1722,11 @@ function predictHalfMarkets(stats, m, half) {
     ? null
     : poissonGoalProbability(totalXg, elapsed, remaining);
   const totalContextAdjustment = contextualTotalGoalAdjustment(stats);
-  // Apply contextual signals to the total-goal hazard, not by adding raw
-  // percentage points. The base xG/shot model and its six weights stay intact.
+  const momentum = liveMomentumAdjustment(stats, m, half);
+  // Recent 4-10 minute tempo is a bounded context adjustment, not a seventh
+  // base factor. The six fixed weights and their missing-data behavior remain intact.
   const totalHazardMultiplier = Math.max(0.85,
-    Math.min(1.15, 1 + totalContextAdjustment));
+    Math.min(1.15, 1 + totalContextAdjustment + momentum.adjustment));
   const totalProbability = baseTotalProbability == null
     ? null
     : 1 - Math.exp(
@@ -1743,7 +1748,10 @@ function predictHalfMarkets(stats, m, half) {
           olmaz: Math.round((100 - olur) * 10) / 10,
           raw: totalProbability,
           remainingMinutes: remaining,
-          method: 'Altı ağırlıklı canlı istatistik modeli',
+          method: 'Altı ağırlıklı canlı istatistik modeli' +
+            (momentum.adjustment !== 0 ? ' + son dakika tempo' : ''),
+          momentumAdjustment: momentum.adjustment,
+          momentumWindowMinutes: momentum.windowMinutes,
           provisional: true,
           calibrated: false,
           metricCoverage: Math.round(metricCoverage * 100)
@@ -1798,7 +1806,7 @@ function predictHalfMarkets(stats, m, half) {
     const baseHomeShare = Math.max(0, Math.min(1, weightedHome / weightTotal));
     // Existing six weights remain the base. Live event context is a separate,
     // tightly bounded adjustment and never invents missing event values.
-    const eventAdjustment = liveEventShareAdjustment(stats);
+    const eventAdjustment = liveEventShareAdjustment(stats) + redCardShareAdjustment(stats, m);
     const leagueShareAdjustment = Number.isFinite(Number(stats.leagueStrengthShareAdjustment))
       ? Math.max(-0.04, Math.min(0.04, Number(stats.leagueStrengthShareAdjustment)))
       : 0;
@@ -1955,6 +1963,117 @@ function leagueStrengthShareAdjustment(standings, homeName, awayName) {
 }
 
 
+
+const liveMomentumHistory = new Map();
+
+function liveMomentumAdjustment(stats, match, half, currentTime = Date.now()) {
+  if (!stats || !match?.id || !Number.isFinite(Number(currentTime))) {
+    return { adjustment: 0, windowMinutes: null };
+  }
+
+  const finite = value => {
+    if (value == null || value === '') return null;
+    const number = Number(value);
+    return Number.isFinite(number) && number >= 0 ? number : null;
+  };
+  const total = metric => {
+    const direct = finite(stats[metric]);
+    if (direct != null) return direct;
+    const home = finite(stats[metric + 'Home']);
+    const away = finite(stats[metric + 'Away']);
+    return home != null && away != null ? home + away : null;
+  };
+
+  // xG is required; at least one independent shot/pressure counter must
+  // accompany it. Missing provider fields never become zero.
+  const xg = total('xg');
+  const shotsOnTarget = total('shotsOnTarget');
+  const dangerousAttacks = total('dangerousAttacks');
+  const bigChances = total('bigChances');
+  if (xg == null || (shotsOnTarget == null && dangerousAttacks == null && bigChances == null)) {
+    return { adjustment: 0, windowMinutes: null };
+  }
+
+  const key = String(match.id) + ':' + String(half);
+  const history = liveMomentumHistory.get(key) || [];
+  const latest = history[history.length - 1];
+  const sample = {
+    at: Number(currentTime),
+    minute: Math.max(0, Number(match.minute || 0) + Number(match.addedMinute || 0)),
+    xg,
+    shotsOnTarget,
+    dangerousAttacks,
+    bigChances
+  };
+
+  // Keep at most one sample per minute; this avoids treating rapid polling
+  // of an unchanged provider payload as independent evidence.
+  if (!latest || sample.at - latest.at >= 60000) {
+    const eligible = history.filter(row => {
+      const age = sample.at - row.at;
+      return age >= 4 * 60000 && age <= 10 * 60000;
+    });
+    const previous = eligible[eligible.length - 1];
+    history.push(sample);
+    while (history.length > 12) history.shift();
+    liveMomentumHistory.set(key, history);
+
+    if (!previous) return { adjustment: 0, windowMinutes: null };
+
+    const minutes = (sample.at - previous.at) / 60000;
+    const xgDelta = xg - previous.xg;
+    const sotDelta = shotsOnTarget == null || previous.shotsOnTarget == null
+      ? null : shotsOnTarget - previous.shotsOnTarget;
+    const dangerDelta = dangerousAttacks == null || previous.dangerousAttacks == null
+      ? null : dangerousAttacks - previous.dangerousAttacks;
+    const bigChanceDelta = bigChances == null || previous.bigChances == null
+      ? null : bigChances - previous.bigChances;
+
+    // A provider counter reset, half switch, or corrected feed invalidates
+    // the comparison. Start a new baseline instead of inventing momentum.
+    if (xgDelta < -0.02 || (sotDelta != null && sotDelta < 0) ||
+        (dangerDelta != null && dangerDelta < 0) ||
+        (bigChanceDelta != null && bigChanceDelta < 0)) {
+      liveMomentumHistory.set(key, [sample]);
+      return { adjustment: 0, windowMinutes: null };
+    }
+
+    const xgPerFive = xgDelta / minutes * 5;
+    const sotPerFive = sotDelta == null ? null : sotDelta / minutes * 5;
+    const dangerPerFive = dangerDelta == null ? null : dangerDelta / minutes * 5;
+    const bigChancesInWindow = bigChanceDelta == null ? null : bigChanceDelta;
+
+    let adjustment = 0;
+    if (xgPerFive >= 0.20 &&
+        ((sotPerFive != null && sotPerFive >= 0.75) ||
+         (dangerPerFive != null && dangerPerFive >= 5) ||
+         (bigChancesInWindow != null && bigChancesInWindow >= 1))) {
+      adjustment = 0.04;
+    } else if (xgPerFive >= 0.10 &&
+        ((sotPerFive != null && sotPerFive >= 0.5) ||
+         (dangerPerFive != null && dangerPerFive >= 3) ||
+         (bigChancesInWindow != null && bigChancesInWindow >= 1))) {
+      adjustment = 0.025;
+    } else if (xgPerFive < 0.03 &&
+        (sotPerFive == null || sotPerFive === 0) &&
+        (dangerPerFive == null || dangerPerFive < 2)) {
+      adjustment = -0.015;
+    }
+
+    return {
+      adjustment: Math.max(-0.04, Math.min(0.04, adjustment)),
+      windowMinutes: Math.round(minutes * 10) / 10
+    };
+  }
+
+  return { adjustment: 0, windowMinutes: null };
+}
+
+function resetLiveMomentumHistory() {
+  liveMomentumHistory.clear();
+}
+
+
 function contextualTotalGoalAdjustment(stats) {
   if (!stats || typeof stats !== 'object') return 0;
   const value = stats.leagueStrengthTotalAdjustment == null ||
@@ -2001,9 +2120,116 @@ function leagueStrengthTotalAdjustment(standings, homeName, awayName) {
 
 
 function liveEventShareAdjustment() {
-  // Corners/cards are already folded into the existing dangerous-attacks
-  // and attacks contributions; do not apply them a second time here.
+  // Corners and cards already contribute to the six base metrics.
+  // Red-card game-state context is handled separately below to avoid
+  // counting the same event twice.
   return 0;
+}
+
+function redCardShareAdjustment(stats, match) {
+  if (!stats || !match) return 0;
+
+  const finite = value => {
+    if (value == null || value === '') return null;
+    const number = Number(value);
+    return Number.isFinite(number) && number >= 0 ? number : null;
+  };
+  const eventRows = normalizeMatchEvents(match.events, match);
+  const eventCards = { home: [], away: [] };
+  for (const event of eventRows) {
+    const type = [
+      event?.type?.name, event?.type?.key, event?.type,
+      event?.kind, event?.incident, event?.detail, event?.description
+    ].filter(Boolean).join(' ').toLowerCase();
+    if (!/(red[ _-]*card|second[ _-]*yellow|sent[ _-]*off)/.test(type)) continue;
+    const sideText = String(event?.side || event?.teamSide ||
+      event?.team_side || '').toLowerCase();
+    const side = sideText.includes('home') || sideText === '1'
+      ? 'home'
+      : sideText.includes('away') || sideText === '2'
+        ? 'away' : null;
+    if (!side) continue;
+    const rawMinute = event?.minute ?? event?.elapsed ??
+      event?.time?.minute ?? null;
+    const minuteMatch = String(rawMinute ?? '').match(/[0-9]+/);
+    eventCards[side].push({
+      minute: minuteMatch ? Number(minuteMatch[0]) : null
+    });
+  }
+
+  const cardsFor = side => {
+    const statCount = finite(stats['redCards' + (side === 'home' ? 'Home' : 'Away')]);
+    const eventCount = eventCards[side].length;
+    return Math.max(statCount ?? 0, eventCount);
+  };
+  const homeReds = cardsFor('home');
+  const awayReds = cardsFor('away');
+  if (homeReds <= 0 && awayReds <= 0) return 0;
+
+  // This is a contextual share adjustment, not a seventh model factor.
+  // It uses existing side-split live evidence only to judge whether a
+  // dismissed team is still creating enough threat to resist a blanket penalty.
+  const pressureMetrics = [
+    ['xg', 0.50],
+    ['shotsOnTarget', 0.25],
+    ['shots', 0.15],
+    ['dangerousAttacks', 0.08],
+    ['corners', 0.02]
+  ];
+  const pressureShare = side => {
+    let weighted = 0;
+    let coverage = 0;
+    for (const [metric, weight] of pressureMetrics) {
+      const home = finite(stats[metric + 'Home']);
+      const away = finite(stats[metric + 'Away']);
+      if (home == null || away == null || home + away <= 0) continue;
+      const share = side === 'home' ? home / (home + away) : away / (home + away);
+      weighted += share * weight;
+      coverage += weight;
+    }
+    return coverage >= 0.25 ? weighted / coverage : null;
+  };
+
+  const scoreHome = finite(match.homeScore);
+  const scoreAway = finite(match.awayScore);
+  if (scoreHome == null || scoreAway == null) return 0;
+
+  const currentMinute = Math.max(0, Number(match.minute || 0) +
+    Number(match.addedMinute || 0));
+  const timingFor = side => {
+    const card = eventCards[side][0];
+    if (!card || card.minute == null) return 0.70;
+    // Ignore malformed future incidents rather than anticipating a dismissal.
+    if (card.minute > currentMinute) return 0;
+    return Math.max(0.35, Math.min(1, (90 - card.minute) / 60));
+  };
+
+  const sideEffect = (side, redCount) => {
+    if (redCount <= 0) return 0;
+    const trailing = side === 'home'
+      ? scoreHome < scoreAway
+      : scoreAway < scoreHome;
+    const leading = side === 'home'
+      ? scoreHome > scoreAway
+      : scoreAway > scoreHome;
+    const pressure = pressureShare(side);
+    const timing = timingFor(side);
+    const dismissalPenalty = Math.min(0.05, 0.025 * Math.min(2, redCount));
+
+    // A trailing side may take more risks, but that is not assumed blindly:
+    // its own xG/shot/pressure evidence must also be present and meaningful.
+    let riskResponse = 0;
+    if (trailing && pressure != null && pressure > 0.50) {
+      riskResponse = Math.min(0.075, 0.025 + (pressure - 0.50) * 0.18);
+    }
+    const gameStatePenalty = leading ? 0.008 : 0;
+    return timing * (riskResponse - dismissalPenalty - gameStatePenalty);
+  };
+
+  const homeEffect = sideEffect('home', homeReds);
+  const awayEffect = sideEffect('away', awayReds);
+  // Positive values move the share toward the home team; negative toward away.
+  return Math.max(-0.10, Math.min(0.10, homeEffect - awayEffect));
 }
 
 function wilsonLowerBound(successes, samples, z = 1.96) {
@@ -5788,6 +6014,9 @@ module.exports = {
   freshStatsSources,
   extractProviderStatsTimestamp,
   liveEventShareAdjustment,
+  redCardShareAdjustment,
+  liveMomentumAdjustment,
+  resetLiveMomentumHistory,
   contextualTotalGoalAdjustment,
   leagueStrengthTotalAdjustment,
   leagueStrengthShareAdjustment,
