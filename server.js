@@ -2385,9 +2385,15 @@ async function getFirebaseAccessToken() {
     iat: issuedAt,
     exp: issuedAt + 3600
   });
+  // Render env vars may preserve PEM line breaks as literal \\n sequences.
+  // Normalize both escaped and real line endings before signing the service-account JWT.
+  const privateKey = String(serviceAccount.private_key)
+    .replace(/\\n/g, '\n')
+    .replace(/\r\n/g, '\n')
+    .trim();
   const signer = crypto.createSign('RSA-SHA256');
   signer.update(unsigned);
-  const assertion = unsigned + '.' + signer.sign(serviceAccount.private_key, 'base64url');
+  const assertion = unsigned + '.' + signer.sign(privateKey, 'base64url');
 
   const response = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
