@@ -150,3 +150,16 @@ test('recognized PitchAPI stats remain usable while inside the fresh cache windo
   assert.equal(cached.statsStale, undefined);
   assert.equal(freshStatsSources([cached]).length, 1);
 });
+
+
+test('PitchAPI big chances are parsed as optional context without entering the six base weights', () => {
+  const payload = {
+    stats: [
+      { type: { key: 'big_chances' }, home: { value: '2' }, away: { value: '1' } }
+    ]
+  };
+  const stats = summarizeMatchStats([payload], match);
+  assert.equal(stats.bigChancesHome, 2);
+  assert.equal(stats.bigChancesAway, 1);
+  assert.equal(stats.bigChances, 3);
+});
