@@ -3271,6 +3271,15 @@ function markCachedStatsFresh(data, cachedAt) {
   };
 }
 
+function markCachedStatsStale(data, cachedAt) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return data;
+  return {
+    ...data,
+    statsStale: true,
+    statsAgeMs: Math.max(0, Date.now() - Number(cachedAt || 0))
+  };
+}
+
 function freshStatsSources(sources, currentTime = Date.now()) {
   return sources.filter(source => {
     if (!source || source.statsStale === true || source.stale === true) return false;
@@ -5775,6 +5784,7 @@ module.exports = {
   analysisForMatch,
   isCurrentPredictionNotification,
   markCachedStatsFresh,
+  markCachedStatsStale,
   freshStatsSources,
   extractProviderStatsTimestamp,
   liveEventShareAdjustment,
