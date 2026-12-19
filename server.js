@@ -682,9 +682,9 @@ function ensurePitchLiveStream(matchId) {
       : null);
   if (!API_KEY || !id || !pitchProviderId) return null;
   const current = pitchLiveStreams.get(id);
-  // PitchAPI hesabı aynı anda en fazla 8 SSE canlı akışına izin veriyor.
-  // Fazla maçlarda SSE açma; ana canlı döngüsü kontrollü REST snapshot kullanır.
-  if (!current && pitchLiveStreams.size >= 8) return null;
+  // Keep headroom below PitchAPI's observed 8-stream account ceiling.
+  // Remaining live fixtures use the documented REST snapshot endpoint.
+  if (!current && pitchLiveStreams.size >= 4) return null;
   if (current && (!current.ended || current.sequence > current.consumedSequence)) {
     return current;
   }
@@ -774,6 +774,15 @@ async function pumpPitchLiveStream(matchId, stream) {
       if (stream.controller.signal.aborted) break;
       if (error.name !== 'AbortError') {
         console.warn('PitchAPI SSE bağlantısı yenilenecek:', matchId, error.message);
+      }
+      // A 429 on SSE means the account stream allowance is occupied/exhausted.
+      // Release this slot immediately; the live poller falls back to REST.
+      if (error.status === 429) {
+        stream.ended = true;
+        if (pitchLiveStreams.get(matchId) === stream) {
+          pitchLiveStreams.delete(matchId);
+        }
+        break;
       }
     }
     if (stream.controller.signal.aborted || stream.ended) break;
