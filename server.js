@@ -3966,6 +3966,9 @@ async function refreshLive() {
         const currentTime = Date.now();
         const aKickoff = startOf(a);
         const bKickoff = startOf(b);
+        const aStarted = aKickoff !== null && aKickoff <= currentTime;
+        const bStarted = bKickoff !== null && bKickoff <= currentTime;
+        if (aStarted !== bStarted) return aStarted ? -1 : 1;
         const aDistance = aKickoff == null ? Number.MAX_SAFE_INTEGER : Math.abs(aKickoff - currentTime);
         const bDistance = bKickoff == null ? Number.MAX_SAFE_INTEGER : Math.abs(bKickoff - currentTime);
         return aDistance - bDistance;
