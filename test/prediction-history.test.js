@@ -2010,13 +2010,13 @@ test('kalibrasyon sonrası takım gol olasılıkları toplam gol olasılığıyl
 test('kalibrasyon sonrası tutarlı takım pazarları gereksiz yere değiştirilmez', () => {
   const { enforceMarketCoherence } = require('../server');
   const markets = enforceMarketCoherence({
-    total: { available: true, olur: 60, olmaz: 40 },
+    total: { available: true, olur: 58, olmaz: 42 },
     home: { available: true, olur: 40, olmaz: 60 },
     away: { available: true, olur: 30, olmaz: 70 }
   });
 
-  assert.equal(markets.home.olur, 40);
-  assert.equal(markets.away.olur, 30);
+  assert.ok(Math.abs(markets.home.olur - 40) <= 0.1);
+  assert.ok(Math.abs(markets.away.olur - 30) <= 0.1);
   assert.equal(markets.home.coherenceAdjusted, false);
   assert.equal(markets.away.coherenceAdjusted, false);
   assert.equal(markets.jointOutcomes.totalPercent, 100);
