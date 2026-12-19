@@ -1092,7 +1092,8 @@ const STAT_NAMES = {
   redCards: ['redcards', 'redcard'],
   fouls: ['fouls', 'totalfouls'],
   saves: ['saves', 'goalkeepersaves', 'keepersaves'],
-  xg: ['expectedgoals', 'expectedgoalsxg', 'xg']
+  xg: ['expectedgoals', 'expectedgoalsxg', 'xg'],
+  bigChances: ['bigchances', 'bigchance']
 };
 
 const HALF_KEYS = {
@@ -1339,7 +1340,8 @@ function halfStats(sources, half, match = null) {
     possession: null, possessionHome: null, possessionAway: null,
     corners: null, cornersHome: null, cornersAway: null,
     yellowCards: null, yellowCardsHome: null, yellowCardsAway: null,
-    redCards: null, redCardsHome: null, redCardsAway: null
+    redCards: null, redCardsHome: null, redCardsAway: null,
+    bigChances: null, bigChancesHome: null, bigChancesAway: null
   };
 
   for (const source of sources) {
@@ -1356,7 +1358,7 @@ function halfStats(sources, half, match = null) {
 
     for (const stat of [
       'shots', 'shotsOnTarget', 'xg', 'dangerousAttacks', 'attacks',
-      'possession', 'corners', 'yellowCards', 'redCards'
+      'possession', 'corners', 'yellowCards', 'redCards', 'bigChances'
     ]) {
       const home = found[stat + 'Home'];
       const away = found[stat + 'Away'];
@@ -1392,7 +1394,8 @@ function marketStatsForHalf(sources, match, half) {
       'possession', 'possessionHome', 'possessionAway',
       'corners', 'cornersHome', 'cornersAway',
       'yellowCards', 'yellowCardsHome', 'yellowCardsAway',
-      'redCards', 'redCardsHome', 'redCardsAway']) {
+      'redCards', 'redCardsHome', 'redCardsAway',
+      'bigChances', 'bigChancesHome', 'bigChancesAway']) {
       if (result[key] == null && overall[key] != null) {
         result[key] = overall[key];
       }
@@ -1415,7 +1418,8 @@ function marketStatsForHalf(sources, match, half) {
         'attacks', 'attacksHome', 'attacksAway',
       'corners', 'cornersHome', 'cornersAway',
       'yellowCards', 'yellowCardsHome', 'yellowCardsAway',
-      'redCards', 'redCardsHome', 'redCardsAway']) {
+      'redCards', 'redCardsHome', 'redCardsAway',
+      'bigChances', 'bigChancesHome', 'bigChancesAway']) {
         if (result[key] == null &&
             overall[key] != null &&
             atHalfTime[key] != null) {
@@ -1985,7 +1989,8 @@ function liveMomentumAdjustment(stats, match, half, currentTime = Date.now()) {
   const xg = total('xg');
   const shotsOnTarget = total('shotsOnTarget');
   const dangerousAttacks = total('dangerousAttacks');
-  if (xg == null || (shotsOnTarget == null && dangerousAttacks == null)) {
+  const bigChances = total('bigChances');
+  if (xg == null || (shotsOnTarget == null && dangerousAttacks == null && bigChances == null)) {
     return { adjustment: 0, windowMinutes: null };
   }
 
@@ -1997,7 +2002,8 @@ function liveMomentumAdjustment(stats, match, half, currentTime = Date.now()) {
     minute: Math.max(0, Number(match.minute || 0) + Number(match.addedMinute || 0)),
     xg,
     shotsOnTarget,
-    dangerousAttacks
+    dangerousAttacks,
+    bigChances
   };
 
   // Keep at most one sample per minute; this avoids treating rapid polling
@@ -2020,11 +2026,14 @@ function liveMomentumAdjustment(stats, match, half, currentTime = Date.now()) {
       ? null : shotsOnTarget - previous.shotsOnTarget;
     const dangerDelta = dangerousAttacks == null || previous.dangerousAttacks == null
       ? null : dangerousAttacks - previous.dangerousAttacks;
+    const bigChanceDelta = bigChances == null || previous.bigChances == null
+      ? null : bigChances - previous.bigChances;
 
     // A provider counter reset, half switch, or corrected feed invalidates
     // the comparison. Start a new baseline instead of inventing momentum.
     if (xgDelta < -0.02 || (sotDelta != null && sotDelta < 0) ||
-        (dangerDelta != null && dangerDelta < 0)) {
+        (dangerDelta != null && dangerDelta < 0) ||
+        (bigChanceDelta != null && bigChanceDelta < 0)) {
       liveMomentumHistory.set(key, [sample]);
       return { adjustment: 0, windowMinutes: null };
     }
@@ -2032,15 +2041,18 @@ function liveMomentumAdjustment(stats, match, half, currentTime = Date.now()) {
     const xgPerFive = xgDelta / minutes * 5;
     const sotPerFive = sotDelta == null ? null : sotDelta / minutes * 5;
     const dangerPerFive = dangerDelta == null ? null : dangerDelta / minutes * 5;
+    const bigChancesInWindow = bigChanceDelta == null ? null : bigChanceDelta;
 
     let adjustment = 0;
     if (xgPerFive >= 0.20 &&
         ((sotPerFive != null && sotPerFive >= 0.75) ||
-         (dangerPerFive != null && dangerPerFive >= 5))) {
+         (dangerPerFive != null && dangerPerFive >= 5) ||
+         (bigChancesInWindow != null && bigChancesInWindow >= 1))) {
       adjustment = 0.04;
     } else if (xgPerFive >= 0.10 &&
         ((sotPerFive != null && sotPerFive >= 0.5) ||
-         (dangerPerFive != null && dangerPerFive >= 3))) {
+         (dangerPerFive != null && dangerPerFive >= 3) ||
+         (bigChancesInWindow != null && bigChancesInWindow >= 1))) {
       adjustment = 0.025;
     } else if (xgPerFive < 0.03 &&
         (sotPerFive == null || sotPerFive === 0) &&
