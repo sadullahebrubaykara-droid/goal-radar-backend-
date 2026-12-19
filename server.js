@@ -3,6 +3,7 @@
 const express = require('express');
 const cors = require('cors');
 const crypto = require('crypto');
+const { verifyFirebaseIdToken } = require('./firebase-token');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
@@ -13,6 +14,8 @@ const GOAL_API_KEY = String(env.GOAL_API_KEY || '').trim();
 const SPORTAPI_KEY = String(env.SPORTAPI_KEY || '').trim();
 const BBS_API_KEY = String(env.BBS_API_KEY || '').trim();
 const ADMIN_KEY = String(env.ADMIN_KEY || '').trim();
+const FIREBASE_PROJECT_ID = String(env.FIREBASE_PROJECT_ID || 'gol-pusula-23d36').trim();
+const OWNER_PREMIUM_UID = 'ppZuUKmz7NRWPizPu7Et8tpi9Bq1';
 const SUPABASE_URL = String(
   env.SUPABASE_URL || 'https://tqbkdafqozioabjfdutc.supabase.co'
 ).replace(/\/$/, '');
@@ -5260,6 +5263,47 @@ app.get('/api/notifications', (req, res) => {
     events: notificationEvents.slice(-limit).reverse(),
     delivery: env.FIREBASE_SERVICE_ACCOUNT_JSON ? 'FCM HTTP v1 enabled' : 'service_account_required'
   });
+});
+
+// Account-bound membership: verify the Firebase ID token against Google's
+// published signing certificates before returning any entitlement.
+app.get('/api/membership/me', async (req, res) => {
+  const authorization = String(req.get('authorization') || '');
+  const tokenMatch = authorization.match(/^Bearer\\s+(.+)$/i);
+  if (!tokenMatch) {
+    return res.status(401).json({ success: false, error: 'Firebase oturumu gerekli.' });
+  }
+
+  try {
+    const claims = await verifyFirebaseIdToken(tokenMatch[1], FIREBASE_PROJECT_ID);
+    const isOwner = claims.sub === OWNER_PREMIUM_UID;
+    return res.json({
+      success: true,
+      uid: claims.sub,
+      isPremium: isOwner,
+      plan: isOwner ? 'lifetime' : 'free',
+      unlimited: isOwner,
+      expiresAt: null
+    });
+  } catch (error) {
+    const message = String(error?.message || '');
+    const isVerifierUnavailable =
+      message.includes('certificates unavailable') ||
+      message.includes('certificates are empty') ||
+      message.includes('fetch failed') ||
+      message.includes('timed out');
+    if (isVerifierUnavailable) {
+      console.error('Firebase membership verification temporarily unavailable:', message);
+      return res.status(503).json({
+        success: false,
+        error: 'Üyelik doğrulaması şu anda kullanılamıyor.'
+      });
+    }
+    return res.status(401).json({
+      success: false,
+      error: 'Firebase oturumu doğrulanamadı.'
+    });
+  }
 });
 
 // One-time, fixed-account moderator claim assignment. The target UID is intentionally
