@@ -2093,7 +2093,8 @@ function calibrationSummary() {
   // Count only the latest resolved forecast per match and market.
   const latestByMatchMarket = new Map();
   for (const row of resolved) {
-    const key = String(row.matchId) + ':' + row.predictionType;
+    const phase = row.predictionPhase || (Number(row.goalsSoFar || 0) > 0 ? 'post_goal' : 'pre_goal');
+    const key = String(row.matchId) + ':' + row.predictionType + ':' + phase;
     const minute = Math.max(0, Number(row.minute || 0)) +
       Math.max(0, Number(row.addedMinute || 0)) / 10;
     const timestamp = Date.parse(row.resolvedAt || row.createdAt || '') || 0;
@@ -2202,7 +2203,8 @@ function performanceSummary(history = predictionHistory) {
   // Repeated snapshots from one fixture must not masquerade as independent samples.
   const latest = new Map();
   for (const row of eligible) {
-    const key = String(row.matchId) + ':' + row.predictionType;
+    const phase = row.predictionPhase || (Number(row.goalsSoFar || 0) > 0 ? 'post_goal' : 'pre_goal');
+    const key = String(row.matchId) + ':' + row.predictionType + ':' + phase;
     const minute = Math.max(0, Number(row.minute || 0)) +
       Math.max(0, Number(row.addedMinute || 0)) / 10;
     const timestamp = Date.parse(row.resolvedAt || row.createdAt || '') || 0;
