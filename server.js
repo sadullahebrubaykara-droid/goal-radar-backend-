@@ -1793,54 +1793,43 @@ function enforceMarketCoherence(markets) {
   if (!total?.available || !Number.isFinite(Number(total.olur))) return markets;
 
   const round = value => Math.round(Math.max(0, Math.min(100, value)) * 10) / 10;
+  const probability = value => Math.max(0, Math.min(0.999999, Number(value) / 100));
   const totalYes = round(Number(total.olur));
+  const totalProbability = probability(totalYes);
+  const totalHazard = -Math.log(1 - totalProbability);
   total.olur = totalYes;
   total.olmaz = round(100 - totalYes);
 
-  const available = ['home', 'away'].filter(side =>
-    markets[side]?.available && Number.isFinite(Number(markets[side].olur))
-  );
-  for (const side of available) {
-    const market = markets[side];
-    const original = round(Number(market.olur));
-    const bounded = round(Math.min(original, totalYes));
-    market.olur = bounded;
-    market.olmaz = round(100 - bounded);
-    market.coherenceAdjusted = bounded !== original;
-    market.coherenceRule = 'Takımın gol atma olasılığı toplam gol olasılığını aşamaz.';
-  }
+  const homeAvailable = markets.home?.available &&
+    Number.isFinite(Number(markets.home.olur));
+  const awayAvailable = markets.away?.available &&
+    Number.isFinite(Number(markets.away.olur));
 
-  if (available.length === 2) {
-    let homeYes = Number(markets.home.olur);
-    let awayYes = Number(markets.away.olur);
-    let deficit = Math.max(0, totalYes - homeYes - awayYes);
+  if (homeAvailable && awayAvailable) {
+    // Team markets are calibrated independently for their historical share.
+    // Convert those marginals to hazards, preserve their relative share, then
+    // rescale them to the calibrated total-goal hazard. This guarantees:
+    // P(home scores) <= P(any goal), P(away scores) <= P(any goal), and
+    // P(home OR away scores) == P(any goal).
+    const homeHazard = -Math.log(1 - probability(markets.home.olur));
+    const awayHazard = -Math.log(1 - probability(markets.away.olur));
+    const shareDenominator = homeHazard + awayHazard;
+    const homeShare = shareDenominator > 0
+      ? homeHazard / shareDenominator
+      : 0.5;
+    const homeYes = round((1 - Math.exp(-totalHazard * homeShare)) * 100);
+    const awayYes = round((1 - Math.exp(-totalHazard * (1 - homeShare))) * 100);
 
-    if (deficit > 0) {
-      for (let pass = 0; pass < 3 && deficit > 0.0001; pass++) {
-        const homeRoom = Math.max(0, totalYes - homeYes);
-        const awayRoom = Math.max(0, totalYes - awayYes);
-        const room = homeRoom + awayRoom;
-        if (room <= 0) break;
-        const addHome = Math.min(homeRoom, deficit * (homeRoom / room));
-        const addAway = Math.min(awayRoom, deficit - addHome);
-        homeYes = round(homeYes + addHome);
-        awayYes = round(awayYes + addAway);
-        deficit = Math.max(0, totalYes - homeYes - awayYes);
-      }
-      if (deficit >= 0.05) {
-        if (homeYes < totalYes && (totalYes - homeYes) >= (totalYes - awayYes)) {
-          homeYes = round(homeYes + Math.min(deficit, totalYes - homeYes));
-        } else if (awayYes < totalYes) {
-          awayYes = round(awayYes + Math.min(deficit, totalYes - awayYes));
-        }
-      }
-      markets.home.olur = homeYes;
-      markets.home.olmaz = round(100 - homeYes);
-      markets.away.olur = awayYes;
-      markets.away.olmaz = round(100 - awayYes);
-      markets.home.coherenceAdjusted = true;
-      markets.away.coherenceAdjusted = true;
-    }
+    markets.home.coherenceAdjusted =
+      Math.abs(homeYes - Number(markets.home.olur)) >= 0.05;
+    markets.away.coherenceAdjusted =
+      Math.abs(awayYes - Number(markets.away.olur)) >= 0.05;
+    markets.home.olur = homeYes;
+    markets.home.olmaz = round(100 - homeYes);
+    markets.away.olur = awayYes;
+    markets.away.olmaz = round(100 - awayYes);
+    markets.home.coherenceRule = 'Takım olasılıkları toplam gol olasılığıyla ortak hazard üzerinden tutarlılaştırıldı.';
+    markets.away.coherenceRule = 'Takım olasılıkları toplam gol olasılığıyla ortak hazard üzerinden tutarlılaştırıldı.';
 
     const both = round(Math.max(0, homeYes + awayYes - totalYes));
     const homeOnly = round(Math.max(0, homeYes - both));
@@ -1856,6 +1845,16 @@ function enforceMarketCoherence(markets) {
       method: 'Coherent calibrated goal-market probabilities'
     };
   } else {
+    for (const side of ['home', 'away']) {
+      const market = markets[side];
+      if (!market?.available || !Number.isFinite(Number(market.olur))) continue;
+      const original = round(Number(market.olur));
+      const bounded = round(Math.min(original, totalYes));
+      market.olur = bounded;
+      market.olmaz = round(100 - bounded);
+      market.coherenceAdjusted = bounded !== original;
+      market.coherenceRule = 'Takımın gol atma olasılığı toplam gol olasılığını aşamaz.';
+    }
     markets.jointOutcomes = null;
   }
 
