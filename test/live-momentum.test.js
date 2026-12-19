@@ -58,3 +58,16 @@ test('momentum samples are isolated by match and half', () => {
   const result = liveMomentumAdjustment(stats(1.1, 5, 27), match, 2, 7 * 60000 + 1000);
   assert.equal(result.adjustment, 0);
 });
+
+
+test('a new big chance corroborates rising xG without becoming a standalone weighted factor', () => {
+  resetLiveMomentumHistory();
+  const match = { id: 'momentum-big-chance', minute: 55 };
+  liveMomentumAdjustment({
+    xg: 0.7, bigChances: 0
+  }, match, 2, 1000);
+  const result = liveMomentumAdjustment({
+    xg: 0.95, bigChances: 1
+  }, match, 2, 7 * 60000 + 1000);
+  assert.equal(result.adjustment, 0.04);
+});
