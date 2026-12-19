@@ -2069,12 +2069,12 @@ test('90 doğruluk doğrulaması tekrarlı anlık görüntüleri bağımsız ma�
 test('korner ve kart modelleri yalnızca yeterli lig ve takım geçmişiyle ayrı olasılık üretir', () => {
   const { buildSpecialMarketModels } = require('../server');
   const history = [];
-  for (let index = 0; index < 80; index += 1) {
-    const home = index < 10 ? 'Alpha FC'
-      : index >= 10 && index < 20 ? 'Other ' + index
+  for (let index = 0; index < 100; index += 1) {
+    const home = index < 15 ? 'Alpha FC'
+      : index >= 15 && index < 30 ? 'Other ' + index
         : 'League Home ' + index;
-    const away = index < 10 ? 'League Away ' + index
-      : index >= 10 && index < 20 ? 'Beta FC'
+    const away = index < 15 ? 'League Away ' + index
+      : index >= 15 && index < 30 ? 'Beta FC'
         : 'League Away ' + index;
     history.push({
       matchId: 'special-history-' + index,
@@ -2105,9 +2105,9 @@ test('korner ve kart modelleri yalnızca yeterli lig ve takım geçmişiyle ayr�
   assert.equal(models.corners.calibrated, false);
   assert.equal(models.yellowCards.calibrated, false);
   assert.equal(models.redCards.calibrated, false);
-  assert.equal(models.corners.samples.league, 80);
-  assert.equal(models.corners.samples.homeTeam, 10);
-  assert.equal(models.corners.samples.awayTeam, 10);
+  assert.equal(models.corners.samples.league, 100);
+  assert.equal(models.corners.samples.homeTeam, 15);
+  assert.equal(models.corners.samples.awayTeam, 15);
   for (const model of [models.corners, models.yellowCards, models.redCards]) {
     assert.ok(model.markets.length > 0);
     for (const market of model.markets) {
