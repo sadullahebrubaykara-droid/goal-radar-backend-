@@ -1718,10 +1718,11 @@ function predictHalfMarkets(stats, m, half) {
     ? null
     : poissonGoalProbability(totalXg, elapsed, remaining);
   const totalContextAdjustment = contextualTotalGoalAdjustment(stats);
-  // Apply contextual signals to the total-goal hazard, not by adding raw
-  // percentage points. The base xG/shot model and its six weights stay intact.
+  const momentum = liveMomentumAdjustment(stats, m, half);
+  // Recent 4-10 minute tempo is a bounded context adjustment, not a seventh
+  // base factor. The six fixed weights and their missing-data behavior remain intact.
   const totalHazardMultiplier = Math.max(0.85,
-    Math.min(1.15, 1 + totalContextAdjustment));
+    Math.min(1.15, 1 + totalContextAdjustment + momentum.adjustment));
   const totalProbability = baseTotalProbability == null
     ? null
     : 1 - Math.exp(
@@ -1743,7 +1744,10 @@ function predictHalfMarkets(stats, m, half) {
           olmaz: Math.round((100 - olur) * 10) / 10,
           raw: totalProbability,
           remainingMinutes: remaining,
-          method: 'Altı ağırlıklı canlı istatistik modeli',
+          method: 'Altı ağırlıklı canlı istatistik modeli' +
+            (momentum.adjustment !== 0 ? ' + son dakika tempo' : ''),
+          momentumAdjustment: momentum.adjustment,
+          momentumWindowMinutes: momentum.windowMinutes,
           provisional: true,
           calibrated: false,
           metricCoverage: Math.round(metricCoverage * 100)
@@ -1952,6 +1956,109 @@ function leagueStrengthShareAdjustment(standings, homeName, awayName) {
     adjustment += (homeForm - awayForm) * 0.02;
   }
   return Math.max(-0.04, Math.min(0.04, adjustment));
+}
+
+
+
+const liveMomentumHistory = new Map();
+
+function liveMomentumAdjustment(stats, match, half, currentTime = Date.now()) {
+  if (!stats || !match?.id || !Number.isFinite(Number(currentTime))) {
+    return { adjustment: 0, windowMinutes: null };
+  }
+
+  const finite = value => {
+    if (value == null || value === '') return null;
+    const number = Number(value);
+    return Number.isFinite(number) && number >= 0 ? number : null;
+  };
+  const total = metric => {
+    const direct = finite(stats[metric]);
+    if (direct != null) return direct;
+    const home = finite(stats[metric + 'Home']);
+    const away = finite(stats[metric + 'Away']);
+    return home != null && away != null ? home + away : null;
+  };
+
+  // xG is required; at least one independent shot/pressure counter must
+  // accompany it. Missing provider fields never become zero.
+  const xg = total('xg');
+  const shotsOnTarget = total('shotsOnTarget');
+  const dangerousAttacks = total('dangerousAttacks');
+  if (xg == null || (shotsOnTarget == null && dangerousAttacks == null)) {
+    return { adjustment: 0, windowMinutes: null };
+  }
+
+  const key = String(match.id) + ':' + String(half);
+  const history = liveMomentumHistory.get(key) || [];
+  const latest = history[history.length - 1];
+  const sample = {
+    at: Number(currentTime),
+    minute: Math.max(0, Number(match.minute || 0) + Number(match.addedMinute || 0)),
+    xg,
+    shotsOnTarget,
+    dangerousAttacks
+  };
+
+  // Keep at most one sample per minute; this avoids treating rapid polling
+  // of an unchanged provider payload as independent evidence.
+  if (!latest || sample.at - latest.at >= 60000) {
+    const eligible = history.filter(row => {
+      const age = sample.at - row.at;
+      return age >= 4 * 60000 && age <= 10 * 60000;
+    });
+    const previous = eligible[eligible.length - 1];
+    history.push(sample);
+    while (history.length > 12) history.shift();
+    liveMomentumHistory.set(key, history);
+
+    if (!previous) return { adjustment: 0, windowMinutes: null };
+
+    const minutes = (sample.at - previous.at) / 60000;
+    const xgDelta = xg - previous.xg;
+    const sotDelta = shotsOnTarget == null || previous.shotsOnTarget == null
+      ? null : shotsOnTarget - previous.shotsOnTarget;
+    const dangerDelta = dangerousAttacks == null || previous.dangerousAttacks == null
+      ? null : dangerousAttacks - previous.dangerousAttacks;
+
+    // A provider counter reset, half switch, or corrected feed invalidates
+    // the comparison. Start a new baseline instead of inventing momentum.
+    if (xgDelta < -0.02 || (sotDelta != null && sotDelta < 0) ||
+        (dangerDelta != null && dangerDelta < 0)) {
+      liveMomentumHistory.set(key, [sample]);
+      return { adjustment: 0, windowMinutes: null };
+    }
+
+    const xgPerFive = xgDelta / minutes * 5;
+    const sotPerFive = sotDelta == null ? null : sotDelta / minutes * 5;
+    const dangerPerFive = dangerDelta == null ? null : dangerDelta / minutes * 5;
+
+    let adjustment = 0;
+    if (xgPerFive >= 0.20 &&
+        ((sotPerFive != null && sotPerFive >= 0.75) ||
+         (dangerPerFive != null && dangerPerFive >= 5))) {
+      adjustment = 0.04;
+    } else if (xgPerFive >= 0.10 &&
+        ((sotPerFive != null && sotPerFive >= 0.5) ||
+         (dangerPerFive != null && dangerPerFive >= 3))) {
+      adjustment = 0.025;
+    } else if (xgPerFive < 0.03 &&
+        (sotPerFive == null || sotPerFive === 0) &&
+        (dangerPerFive == null || dangerPerFive < 2)) {
+      adjustment = -0.015;
+    }
+
+    return {
+      adjustment: Math.max(-0.04, Math.min(0.04, adjustment)),
+      windowMinutes: Math.round(minutes * 10) / 10
+    };
+  }
+
+  return { adjustment: 0, windowMinutes: null };
+}
+
+function resetLiveMomentumHistory() {
+  liveMomentumHistory.clear();
 }
 
 
@@ -5896,6 +6003,8 @@ module.exports = {
   extractProviderStatsTimestamp,
   liveEventShareAdjustment,
   redCardShareAdjustment,
+  liveMomentumAdjustment,
+  resetLiveMomentumHistory,
   contextualTotalGoalAdjustment,
   leagueStrengthTotalAdjustment,
   leagueStrengthShareAdjustment,
