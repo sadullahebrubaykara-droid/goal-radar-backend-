@@ -3943,8 +3943,8 @@ async function refreshLive() {
   let hadError = false;
 
   try {
-    const backupErrors = await refreshBackupProviders();
-    if (backupErrors.length) console.warn('Yedek canlı veri uyarısı:', backupErrors.join(' | '));
+    // PitchAPI is the sole live-state source of truth. Backup fixture discovery
+    // runs from refreshFixtures; do not block or delay the primary live poll here.
     const checkStartedAt = Date.now();
     const activeLiveCount = [...matches.values()].filter(isLive).length;
     const perMatchLiveInterval = livePollInterval(activeLiveCount);
