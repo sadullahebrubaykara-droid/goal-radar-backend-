@@ -4146,17 +4146,19 @@ async function refreshFixtures() {
   const backupErrors = await refreshBackupProviders();
   if (backupErrors.length) console.warn('Yedek API uyarısı:', backupErrors.join(' | '));
 
-  // Delete missing scheduled fixtures only after all requested dates loaded.
-  // A partial provider response must not wipe matches from the app.
+  // A successful HTTP response is not proof that an omitted fixture was cancelled.
+  // Providers can return incomplete/empty date snapshots while a match is still
+  // scheduled. Keep missing fixtures in the bulletin until their kickoff is more
+  // than five hours old; explicit terminal statuses are handled above by
+  // finishMatch(). This prevents transient provider omissions from making rows
+  // disappear and reappear between refreshes.
   if (failures.length === 0) {
     for (const [id, match] of matches) {
-      const start = startOf(match);
-      const expired =
-        !isLive(match) &&
-        start != null &&
-        Date.now() - start > 5 * 60 * 60 * 1000;
+      const kickoff = startOf(match);
+      const expired = !isLive(match) && kickoff != null &&
+        Date.now() - kickoff > 5 * 60 * 60 * 1000;
 
-      if (expired || (!found.has(id) && !isLive(match) && !match.backupOnly)) {
+      if (expired) {
         matches.delete(id);
         analyses.delete(id);
       }
