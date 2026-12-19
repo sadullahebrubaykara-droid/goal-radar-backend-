@@ -1467,7 +1467,7 @@ function eventAdjustedMetricValue(metric, value, stats, side = null) {
     const yellows = read('yellowCards');
     if (side) {
       if (reds != null) adjustment -= Math.min(6, reds * 6);
-      if (opponentReds != null) adjustment += Math.min(1.5, opponentReds * 1.5);
+      if (opponentReds != null) adjustment += Math.min(6, opponentReds * 6);
     } else if (reds != null) {
       adjustment += Math.min(2, reds);
     }
