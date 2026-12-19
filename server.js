@@ -126,6 +126,9 @@ let lastRequestAt = 0;
 let refreshBusy = false;
 let firebaseAccessToken = null;
 let firebaseAccessTokenExpiresAt = 0;
+// Keep notification failures from retrying on every match event. This cooldown
+// applies only to push notifications; admin/moderator Firebase calls can retry.
+let fcmNotificationCooldownUntil = 0;
 let supabaseReady = false;
 
 function supabaseConfigured() {
@@ -2518,6 +2521,9 @@ function isCurrentPredictionNotification(match, analysis, data, currentTime = Da
 
 async function sendPushNotification(title, body, data = {}) {
   if (notificationTokens.size === 0) return { sent: 0, skipped: true };
+  if (fcmNotificationCooldownUntil > Date.now()) {
+    return { sent: 0, skipped: true, reason: 'fcm_temporarily_paused' };
+  }
 
   const isPrediction = String(data.type || '').includes('prediction_update');
   const isCurrent = () => {
@@ -2532,7 +2538,15 @@ async function sendPushNotification(title, body, data = {}) {
     return { sent: 0, skipped: true, reason: 'prediction_snapshot_outdated' };
   }
 
-  const auth = await getFirebaseAccessToken();
+  let auth;
+  try {
+    auth = await getFirebaseAccessToken();
+  } catch (error) {
+    // A broken service-account key is not recoverable by retrying for every
+    // match. Pause notification attempts for ten minutes and keep match data live.
+    fcmNotificationCooldownUntil = Date.now() + 10 * 60 * 1000;
+    throw error;
+  }
   if (!auth) return { sent: 0, skipped: true, reason: 'Firebase service account yapılandırılmadı.' };
   // OAuth token acquisition may take time; do not send a superseded forecast.
   if (!isCurrent()) {
