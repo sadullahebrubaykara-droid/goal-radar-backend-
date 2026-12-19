@@ -8,7 +8,9 @@ const {
   normalizeGoalApiStats,
   summarizeMatchStats,
   hasRecognizedPitchStats,
-  hasSufficientPitchStats
+  hasSufficientPitchStats,
+  markCachedStatsFresh,
+  freshStatsSources
 } = require('../server');
 
 const match = {
@@ -133,4 +135,18 @@ test('complete live statistics meet the six-factor coverage gate', () => {
     ]
   };
   assert.equal(hasSufficientPitchStats(complete, match, 1), true);
+});
+
+
+test('recognized PitchAPI stats remain usable while inside the fresh cache window', () => {
+  const payload = {
+    stats: [
+      { type: 'Expected Goals', home: 1.1, away: 0.5 },
+      { type: 'Shots on Target', home: 4, away: 2 },
+      { type: 'Total Shots', home: 9, away: 6 }
+    ]
+  };
+  const cached = markCachedStatsFresh(payload, Date.now() - 30000);
+  assert.equal(cached.statsStale, undefined);
+  assert.equal(freshStatsSources([cached]).length, 1);
 });
