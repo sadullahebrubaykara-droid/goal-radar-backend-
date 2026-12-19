@@ -2950,7 +2950,7 @@ async function analyze(m, live) {
   const calibratedSecondHalf = enforceMarketCoherence({
     total: calibratePrediction(secondMarkets.total, 'second_half_total', m.league, Math.max(0, (totalGoals(m) ?? 0) - (halfTimeScores.get(m.id)?.total ?? (totalGoals(m) ?? 0)))),
     home: calibratePrediction(secondMarkets.home, 'second_half_home', m.league, Math.max(0, Number(m.homeScore || 0) - (halfTimeScores.get(m.id)?.home ?? Number(m.homeScore || 0)))),
-    away: calibratePrediction(secondMarkets.away, 'second_half_away', m.league, Math.max(0, Number(m.awayScore || 0) - (halfTimeScores.get(m.id)?.away ?? Number(m.awayScore || 0)))
+    away: calibratePrediction(secondMarkets.away, 'second_half_away', m.league, Math.max(0, Number(m.awayScore || 0) - (halfTimeScores.get(m.id)?.away ?? Number(m.awayScore || 0))))
   });
 
   const goals = totalGoals(m);
