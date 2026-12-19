@@ -1456,17 +1456,24 @@ function eventAdjustedMetricValue(metric, value, stats, side = null) {
     const number = Number(raw);
     return Number.isFinite(number) && number >= 0 ? number : null;
   };
+  const readEventTotal = key => {
+    const direct = read(key, '');
+    if (direct != null) return direct;
+    const home = read(key, 'Home');
+    const away = read(key, 'Away');
+    return home != null && away != null ? home + away : (home ?? away);
+  };
   let adjusted = Number(value);
   if (metric === 'dangerousAttacks') {
-    const corners = read('corners');
+    const corners = side ? read('corners') : readEventTotal('corners');
     // Corners are a bounded contribution to the existing pressure metric,
     // not a seventh independent factor.
     if (corners != null) adjusted += Math.min(6, corners * 0.75);
   }
   if (metric === 'attacks') {
-    const reds = read('redCards');
+    const reds = side ? read('redCards') : readEventTotal('redCards');
     const opponentReds = side ? read('redCards', oppositeSuffix) : null;
-    const yellows = read('yellowCards');
+    const yellows = side ? read('yellowCards') : readEventTotal('yellowCards');
     if (side) {
       // A sending-off changes the team's attacking capacity directionally.
       // Multiplicative scaling remains visible even when attacks has a small
