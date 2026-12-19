@@ -1446,6 +1446,36 @@ function combineMatchStats(sources) {
   return combined;
 }
 
+function eventAdjustedMetricValue(metric, value, stats, side = null) {
+  if (value == null || !Number.isFinite(Number(value))) return value;
+  const suffix = side === 'home' ? 'Home' : side === 'away' ? 'Away' : '';
+  const oppositeSuffix = side === 'home' ? 'Away' : side === 'away' ? 'Home' : '';
+  const read = (key, useSuffix = suffix) => {
+    const raw = stats?.[key + useSuffix];
+    if (raw == null || raw === '') return null;
+    const number = Number(raw);
+    return Number.isFinite(number) && number >= 0 ? number : null;
+  };
+  let adjustment = 0;
+  if (metric === 'dangerousAttacks') {
+    const corners = read('corners');
+    if (corners != null) adjustment += Math.min(6, corners * 0.75);
+  }
+  if (metric === 'attacks') {
+    const reds = read('redCards');
+    const opponentReds = side ? read('redCards', oppositeSuffix) : null;
+    const yellows = read('yellowCards');
+    if (side) {
+      if (reds != null) adjustment -= Math.min(6, reds * 6);
+      if (opponentReds != null) adjustment += Math.min(1.5, opponentReds * 1.5);
+    } else if (reds != null) {
+      adjustment += Math.min(2, reds);
+    }
+    if (yellows != null) adjustment -= Math.min(1.5, Math.max(0, yellows - 3) * 0.25);
+  }
+  return Math.max(0, Number(value) + Math.max(-6, Math.min(6, adjustment)));
+}
+
 function predictRemainingMatch(stats, m) {
   const finiteNonNegative = value => {
     if (value == null || value === '') return null;
@@ -1481,8 +1511,9 @@ function predictRemainingMatch(stats, m) {
   let weightedSignal = 0;
   let coverage = 0;
   for (const [metric, weight, conversion] of weightedMetrics) {
-    const value = totalMetric(metric);
-    if (value == null) continue;
+    const rawValue = totalMetric(metric);
+    if (rawValue == null) continue;
+    const value = eventAdjustedMetricValue(metric, rawValue, stats);
     weightedSignal += value * conversion * weight;
     coverage += weight;
   }
@@ -1652,8 +1683,9 @@ function predictHalfMarkets(stats, m, half) {
   let weightedGoalValue = 0;
   let availableGoalWeight = 0;
   for (const [metric, weight, conversion] of weightedGoalMetrics) {
-    const value = metricTotal(metric);
-    if (value == null) continue;
+    const rawValue = metricTotal(metric);
+    if (rawValue == null) continue;
+    const value = eventAdjustedMetricValue(metric, rawValue, stats);
     weightedGoalValue += value * conversion * weight;
     availableGoalWeight += weight;
   }
@@ -1728,8 +1760,8 @@ function predictHalfMarkets(stats, m, half) {
       weightTotal += weight;
       continue;
     }
-    const homeValue = Number(rawHome);
-    const awayValue = Number(rawAway);
+    const homeValue = Number(eventAdjustedMetricValue(metric, Number(rawHome), stats, 'home'));
+    const awayValue = Number(eventAdjustedMetricValue(metric, Number(rawAway), stats, 'away'));
     if (!Number.isFinite(homeValue) || !Number.isFinite(awayValue) ||
         homeValue < 0 || awayValue < 0 || homeValue + awayValue <= 0) {
       weightedHome += 0.5 * weight;
@@ -1908,48 +1940,13 @@ function leagueStrengthShareAdjustment(standings, homeName, awayName) {
 
 function contextualTotalGoalAdjustment(stats) {
   if (!stats || typeof stats !== 'object') return 0;
-  let adjustment = 0;
-
-  // League position and recent form describe the strength of both teams
-  // together. Missing either team's value means this component is omitted.
-  const leagueStrength = stats.leagueStrengthTotalAdjustment == null ||
+  const value = stats.leagueStrengthTotalAdjustment == null ||
     stats.leagueStrengthTotalAdjustment === ''
     ? null : Number(stats.leagueStrengthTotalAdjustment);
-  if (leagueStrength != null && Number.isFinite(leagueStrength)) {
-    adjustment += Math.max(-0.04, Math.min(0.04, leagueStrength));
-  }
-
-  const finite = value => {
-    if (value == null || value === '') return null;
-    const n = Number(value);
-    return Number.isFinite(n) && n >= 0 ? n : null;
-  };
-  const homeCorners = finite(stats.cornersHome);
-  const awayCorners = finite(stats.cornersAway);
-  if (homeCorners != null && awayCorners != null) {
-    // More combined corners indicate sustained attacking pressure.
-    const cornerDelta = homeCorners + awayCorners - 4;
-    adjustment += Math.max(-3, Math.min(3, cornerDelta)) * 0.01;
-  }
-
-  const homeYellow = finite(stats.yellowCardsHome);
-  const awayYellow = finite(stats.yellowCardsAway);
-  if (homeYellow != null && awayYellow != null) {
-    // High combined yellow-card counts modestly reduce the attacking tempo.
-    const excessCards = Math.max(0, homeYellow + awayYellow - 3);
-    adjustment -= Math.min(3, excessCards) * 0.005;
-  }
-
-  const homeRed = finite(stats.redCardsHome);
-  const awayRed = finite(stats.redCardsAway);
-  if (homeRed != null && awayRed != null) {
-    // A sending-off generally opens the match; keep this influence modest.
-    adjustment += Math.min(2, homeRed + awayRed) * 0.01;
-  }
-
-  return Math.max(-0.10, Math.min(0.10, adjustment));
+  return value != null && Number.isFinite(value)
+    ? Math.max(-0.04, Math.min(0.04, value))
+    : 0;
 }
-
 
 function leagueStrengthTotalAdjustment(standings, homeName, awayName) {
   if (!Array.isArray(standings) || standings.length < 2) return 0;
@@ -1986,54 +1983,36 @@ function leagueStrengthTotalAdjustment(standings, homeName, awayName) {
 }
 
 
-function liveEventShareAdjustment(stats) {
-  const finite = value => {
-    if (value == null || value === '') return null;
-    const number = Number(value);
-    return Number.isFinite(number) && number >= 0 ? number : null;
-  };
-  const signedFinite = value => {
-    if (value == null || value === '') return null;
-    const number = Number(value);
-    return Number.isFinite(number) ? number : null;
-  };
-  let adjustment = 0;
-  // League-strength share is applied once by predictHalfMarkets().
-  // Keeping it out of this live-event helper prevents a duplicated league
-  // adjustment from biasing the home/away split.
-  const homeCorners = finite(stats.cornersHome);
-  const awayCorners = finite(stats.cornersAway);
-  if (homeCorners != null && awayCorners != null) {
-    adjustment += Math.max(-5, Math.min(5, homeCorners - awayCorners)) * 0.008;
-  }
-  const homeYellow = finite(stats.yellowCardsHome);
-  const awayYellow = finite(stats.yellowCardsAway);
-  if (homeYellow != null && awayYellow != null) {
-    adjustment -= Math.max(-3, Math.min(3, homeYellow - awayYellow)) * 0.004;
-  }
-  const homeRed = finite(stats.redCardsHome);
-  const awayRed = finite(stats.redCardsAway);
-  if (homeRed != null && awayRed != null) {
-    adjustment -= Math.max(-1, Math.min(1, homeRed - awayRed)) * 0.12;
-  }
-  return Math.max(-0.15, Math.min(0.15, adjustment));
+function liveEventShareAdjustment() {
+  // Corners/cards are already folded into the existing dangerous-attacks
+  // and attacks contributions; do not apply them a second time here.
+  return 0;
 }
 
-function calibratePrediction(pred, predictionType, league = null) {
-  if (!pred?.available) return pred;
+function wilsonLowerBound(successes, samples, z = 1.96) {
+  if (!Number.isFinite(successes) || !Number.isFinite(samples) || samples <= 0) return 0;
+  const p = successes / samples;
+  const z2 = z * z;
+  const denominator = 1 + z2 / samples;
+  const center = p + z2 / (2 * samples);
+  const margin = z * Math.sqrt((p * (1 - p) / samples) + z2 / (4 * samples * samples));
+  return Math.max(0, (center - margin) / denominator);
+}
 
+function calibratePrediction(pred, predictionType, league = null, goalsAtSnapshot = 0) {
+  if (!pred?.available) return pred;
+  const predictionPhase = Number(goalsAtSnapshot || 0) > 0
+    ? 'post_goal' : 'pre_goal';
   const resolved = predictionHistory.filter(row =>
     row.predictionType === predictionType &&
     typeof row.outcome === 'boolean' &&
-    Number.isFinite(Number(row.probability))
+    Number.isFinite(Number(row.probability)) &&
+    (row.predictionPhase || (Number(row.goalsSoFar || 0) > 0 ? 'post_goal' : 'pre_goal')) === predictionPhase
   );
-  // A match may contribute several five-minute snapshots. Count at most
-  // one observation per match in each calibration band, otherwise a single
-  // fixture would be incorrectly treated as many independent matches.
   const closestByMatch = new Map();
   for (const row of resolved) {
     const distance = Math.abs(Number(row.probability) - Number(pred.olur));
-    if (distance > 10) continue;
+    if (distance > 5) continue;
     const key = String(row.matchId || row.id || '');
     if (!key) continue;
     const previous = closestByMatch.get(key);
@@ -2048,38 +2027,58 @@ function calibratePrediction(pred, predictionType, league = null) {
   const leagueNearby = leagueKey
     ? nearby.filter(row => norm(row.league || '') === leagueKey)
     : [];
-
-  // Lig özelinde yeterli örnek yoksa global havuza dön; küçük lig
-  // örneklemi olasılığı tek başına sürüklemesin.
-  const useLeague = leagueNearby.length >= 20;
+  const useLeague = leagueNearby.length >= 100;
   const calibrationRows = useLeague ? leagueNearby : nearby;
+  const samples = calibrationRows.length;
+  const successes = calibrationRows.filter(row => row.outcome).length;
+  const observed = samples ? successes / samples * 100 : null;
+  const lowerBound = samples ? wilsonLowerBound(successes, samples) * 100 : null;
+  const highConfidenceRows = calibrationRows.filter(row =>
+    Number(row.probability) >= 90 && Number(row.probability) <= 100
+  );
+  const highConfidenceSuccesses = highConfidenceRows.filter(row => row.outcome).length;
+  const highConfidenceLower95 = highConfidenceRows.length
+    ? wilsonLowerBound(highConfidenceSuccesses, highConfidenceRows.length) * 100
+    : null;
+  const verified90 = Number(pred.olur) >= 90 &&
+    highConfidenceRows.length >= 100 &&
+    highConfidenceLower95 != null && highConfidenceLower95 >= 90;
 
-  if (calibrationRows.length < 20) {
+  // Fewer than 100 independent matches is not enough to move the model's
+  // displayed probability or claim that a high-confidence band is proven.
+  if (samples < 100) {
     return {
       ...pred,
       calibrated: false,
-      calibrationSamples: calibrationRows.length,
+      confidenceVerified: false,
+      calibrationSamples: samples,
       calibrationScope: useLeague ? 'league' : 'global',
-      calibrationNotice: 'Kalibrasyon için en az 20 benzer sonuç bekleniyor.'
+      calibrationPhase: predictionPhase,
+      calibrationNotice: 'Bu tahmin dönemi ve pazar için 100 bağımsız maç sonucu bekleniyor; olasılık kalibre edilmiş başarı olarak sunulmaz.'
     };
   }
 
-  const observed = calibrationRows.filter(row => row.outcome).length /
-    calibrationRows.length * 100;
-  const weight = calibrationRows.length / (calibrationRows.length + 30);
+  const weight = samples / (samples + 100);
   const calibrated = Math.max(1, Math.min(99,
     Number(pred.olur) * (1 - weight) + observed * weight
   ));
   const olur = Math.round(calibrated * 10) / 10;
-
   return {
     ...pred,
     olur,
     olmaz: Math.round((100 - olur) * 10) / 10,
     calibrated: true,
-    calibrationSamples: calibrationRows.length,
+    confidenceVerified: verified90,
+    calibrationSamples: samples,
     calibrationScope: useLeague ? 'league' : 'global',
-    observedRate: Math.round(observed * 10) / 10
+    calibrationPhase: predictionPhase,
+    observedRate: Math.round(observed * 10) / 10,
+    observedRateLower95: Math.round(lowerBound * 10) / 10,
+    highConfidenceSamples: highConfidenceRows.length,
+    highConfidenceLower95: highConfidenceLower95 == null ? null : Math.round(highConfidenceLower95 * 10) / 10,
+    calibrationNotice: verified90
+      ? 'Bu %90+ güven bandı en az 100 bağımsız maçta %95 Wilson alt sınırıyla doğrulandı.'
+      : 'Kalibrasyon uygulanıyor; %90 başarı seviyesi henüz istatistiksel olarak doğrulanmadı.'
   };
 }
 
@@ -2101,7 +2100,8 @@ function calibrationSummary() {
   // Count only the latest resolved forecast per match and market.
   const latestByMatchMarket = new Map();
   for (const row of resolved) {
-    const key = String(row.matchId) + ':' + row.predictionType;
+    const phase = row.predictionPhase || (Number(row.goalsSoFar || 0) > 0 ? 'post_goal' : 'pre_goal');
+    const key = String(row.matchId) + ':' + row.predictionType + ':' + phase;
     const minute = Math.max(0, Number(row.minute || 0)) +
       Math.max(0, Number(row.addedMinute || 0)) / 10;
     const timestamp = Date.parse(row.resolvedAt || row.createdAt || '') || 0;
@@ -2145,12 +2145,13 @@ function calibrationSummary() {
     byMarket[type] = metrics(scoreRows(rows.filter(row => row.predictionType === type)));
   }
   const scored = scoreRows(rows);
-  const reliabilityBuckets = [0, 20, 40, 60, 80].map(from => {
+  const reliabilityBuckets = [0, 20, 40, 60, 80, 90].map(from => {
+    const upper = from === 80 ? 90 : from === 90 ? 100 : from + 20;
     const bucket = scored.filter(row =>
-      row.p >= from && (from === 80 ? row.p <= 100 : row.p < from + 20)
+      row.p >= from && (from === 90 ? row.p <= upper : row.p < upper)
     );
     return {
-      range: `${from}-${from + 20}`,
+      range: `${from}-${upper}`,
       count: bucket.length,
       predicted_percent: bucket.length
         ? Math.round(bucket.reduce((sum, row) => sum + row.p, 0) / bucket.length * 10) / 10
@@ -2160,6 +2161,13 @@ function calibrationSummary() {
         : null
     };
   });
+  const phaseRows = phase => rows.filter(row =>
+    (row.predictionPhase || (Number(row.goalsSoFar || 0) > 0 ? 'post_goal' : 'pre_goal')) === phase
+  );
+  const byPhase = {
+    pre_goal: metrics(scoreRows(phaseRows('pre_goal'))),
+    post_goal: metrics(scoreRows(phaseRows('post_goal')))
+  };
 
   for (const row of rows) {
     if (!byMatch.has(row.matchId)) byMatch.set(row.matchId, []);
@@ -2180,10 +2188,11 @@ function calibrationSummary() {
       : null,
     resolvedMarkets: rows.length,
     byMarket,
+    byPhase,
     brier: overall.brier,
     logLoss: overall.logLoss,
     reliabilityBuckets,
-    minimumSamplesPerBand: 20,
+    minimumSamplesPerBand: 100,
     note: 'Her maç/pazar için yalnızca son çözümlenen tahmin değerlendirilir. Kalibrasyon örnek sayısı yetersizse model olasılıkları zorla değiştirilmez.'
   };
 }
@@ -2201,7 +2210,8 @@ function performanceSummary(history = predictionHistory) {
   // Repeated snapshots from one fixture must not masquerade as independent samples.
   const latest = new Map();
   for (const row of eligible) {
-    const key = String(row.matchId) + ':' + row.predictionType;
+    const phase = row.predictionPhase || (Number(row.goalsSoFar || 0) > 0 ? 'post_goal' : 'pre_goal');
+    const key = String(row.matchId) + ':' + row.predictionType + ':' + phase;
     const minute = Math.max(0, Number(row.minute || 0)) +
       Math.max(0, Number(row.addedMinute || 0)) / 10;
     const timestamp = Date.parse(row.resolvedAt || row.createdAt || '') || 0;
@@ -2416,6 +2426,7 @@ function saveSnapshot(m, predictionType, pred, baseline = null) {
     addedMinute: added,
     score,
     goalsSoFar: goals,
+    predictionPhase: Number(goals) > 0 ? 'post_goal' : 'pre_goal',
     probability: pred.olur,
     outcome: null,
     createdAt: now()
@@ -2944,7 +2955,7 @@ async function analyze(m, live) {
     ? unavailable('Canlı istatistik verisi güncel değil; kalan maç tahmini bekletildi.')
     : predictRemainingMatch(currentMatchStats, m);
   const remainingMatch = calibratePrediction(
-    remainingRaw, 'remaining_match', m.league
+    remainingRaw, 'remaining_match', m.league, totalGoals(m) ?? 0
   );
   const firstHalfStats = marketStatsForHalf(sources, m, 1);
   const secondHalfStats = marketStatsForHalf(sources, m, 2);
@@ -2960,14 +2971,14 @@ async function analyze(m, live) {
     : closedMarket(half === 0 ? 'İkinci yarı başlamadı.' : 'İkinci yarı verisi bekleniyor.');
 
   const calibratedFirstHalf = enforceMarketCoherence({
-    total: calibratePrediction(firstMarkets.total, 'first_half_total', m.league),
-    home: calibratePrediction(firstMarkets.home, 'first_half_home', m.league),
-    away: calibratePrediction(firstMarkets.away, 'first_half_away', m.league)
+    total: calibratePrediction(firstMarkets.total, 'first_half_total', m.league, totalGoals(m) ?? 0),
+    home: calibratePrediction(firstMarkets.home, 'first_half_home', m.league, totalGoals(m) ?? 0),
+    away: calibratePrediction(firstMarkets.away, 'first_half_away', m.league, totalGoals(m) ?? 0)
   });
   const calibratedSecondHalf = enforceMarketCoherence({
-    total: calibratePrediction(secondMarkets.total, 'second_half_total', m.league),
-    home: calibratePrediction(secondMarkets.home, 'second_half_home', m.league),
-    away: calibratePrediction(secondMarkets.away, 'second_half_away', m.league)
+    total: calibratePrediction(secondMarkets.total, 'second_half_total', m.league, Math.max(0, (totalGoals(m) ?? 0) - (halfTimeScores.get(m.id)?.total ?? (totalGoals(m) ?? 0)))),
+    home: calibratePrediction(secondMarkets.home, 'second_half_home', m.league, Math.max(0, Number(m.homeScore || 0) - (halfTimeScores.get(m.id)?.home ?? Number(m.homeScore || 0)))),
+    away: calibratePrediction(secondMarkets.away, 'second_half_away', m.league, Math.max(0, Number(m.awayScore || 0) - (halfTimeScores.get(m.id)?.away ?? Number(m.awayScore || 0))))
   });
 
   const goals = totalGoals(m);
