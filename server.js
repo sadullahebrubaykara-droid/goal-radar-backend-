@@ -2015,14 +2015,14 @@ function redCardShareAdjustment(stats, match) {
     const number = Number(value);
     return Number.isFinite(number) && number >= 0 ? number : null;
   };
-  const eventRows = Array.isArray(match.events) ? match.events : [];
+  const eventRows = normalizeMatchEvents(match.events, match);
   const eventCards = { home: [], away: [] };
   for (const event of eventRows) {
-    const type = String(
-      event?.type?.name || event?.type?.key || event?.type ||
-      event?.kind || event?.incident || event?.detail || ''
-    ).toLowerCase();
-    if (!/(red[\\s_-]*card|second[\\s_-]*yellow|sent[\\s_-]*off)/.test(type)) continue;
+    const type = [
+      event?.type?.name, event?.type?.key, event?.type,
+      event?.kind, event?.incident, event?.detail, event?.description
+    ].filter(Boolean).join(' ').toLowerCase();
+    if (!/(red[ _-]*card|second[ _-]*yellow|sent[ _-]*off)/.test(type)) continue;
     const sideText = String(event?.side || event?.teamSide ||
       event?.team_side || '').toLowerCase();
     const side = sideText.includes('home') || sideText === '1'
@@ -2032,7 +2032,7 @@ function redCardShareAdjustment(stats, match) {
     if (!side) continue;
     const rawMinute = event?.minute ?? event?.elapsed ??
       event?.time?.minute ?? null;
-    const minuteMatch = String(rawMinute ?? '').match(/\\d+/);
+    const minuteMatch = String(rawMinute ?? '').match(/[0-9]+/);
     eventCards[side].push({
       minute: minuteMatch ? Number(minuteMatch[0]) : null
     });
