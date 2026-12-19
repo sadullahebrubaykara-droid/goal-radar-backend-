@@ -281,6 +281,7 @@ async function restorePersistentState() {
           matchId: row.match_id,
           home: row.home,
           away: row.away,
+          league: row.league || row.statistics?._modelMeta?.league || '',
           homeScore: row.home_score,
           awayScore: row.away_score,
           status: row.status,
@@ -2489,6 +2490,140 @@ function totalGoals(m) {
   return home + away;
 }
 
+
+function specialMarketStat(result, metric, side) {
+  const stats = result?.statistics;
+  if (!stats || typeof stats !== 'object') return null;
+  const key = metric + (side === 'home' ? 'Home' : 'Away');
+  const value = Number(stats[key]);
+  return Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+function poissonOverProbability(lambda, line) {
+  if (!Number.isFinite(lambda) || lambda < 0) return null;
+  const maximum = Math.floor(line);
+  let term = Math.exp(-lambda);
+  let cumulative = term;
+  for (let k = 1; k <= maximum; k += 1) {
+    term *= lambda / k;
+    cumulative += term;
+  }
+  return Math.max(0, Math.min(1, 1 - cumulative));
+}
+
+function buildSpecialMarketModel(match, metric, history = resultHistory) {
+  const isRed = metric === 'redCards';
+  const league = norm(match?.league || '');
+  const homeKey = teamMatchKey(match?.home || '');
+  const awayKey = teamMatchKey(match?.away || '');
+  const unavailable = reason => ({
+    available: false,
+    calibrated: false,
+    metric,
+    reason,
+    samples: { league: 0, homeTeam: 0, awayTeam: 0 },
+    markets: []
+  });
+
+  if (!league || !homeKey || !awayKey) {
+    return unavailable('Lig veya takım bilgisi eksik.');
+  }
+
+  const rows = [];
+  for (const result of history) {
+    const resultLeague = norm(result?.league || result?.statistics?._modelMeta?.league || '');
+    if (resultLeague !== league) continue;
+    const homeFor = specialMarketStat(result, metric, 'home');
+    const awayFor = specialMarketStat(result, metric, 'away');
+    if (homeFor == null || awayFor == null) continue;
+    rows.push({
+      home: teamMatchKey(result.home),
+      away: teamMatchKey(result.away),
+      homeFor,
+      awayFor
+    });
+  }
+
+  const teamRows = teamKey => rows.flatMap(row => {
+    if (row.home === teamKey) return [{ for: row.homeFor, against: row.awayFor }];
+    if (row.away === teamKey) return [{ for: row.awayFor, against: row.homeFor }];
+    return [];
+  });
+  const homeRows = teamRows(homeKey);
+  const awayRows = teamRows(awayKey);
+  const samples = {
+    league: rows.length,
+    homeTeam: homeRows.length,
+    awayTeam: awayRows.length
+  };
+  const minimumLeague = isRed ? 80 : 30;
+  const minimumTeam = isRed ? 15 : 8;
+
+  if (rows.length < minimumLeague ||
+      homeRows.length < minimumTeam || awayRows.length < minimumTeam) {
+    return {
+      ...unavailable('Bağımsız takım ve lig örneklemi henüz yeterli değil.'),
+      samples,
+      requiredSamples: { league: minimumLeague, eachTeam: minimumTeam }
+    };
+  }
+
+  const redEvents = rows.reduce((sum, row) => sum + row.homeFor + row.awayFor, 0);
+  if (isRed && redEvents < 5) {
+    return {
+      ...unavailable('Kırmızı kart oranını modellemek için ligde yeterli olay yok.'),
+      samples: { ...samples, observedEvents: redEvents },
+      requiredSamples: { league: minimumLeague, eachTeam: minimumTeam, events: 5 }
+    };
+  }
+
+  const leagueSideMean = rows.reduce((sum, row) =>
+    sum + row.homeFor + row.awayFor, 0) / (rows.length * 2);
+  const shrink = (values, key) => {
+    const mean = values.reduce((sum, row) => sum + row[key], 0) / values.length;
+    return (mean * values.length + leagueSideMean * 5) / (values.length + 5);
+  };
+  const homeForMean = shrink(homeRows, 'for');
+  const homeAgainstMean = shrink(homeRows, 'against');
+  const awayForMean = shrink(awayRows, 'for');
+  const awayAgainstMean = shrink(awayRows, 'against');
+  const expectedHome = (homeForMean + awayAgainstMean) / 2;
+  const expectedAway = (awayForMean + homeAgainstMean) / 2;
+  const expectedTotal = expectedHome + expectedAway;
+  const lines = isRed ? [0.5, 1.5] : metric === 'corners'
+    ? [7.5, 8.5, 9.5, 10.5]
+    : [2.5, 3.5, 4.5, 5.5];
+
+  return {
+    available: true,
+    calibrated: false,
+    status: 'experimental',
+    metric,
+    model: 'league-team-shrunk-poisson-v1',
+    expectedTotal: Math.round(expectedTotal * 100) / 100,
+    expectedHome: Math.round(expectedHome * 100) / 100,
+    expectedAway: Math.round(expectedAway * 100) / 100,
+    samples,
+    markets: lines.map(line => {
+      const over = poissonOverProbability(expectedTotal, line);
+      return {
+        line,
+        over: Math.round(over * 1000) / 10,
+        under: Math.round((1 - over) * 1000) / 10
+      };
+    }),
+    notice: 'Bu istatistiksel deneysel tahmindir; geçmiş örneklemle hesaplanır ve henüz bağımsız tahmin geçmişiyle kalibre edilmemiştir.'
+  };
+}
+
+function buildSpecialMarketModels(match, history = resultHistory) {
+  return {
+    corners: buildSpecialMarketModel(match, 'corners', history),
+    yellowCards: buildSpecialMarketModel(match, 'yellowCards', history),
+    redCards: buildSpecialMarketModel(match, 'redCards', history)
+  };
+}
+
 function finishMatch(m) {
   stopPitchLiveStream(m.id);
   // Skor daha önce doğrulanmışsa tekrarlanan FT yanıtını yok say.
@@ -2518,11 +2653,15 @@ function finishMatch(m) {
     matchId: m.id,
     home: m.home,
     away: m.away,
+    league: m.league || '',
     homeScore: m.homeScore,
     awayScore: m.awayScore,
     status: m.status,
-    // Maçın genel istatistikleri maç sonunda tek bir final kaydıdır.
-    statistics: finalStatistics,
+    // Lig bilgisi JSONB içinde saklanır; geçmiş model örnekleri ligden ayrıştırılabilir.
+    statistics: finalStatistics ? {
+      ...finalStatistics,
+      _modelMeta: { league: m.league || '', capturedAt: now() }
+    } : null,
     events: normalizeMatchEvents(m.events, m),
     finishedAt: now()
   };
@@ -5336,6 +5475,20 @@ app.get('/api/matches/:matchId/details', async (req, res) => {
   }
 });
 
+app.get('/api/special-markets/:matchId', (req, res) => {
+  const id = String(req.params.matchId);
+  const match = matches.get(id);
+  if (!match) {
+    return res.status(404).json({ success: false, error: 'Maç bulunamadı.' });
+  }
+  res.json({
+    success: true,
+    matchId: id,
+    updatedAt: now(),
+    models: buildSpecialMarketModels(match)
+  });
+});
+
 app.get('/api/analysis/:matchId', (req, res) => {
   const id = String(req.params.matchId);
   const match = matches.get(id);
@@ -5562,6 +5715,9 @@ module.exports = {
   resolveHalfTimePredictions,
   totalGoals,
   finishMatch,
+  buildSpecialMarketModel,
+  buildSpecialMarketModels,
+  resultHistory,
   predictionHistory,
   lastSnapshot,
   refreshFixtures,
