@@ -3,6 +3,7 @@
 const express = require('express');
 const cors = require('cors');
 const crypto = require('crypto');
+const { shouldPruneMissingFixture } = require('./fixture-retention');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
@@ -4155,8 +4156,11 @@ async function refreshFixtures() {
   if (failures.length === 0) {
     for (const [id, match] of matches) {
       const kickoff = startOf(match);
-      const expired = !isLive(match) && kickoff != null &&
-        Date.now() - kickoff > 5 * 60 * 60 * 1000;
+      const expired = shouldPruneMissingFixture({
+        live: isLive(match),
+        kickoffMs: kickoff,
+        nowMs: Date.now()
+      });
 
       if (expired) {
         matches.delete(id);
