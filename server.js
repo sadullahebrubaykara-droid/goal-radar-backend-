@@ -3,10 +3,12 @@
 const express = require('express');
 const cors = require('cors');
 const crypto = require('crypto');
+const { firebaseProjectId, verifyFirebaseIdToken } = require('./firebase-id-token');
+const { normalizeFollowAlertPreferences, marketProbability, crossedThresholds, describeMarket } = require('./follow-alerts');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
-const BUILD_ID = 'gp-2026-12-19-confidence-gate-v1';
+const BUILD_ID = 'gp-2026-12-19-user-follow-alerts-v1';
 const API_KEY = String(env.PITCHAPI_KEY || env.PITCHAPI_API_KEY || '').trim();
 const API_BASE = 'https://api.pitchapi.dev/v1'; // PitchAPI'nin resmi v1 adresi; Render ortam değişkenindeki hatalı base URL 404 üretmesin.
 const GOAL_API_KEY = String(env.GOAL_API_KEY || '').trim();
@@ -65,6 +67,8 @@ const predictionHistory = [];
 const resultHistory = [];
 const notificationEvents = [];
 const notificationTokens = new Map();
+const followAlertCheckAt = new Map();
+const followAlertPreviousProbabilities = new Map();
 const lastScore = new Map();
 const lastSnapshot = new Map();
 const halfTimeGoals = new Map();
@@ -2958,10 +2962,14 @@ function finishMatch(m) {
 }
 
 async function getFirebaseAccessToken() {
-  const raw = String(env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
+  let raw = String(env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
+  if (!raw && env.FIREBASE_SERVICE_ACCOUNT_JSON_BASE64) {
+    raw = Buffer.from(String(env.FIREBASE_SERVICE_ACCOUNT_JSON_BASE64), 'base64').toString('utf8');
+  }
   if (!raw) return null;
 
   const serviceAccount = JSON.parse(raw);
+  serviceAccount.project_id = String(serviceAccount.project_id || env.FIREBASE_PROJECT_ID || '').trim();
   if (!serviceAccount.client_email || !serviceAccount.private_key || !serviceAccount.project_id) {
     throw new Error('Firebase service account JSON eksik alan içeriyor.');
   }
@@ -3123,6 +3131,170 @@ async function sendPushNotification(title, body, data = {}) {
   }
 
   return { sent, registered: notificationTokens.size };
+}
+
+
+async function sendFollowAlertToUser(userId, match, marketKey, threshold, probability) {
+  if (!supabaseConfigured()) return { sent: 0 };
+  if (fcmNotificationCooldownUntil > Date.now()) return { sent: 0, reason: 'fcm_temporarily_paused' };
+  const params = new URLSearchParams({
+    select: 'token',
+    user_id: 'eq.' + userId,
+    enabled: 'eq.true'
+  });
+  const devices = await supabaseRequest('goal_radar_user_notification_devices?' + params.toString());
+  const tokens = [...new Set((devices || []).map(row => String(row.token || '')).filter(Boolean))];
+  if (!tokens.length) return { sent: 0, reason: 'no_registered_device' };
+
+  let auth;
+  try {
+    auth = await getFirebaseAccessToken();
+  } catch (error) {
+    fcmNotificationCooldownUntil = Date.now() + 10 * 60 * 1000;
+    throw error;
+  }
+  if (!auth) return { sent: 0, reason: 'firebase_service_account_missing' };
+
+  const label = describeMarket(marketKey);
+  const home = String(match.home || 'Ev sahibi');
+  const away = String(match.away || 'Deplasman');
+  const title = 'Gol Pusula • Takip Bildirimi';
+  const body = home + ' - ' + away + ': ' + label +
+    ' olasılığı %' + Number(probability).toFixed(1) + ' seviyesine ulaştı.';
+  let sent = 0;
+  for (const token of tokens) {
+    const response = await fetch(
+      'https://fcm.googleapis.com/v1/projects/' + encodeURIComponent(auth.projectId) + '/messages:send',
+      {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer ' + auth.token,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          message: {
+            token,
+            notification: { title, body },
+            data: {
+              type: 'follow_threshold',
+              matchId: String(match.id),
+              marketKey,
+              threshold: String(threshold),
+              probability: String(probability)
+            },
+            android: { priority: 'HIGH' }
+          }
+        }),
+        signal: AbortSignal.timeout(12000)
+      }
+    );
+    const result = await response.json().catch(() => ({}));
+    if (response.ok) {
+      sent += 1;
+    } else {
+      const errorText = JSON.stringify(result);
+      if (response.status === 404 || errorText.includes('UNREGISTERED')) {
+        await supabaseRequest(
+          'goal_radar_user_notification_devices?token=eq.' + encodeURIComponent(token),
+          { method: 'DELETE' }
+        ).catch(() => {});
+      }
+      console.warn('Kullanıcı takip bildirimi gönderilemedi:', response.status, result.error?.status || 'UNKNOWN');
+    }
+  }
+  return { sent };
+}
+
+async function processFollowAlertNotifications(match, analysis) {
+  if (!supabaseConfigured() || !match?.id || !isLive(match) ||
+      match.providerStale === true || analysis?.dataFreshness !== 'current') return;
+  const currentTime = Date.now();
+  const previousCheck = followAlertCheckAt.get(match.id) || 0;
+  if (currentTime - previousCheck < 12000) return;
+  followAlertCheckAt.set(match.id, currentTime);
+
+  const params = new URLSearchParams({
+    select: 'user_id,match_id,market_keys,thresholds',
+    match_id: 'eq.' + String(match.id),
+    enabled: 'eq.true'
+  });
+  const preferences = await supabaseRequest('goal_radar_follow_alert_preferences?' + params.toString());
+  if (!preferences?.length) return;
+
+  const candidates = [];
+  const transitions = new Map();
+  const subscribedMarkets = new Set(
+    preferences.flatMap(preference => Array.isArray(preference.market_keys) ? preference.market_keys : [])
+  );
+  for (const marketKey of subscribedMarkets) {
+    const probability = marketProbability(analysis, marketKey);
+    if (probability == null) continue;
+    const stateKey = String(match.id) + ':' + marketKey;
+    const previous = followAlertPreviousProbabilities.get(stateKey);
+    followAlertPreviousProbabilities.set(stateKey, probability);
+    transitions.set(marketKey, {
+      probability,
+      crossed: previous == null ? [] : crossedThresholds(
+        previous, probability, [65, 70, 75, 80, 85, 90, 95]
+      )
+    });
+  }
+
+  for (const preference of preferences) {
+    const userId = String(preference.user_id || '');
+    if (!userId) continue;
+    const selectedThresholds = (preference.thresholds || []).map(Number);
+    for (const marketKey of preference.market_keys || []) {
+      const transition = transitions.get(marketKey);
+      if (!transition || !transition.crossed.length) continue;
+      for (const threshold of transition.crossed) {
+        if (selectedThresholds.includes(threshold)) {
+          candidates.push({
+            userId, marketKey, threshold, probability: transition.probability
+          });
+        }
+      }
+    }
+  }
+
+  for (const candidate of candidates) {
+    const lookup = new URLSearchParams({
+      select: 'user_id',
+      user_id: 'eq.' + candidate.userId,
+      match_id: 'eq.' + String(match.id),
+      market_key: 'eq.' + candidate.marketKey,
+      threshold: 'eq.' + String(candidate.threshold),
+      limit: '1'
+    });
+    const prior = await supabaseRequest('goal_radar_follow_alert_deliveries?' + lookup.toString());
+    if (prior?.length) continue;
+    const result = await sendFollowAlertToUser(
+      candidate.userId, match, candidate.marketKey, candidate.threshold, candidate.probability
+    );
+    if (result.sent > 0) {
+      await supabaseRequest('goal_radar_follow_alert_deliveries', {
+        method: 'POST',
+        body: [{
+          user_id: candidate.userId,
+          match_id: String(match.id),
+          market_key: candidate.marketKey,
+          threshold: candidate.threshold,
+          probability: candidate.probability,
+          created_at: now()
+        }],
+        prefer: 'resolution=ignore-duplicates,return=minimal'
+      });
+      pushBounded(notificationEvents, {
+        type: 'follow_threshold',
+        matchId: String(match.id),
+        marketKey: candidate.marketKey,
+        threshold: candidate.threshold,
+        probability: candidate.probability,
+        sent: result.sent,
+        createdAt: now()
+      }, 1000);
+    }
+  }
 }
 
 async function analyze(m, live) {
@@ -3299,6 +3471,9 @@ async function analyze(m, live) {
   };
 
   analyses.set(m.id, analysis);
+  processFollowAlertNotifications(m, analysis).catch(error => {
+    console.warn('Takip bildirimi işlenemedi:', error.message);
+  });
 
   if (goals != null) {
     lastScore.set(m.id, goals);
@@ -4473,6 +4648,20 @@ async function refreshLive() {
   }
 }
 
+async function requireFirebaseUser(req, res, next) {
+  try {
+    const authorization = String(req.get('authorization') || '');
+    const match = /^Bearer\s+(.+)$/i.exec(authorization);
+    if (!match) return res.status(401).json({ success: false, error: 'Firebase oturumu gerekli.' });
+    const projectId = firebaseProjectId(env);
+    if (!projectId) return res.status(503).json({ success: false, error: 'Firebase proje kimliği sunucuda yapılandırılmamış.' });
+    req.firebaseUser = await verifyFirebaseIdToken(match[1].trim(), projectId);
+    return next();
+  } catch (error) {
+    return res.status(401).json({ success: false, error: 'Firebase oturumu doğrulanamadı.' });
+  }
+}
+
 function requireAdmin(req, res, next) {
   if (!ADMIN_KEY) {
     return res.status(503).json({
@@ -4506,8 +4695,8 @@ app.use(cors({
     if (!origin || allowedCorsOrigins.includes(origin)) return callback(null, true);
     return callback(null, false);
   },
-  methods: ['GET', 'POST', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'X-API-Key'],
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'X-API-Key', 'Authorization'],
   maxAge: 600,
   optionsSuccessStatus: 204
 }));
@@ -5216,6 +5405,101 @@ app.post('/api/support', async (req, res) => {
       success: false,
       error: 'Destek talebi şu anda kaydedilemedi.'
     });
+  }
+});
+
+app.get('/api/notifications/follow-preferences', requireFirebaseUser, async (req, res) => {
+  const matchId = String(req.query.matchId || '').trim();
+  if (!matchId || matchId.length > 160) {
+    return res.status(400).json({ success: false, error: 'Geçerli bir maç kimliği gerekli.' });
+  }
+  if (!supabaseConfigured()) {
+    return res.status(503).json({ success: false, error: 'Bildirim tercihleri veritabanı yapılandırılmamış.' });
+  }
+  try {
+    const rows = await supabaseRequest(
+      'goal_radar_follow_alert_preferences?select=match_id,market_keys,thresholds,enabled,updated_at' +
+      '&user_id=eq.' + encodeURIComponent(req.firebaseUser.sub) +
+      '&match_id=eq.' + encodeURIComponent(matchId) + '&limit=1'
+    );
+    return res.json({ success: true, preference: rows?.[0] || null });
+  } catch (error) {
+    return res.status(502).json({ success: false, error: 'Bildirim tercihleri okunamadı.' });
+  }
+});
+
+app.put('/api/notifications/follow-preferences', requireFirebaseUser, async (req, res) => {
+  const normalized = normalizeFollowAlertPreferences(req.body || {});
+  if (!normalized.valid) {
+    return res.status(400).json({ success: false, error: normalized.error });
+  }
+  if (!supabaseConfigured()) {
+    return res.status(503).json({ success: false, error: 'Bildirim tercihleri veritabanı yapılandırılmamış.' });
+  }
+  try {
+    const row = {
+      user_id: req.firebaseUser.sub,
+      ...normalized.value,
+      updated_at: now()
+    };
+    const rows = await supabaseRequest(
+      'goal_radar_follow_alert_preferences?on_conflict=user_id,match_id',
+      {
+        method: 'POST',
+        body: [row],
+        prefer: 'resolution=merge-duplicates,return=representation'
+      }
+    );
+    return res.json({ success: true, preference: rows?.[0] || row });
+  } catch (error) {
+    console.error('Takip bildirimi tercihi kaydedilemedi:', error.message);
+    return res.status(502).json({ success: false, error: 'Bildirim tercihi kaydedilemedi.' });
+  }
+});
+
+app.post('/api/notifications/device', requireFirebaseUser, async (req, res) => {
+  const token = String(req.body?.token || '').trim();
+  if (!token || token.length < 40 || token.length > 4096) {
+    return res.status(400).json({ success: false, error: 'Geçersiz Firebase cihaz tokenı.' });
+  }
+  if (!supabaseConfigured()) {
+    return res.status(503).json({ success: false, error: 'Cihaz kayıt veritabanı yapılandırılmamış.' });
+  }
+  try {
+    const row = {
+      token,
+      user_id: req.firebaseUser.sub,
+      enabled: req.body?.enabled !== false,
+      updated_at: now()
+    };
+    await supabaseRequest('goal_radar_user_notification_devices?on_conflict=token', {
+      method: 'POST',
+      body: [row],
+      prefer: 'resolution=merge-duplicates,return=minimal'
+    });
+    return res.json({ success: true, registered: true, enabled: row.enabled });
+  } catch (error) {
+    return res.status(502).json({ success: false, error: 'Cihaz bildirimi kaydedilemedi.' });
+  }
+});
+
+app.delete('/api/notifications/device', requireFirebaseUser, async (req, res) => {
+  const token = String(req.body?.token || '').trim();
+  if (!token || token.length < 40 || token.length > 4096) {
+    return res.status(400).json({ success: false, error: 'Geçersiz Firebase cihaz tokenı.' });
+  }
+  if (!supabaseConfigured()) {
+    return res.status(503).json({ success: false, error: 'Cihaz kayıt veritabanı yapılandırılmamış.' });
+  }
+  try {
+    await supabaseRequest(
+      'goal_radar_user_notification_devices?user_id=eq.' +
+      encodeURIComponent(req.firebaseUser.sub) + '&token=eq.' + encodeURIComponent(token),
+      { method: 'DELETE' }
+    );
+    return res.json({ success: true, unregistered: true });
+  } catch (error) {
+    return res.status(502).json({ success: false, error: 'Cihaz kaydı silinemedi.' });
   }
 });
 
