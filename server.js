@@ -3784,11 +3784,35 @@ function requireAdmin(req, res, next) {
 const app = express();
 
 app.set('trust proxy', 1);
-app.use(cors());
+
+// Native Android clients do not need browser CORS. Browser access is limited
+// to explicitly configured origins; same-origin dashboard requests keep working.
+const allowedCorsOrigins = String(env.CORS_ORIGINS || '')
+  .split(',')
+  .map(origin => origin.trim())
+  .filter(Boolean);
+app.use(cors({
+  origin(origin, callback) {
+    if (!origin || allowedCorsOrigins.includes(origin)) return callback(null, true);
+    return callback(null, false);
+  },
+  methods: ['GET', 'POST', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'X-API-Key'],
+  maxAge: 600,
+  optionsSuccessStatus: 204
+}));
 app.use(express.json({ limit: '16kb' }));
 
 app.use((req, res, next) => {
-  res.set('Cache-Control', 'no-store');
+  res.set({
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+    'Cross-Origin-Resource-Policy': 'same-site',
+    'Strict-Transport-Security': 'max-age=31536000; includeSubDomains'
+  });
   next();
 });
 
