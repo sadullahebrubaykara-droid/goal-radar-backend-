@@ -1461,7 +1461,7 @@ function eventAdjustedMetricValue(metric, value, stats, side = null) {
     if (direct != null) return direct;
     const home = read(key, 'Home');
     const away = read(key, 'Away');
-    return home != null && away != null ? home + away : (home ?? away);
+    return home != null && away != null ? home + away : null;
   };
   let adjusted = Number(value);
   if (metric === 'dangerousAttacks') {
