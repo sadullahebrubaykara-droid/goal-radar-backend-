@@ -1992,9 +1992,9 @@ function wilsonLowerBound(successes, samples, z = 1.96) {
   return Math.max(0, (center - margin) / denominator);
 }
 
-function calibratePrediction(pred, predictionType, league = null) {
+function calibratePrediction(pred, predictionType, league = null, goalsAtSnapshot = 0) {
   if (!pred?.available) return pred;
-  const predictionPhase = Number(pred.predictionGoalsAtSnapshot ?? 0) > 0
+  const predictionPhase = Number(goalsAtSnapshot || 0) > 0
     ? 'post_goal' : 'pre_goal';
   const resolved = predictionHistory.filter(row =>
     row.predictionType === predictionType &&
@@ -2927,7 +2927,7 @@ async function analyze(m, live) {
     ? unavailable('Canlı istatistik verisi güncel değil; kalan maç tahmini bekletildi.')
     : predictRemainingMatch(currentMatchStats, m);
   const remainingMatch = calibratePrediction(
-    remainingRaw, 'remaining_match', m.league
+    remainingRaw, 'remaining_match', m.league, totalGoals(m) ?? 0
   );
   const firstHalfStats = marketStatsForHalf(sources, m, 1);
   const secondHalfStats = marketStatsForHalf(sources, m, 2);
@@ -2943,14 +2943,14 @@ async function analyze(m, live) {
     : closedMarket(half === 0 ? 'İkinci yarı başlamadı.' : 'İkinci yarı verisi bekleniyor.');
 
   const calibratedFirstHalf = enforceMarketCoherence({
-    total: calibratePrediction(firstMarkets.total, 'first_half_total', m.league),
-    home: calibratePrediction(firstMarkets.home, 'first_half_home', m.league),
-    away: calibratePrediction(firstMarkets.away, 'first_half_away', m.league)
+    total: calibratePrediction(firstMarkets.total, 'first_half_total', m.league, totalGoals(m) ?? 0),
+    home: calibratePrediction(firstMarkets.home, 'first_half_home', m.league, totalGoals(m) ?? 0),
+    away: calibratePrediction(firstMarkets.away, 'first_half_away', m.league, totalGoals(m) ?? 0)
   });
   const calibratedSecondHalf = enforceMarketCoherence({
-    total: calibratePrediction(secondMarkets.total, 'second_half_total', m.league),
-    home: calibratePrediction(secondMarkets.home, 'second_half_home', m.league),
-    away: calibratePrediction(secondMarkets.away, 'second_half_away', m.league)
+    total: calibratePrediction(secondMarkets.total, 'second_half_total', m.league, Math.max(0, (totalGoals(m) ?? 0) - (halfTimeScores.get(m.id)?.total ?? (totalGoals(m) ?? 0)))),
+    home: calibratePrediction(secondMarkets.home, 'second_half_home', m.league, Math.max(0, Number(m.homeScore || 0) - (halfTimeScores.get(m.id)?.home ?? Number(m.homeScore || 0)))),
+    away: calibratePrediction(secondMarkets.away, 'second_half_away', m.league, Math.max(0, Number(m.awayScore || 0) - (halfTimeScores.get(m.id)?.away ?? Number(m.awayScore || 0)))
   });
 
   const goals = totalGoals(m);
