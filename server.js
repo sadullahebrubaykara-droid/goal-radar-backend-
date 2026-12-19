@@ -182,6 +182,7 @@ function snapshotToDatabase(row) {
     added_minute: row.addedMinute,
     score: row.score,
     goals_so_far: row.goalsSoFar,
+    prediction_phase: row.predictionPhase || (Number(row.goalsSoFar || 0) > 0 ? 'post_goal' : 'pre_goal'),
     probability: row.probability,
     outcome: row.outcome,
     created_at: row.createdAt,
@@ -202,6 +203,8 @@ function snapshotFromDatabase(row) {
     addedMinute: row.added_minute,
     score: row.score,
     goalsSoFar: row.goals_so_far,
+    predictionPhase: row.prediction_phase ||
+      (Number(row.goals_so_far || 0) > 0 ? 'post_goal' : 'pre_goal'),
     probability: Number(row.probability),
     outcome: row.outcome,
     createdAt: row.created_at,
