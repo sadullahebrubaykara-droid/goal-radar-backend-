@@ -20,6 +20,7 @@ create table if not exists public.goal_radar_prediction_snapshots (
   added_minute integer,
   score text,
   goals_so_far integer not null default 0,
+  prediction_phase text not null default 'pre_goal' check (prediction_phase in ('pre_goal', 'post_goal')),
   probability numeric(5,2) not null check (probability >= 0 and probability <= 100),
   outcome boolean,
   created_at timestamptz not null default now(),
