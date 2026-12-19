@@ -150,3 +150,27 @@ test('recognized PitchAPI stats remain usable while inside the fresh cache windo
   assert.equal(cached.statsStale, undefined);
   assert.equal(freshStatsSources([cached]).length, 1);
 });
+
+
+test('PitchAPI nested values normalize corners and both card types for goal context', () => {
+  const payload = {
+    data: {
+      match: {
+        stats: [
+          { type: { key: 'corner_kicks' }, home: { value: '6' }, away: { value: '3' } },
+          { type: { key: 'yellow_cards' }, home: { value: '2' }, away: { value: '1' } },
+          { type: { key: 'red_cards' }, home: { value: '0' }, away: { value: '1' } }
+        ]
+      }
+    }
+  };
+
+  const stats = summarizeMatchStats([payload], match);
+  assert.equal(stats.cornersHome, 6);
+  assert.equal(stats.cornersAway, 3);
+  assert.equal(stats.corners, 9);
+  assert.equal(stats.yellowCardsHome, 2);
+  assert.equal(stats.yellowCardsAway, 1);
+  assert.equal(stats.redCardsHome, 0);
+  assert.equal(stats.redCardsAway, 1);
+});
