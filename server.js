@@ -52,6 +52,9 @@ const LIVE = [
 ];
 
 const matches = new Map();
+// A single contradictory terminal response must not remove a match that was
+// already confirmed live. Require repeated, stable terminal confirmation.
+const terminalStatusChecks = new Map();
 // Reserve most of the daily quota for fixtures and statistics.
 // Live snapshots are capped at six/minute; the global request gap applies to all PitchAPI calls.
 const liveRequestTimestamps = [];
@@ -3683,9 +3686,33 @@ async function refreshLive() {
         };
 
         if (isOver(next)) {
+          if (alreadyLive) {
+            const terminalStatus = norm(next.status);
+            const previousCheck = terminalStatusChecks.get(previous.id);
+            const sameStatus = previousCheck?.status === terminalStatus;
+            const check = sameStatus
+              ? { ...previousCheck, count: previousCheck.count + 1 }
+              : { status: terminalStatus, count: 1, firstAt: Date.now() };
+            terminalStatusChecks.set(previous.id, check);
+
+            // Keep the last known live fixture and its analysis while the
+            // provider's terminal status is being verified. Require at least
+            // two matching responses spanning 15 seconds; transient FT/status
+            // glitches therefore cannot make a live match vanish and reappear.
+            if (check.count < 2 || Date.now() - check.firstAt < 15000) {
+              matches.set(previous.id, {
+                ...previous,
+                lastProviderCheckAt: now(),
+                terminalStatusPending: terminalStatus
+              });
+              continue;
+            }
+          }
+          terminalStatusChecks.delete(previous.id);
           finishMatch(next);
           continue;
         }
+        terminalStatusChecks.delete(previous.id);
 
         if (live?.stale === true) {
           // Maç özeti başladı diyorsa canlı statüyü kaybetme; son snapshot
