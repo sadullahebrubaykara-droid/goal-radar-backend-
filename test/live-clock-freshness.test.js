@@ -4,7 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   MAX_CLOCK_EXTRAPOLATION_MS,
-  resolveClockTimestamp
+  resolveClockTimestamp,
+  applyEstimatedClock
 } = require('../live-clock');
 
 test('anchors the clock to fetched_at rather than receipt time', () => {
@@ -38,4 +39,32 @@ test('rejects a future provider timestamp', () => {
 
 test('bounds local clock extrapolation to three minutes', () => {
   assert.equal(MAX_CLOCK_EXTRAPOLATION_MS, 180000);
+});
+
+test('uses the same extrapolated live minute for notification analysis as the match list', () => {
+  const currentTime = Date.parse('2026-12-20T12:00:00.000Z');
+  const match = {
+    live: true,
+    status: '2h',
+    minute: 79,
+    addedMinute: 0,
+    clockAnchorMinute: 79,
+    clockAnchorAddedMinute: 0,
+    clockUpdatedAt: '2026-12-20T11:58:00.000Z'
+  };
+  const view = applyEstimatedClock(match, currentTime);
+  assert.equal(view.minute, 81);
+  assert.equal(view.clockEstimated, true);
+});
+
+test('does not extrapolate a halftime clock', () => {
+  const currentTime = Date.parse('2026-12-20T12:02:00.000Z');
+  const match = {
+    live: true,
+    status: 'HT',
+    minute: 45,
+    clockAnchorMinute: 45,
+    clockUpdatedAt: '2026-12-20T12:00:00.000Z'
+  };
+  assert.equal(applyEstimatedClock(match, currentTime).minute, 45);
 });
