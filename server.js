@@ -3529,14 +3529,14 @@ async function fetchGoalApiStats(match) {
   // GOAL API can publish statistics after kickoff. Retry empty responses
   // every minute; keep successful results cached for 30 minutes.
   if (cached && Date.now() - cached.at < (cached.data?.stats?.length ? 30 * 60 * 1000 : 60 * 1000)) {
-    return cached.data?.stats?.length ? markCachedStatsFresh(cached.data, cached.at) : cached.data;
+    return cached.data?.stats?.length ? markCachedStatsStale(cached.data, cached.at) : cached.data;
   }
   // GOAL API free allowance is reserved primarily for live fixtures and
   // team detail requests. Stats are supplemental and capped per day.
   if (goalApiStatsCalls >= 150) {
     providerStatus.goalStats = 'daily_cap';
     return cached?.data?.stats?.length
-      ? markCachedStatsFresh(cached.data, cached.at)
+      ? markCachedStatsStale(cached.data, cached.at)
       : null;
   }
   goalApiStatsCalls++;
@@ -3556,7 +3556,7 @@ async function fetchGoalApiStats(match) {
     providerStatus.goalStatsError = error.message;
     console.warn('GOAL API maç istatistiği alınamadı:', providerId, error.message);
     return cached?.data?.stats?.length
-      ? markCachedStatsFresh(cached.data, cached.at)
+      ? markCachedStatsStale(cached.data, cached.at)
       : null;
   }
 }
@@ -3608,12 +3608,12 @@ async function fetchSportApiStats(match) {
   // Positive cache: 15 min. Negative cache: 60 sec, so stats published
   // after kickoff are retried without repeatedly spending the daily quota.
   if (cached && Date.now() - cached.at < (cached.data ? 15 * 60 * 1000 : 60 * 1000)) {
-    return cached.data ? markCachedStatsFresh(cached.data, cached.at) : null;
+    return cached.data ? markCachedStatsStale(cached.data, cached.at) : null;
   }
   // SportAPI free allowance: 1,000/day and 7,000/month. Reserve requests
   // for fixture refresh and avoid rapid polling of the stats endpoint.
   if (sportApiStatsCalls >= 500) {
-    return cached?.data ? markCachedStatsFresh(cached.data, cached.at) : null;
+    return cached?.data ? markCachedStatsStale(cached.data, cached.at) : null;
   }
   sportApiStatsCalls++;
   try {
