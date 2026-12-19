@@ -32,7 +32,7 @@ async function loadCertificates(fetchImpl, now) {
     throw new Error('Firebase signing certificates are empty');
   }
   const cacheControl = response.headers?.get?.('cache-control') || '';
-  const maxAge = Number((cacheControl.match(/max-age=(\\d+)/i) || [])[1] || 3600);
+  const maxAge = Number((cacheControl.match(/max-age=(\d+)/i) || [])[1] || 3600);
   cachedCertificates = certificates;
   certificatesExpireAt = now + Math.max(60, Math.min(maxAge, 86400)) * 1000;
   return certificates;
