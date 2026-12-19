@@ -7,7 +7,7 @@ const { resolveClockTimestamp, applyEstimatedClock } = require('./live-clock');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
-const BUILD_ID = 'gp-2026-12-20-pitchapi-clock-freshness-v1';
+const BUILD_ID = 'gp-2026-12-20-notification-clock-alignment-v1';
 const API_KEY = String(env.PITCHAPI_KEY || env.PITCHAPI_API_KEY || '').trim();
 const API_BASE = 'https://api.pitchapi.dev/v1'; // PitchAPI'nin resmi v1 adresi; Render ortam değişkenindeki hatalı base URL 404 üretmesin.
 const GOAL_API_KEY = String(env.GOAL_API_KEY || '').trim();
