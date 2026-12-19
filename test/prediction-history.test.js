@@ -2021,3 +2021,40 @@ test('kalibrasyon sonrası tutarlı takım pazarları gereksiz yere değiştiril
   assert.equal(markets.away.coherenceAdjusted, false);
   assert.equal(markets.jointOutcomes.totalPercent, 100);
 });
+
+
+test('90 üzeri güven etiketi yeterli bağımsız sonuç ve Wilson alt sınırı olmadan doğrulanmaz', () => {
+  const { performanceSummary } = require('../server');
+  const rows = Array.from({ length: 100 }, (_, index) => ({
+    matchId: 'confidence-band-' + index,
+    predictionType: 'first_half_total',
+    probability: 95,
+    outcome: index < 95,
+    minute: 20,
+    createdAt: '2026-12-19T10:20:00.000Z'
+  }));
+  const summary = performanceSummary(rows);
+  const band = summary.confidenceBands.find(item => item.range === '90-100');
+  assert.equal(band.count, 100);
+  assert.equal(band.correct, 95);
+  assert.equal(band.observed_accuracy, 95);
+  assert.ok(band.lower_95_confidence_bound < 90);
+  assert.equal(band.verified_90, false);
+  assert.equal(summary.verified90, false);
+});
+
+test('90 doğruluk doğrulaması tekrarlı anlık görüntüleri bağımsız maç gibi saymaz', () => {
+  const { performanceSummary } = require('../server');
+  const rows = Array.from({ length: 140 }, (_, index) => ({
+    matchId: 'same-confidence-match',
+    predictionType: 'first_half_total',
+    probability: 95,
+    outcome: true,
+    minute: index,
+    createdAt: new Date(Date.UTC(2026, 11, 19, 10, index)).toISOString()
+  }));
+  const summary = performanceSummary(rows);
+  assert.equal(summary.count, 1);
+  assert.equal(summary.confidenceBands.find(item => item.range === '90-100').count, 1);
+  assert.equal(summary.verified90, false);
+});
