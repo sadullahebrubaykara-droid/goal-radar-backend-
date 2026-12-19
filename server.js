@@ -3387,12 +3387,20 @@ async function refreshFixtures() {
   }
 
   for (const match of found.values()) {
+    let old = matches.get(match.id);
+
+    // A fixture refresh can briefly report a false terminal status for a
+    // match that the live feed has already confirmed as in progress.
+    // Do not remove that live match based on the fixture list alone:
+    // refreshLive polls the live endpoint and will confirm the real finish.
     if (isOver(match)) {
+      if (old && isLive(old)) {
+        console.warn('Canlı maç için fikstür bitiş bilgisi ertelendi:', match.id, match.status);
+        continue;
+      }
       finishMatch(match);
       continue;
     }
-
-    let old = matches.get(match.id);
     if (!old) {
       const duplicate = [...matches.values()].find(candidate => {
         if (!candidate.backupOnly || !sameFixtureTeams(candidate, match)) return false;
