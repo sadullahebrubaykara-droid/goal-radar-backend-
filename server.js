@@ -29,7 +29,7 @@ const PREMATCH_MS = 900000;
 // her maçın dakikasını dakikalarca geriden getiriyordu. Sağlayıcı hesabının
 // güncel plan limiti esas alınır; canlı akışlarda gereksiz yapay bekleme yoktur.
 const REQUEST_GAP_MS = 500;
-const LIVE_REQUESTS_PER_MINUTE = 120;
+const LIVE_REQUESTS_PER_MINUTE = 600;
 let pitchApiCallsDay = new Date().toISOString().slice(0, 10);
 let pitchApiCallsToday = 0;
 const HISTORY_LIMIT = 5000;
@@ -611,8 +611,27 @@ async function pitchStreamRequest(path, signal) {
         Date.now() + retrySeconds(response.headers.get('retry-after')) * 1000;
     }
     if (!response.ok || !response.body) {
-      const error = new Error('PitchAPI SSE HTTP ' + response.status);
+      let details = null;
+      try {
+        const raw = await response.text();
+        const parsed = JSON.parse(raw);
+        details = parsed?.error || parsed;
+      } catch (_) {}
+      const code = details?.code || '';
+      const message = details?.message || '';
+      const requestId = details?.request_id || details?.requestId || '';
+      const error = new Error([
+        'PitchAPI SSE HTTP ' + response.status,
+        code,
+        message,
+        requestId ? 'request_id=' + requestId : ''
+      ].filter(Boolean).join(' | '));
       error.status = response.status;
+      error.code = code;
+      error.requestId = requestId;
+      error.retryAfter = response.headers.get('retry-after');
+      error.quotaLimit = response.headers.get('x-quota-limit');
+      error.quotaRemaining = response.headers.get('x-quota-remaining');
       throw error;
     }
     return response;
@@ -646,7 +665,10 @@ function ensurePitchLiveStream(matchId) {
   const stream = {
     controller: new AbortController(),
     connected: false,
+    connecting: false,
     ended: false,
+    startedAt: Date.now(),
+    lastConnectAt: 0,
     lastEventAt: 0,
     lastSnapshot: null,
     sequence: 0,
@@ -667,10 +689,13 @@ async function pumpPitchLiveStream(matchId, stream) {
         : null);
     if (!match || !isLive(match) || !pitchProviderId) break;
     try {
+      stream.connecting = true;
+      stream.lastConnectAt = Date.now();
       const response = await pitchStreamRequest(
         '/matches/' + enc(pitchProviderId) + '/live/stream',
         stream.controller.signal
       );
+      stream.connecting = false;
       stream.connected = true;
       stream.retryMs = 3000;
       const reader = response.body.getReader();
@@ -717,6 +742,7 @@ async function pumpPitchLiveStream(matchId, stream) {
       stream.connected = false;
       if (stream.ended) break;
     } catch (error) {
+      stream.connecting = false;
       stream.connected = false;
       if (stream.controller.signal.aborted) break;
       if (error.name !== 'AbortError') {
@@ -745,6 +771,12 @@ function takePitchLiveSnapshot(matchId) {
     return { snapshot: stream.lastSnapshot, waiting: false };
   }
   const eventAge = Date.now() - stream.lastEventAt;
+  const connectAge = Date.now() - (stream.lastConnectAt || stream.startedAt);
+  // SSE ilk snapshot olayını beklerken aynı maç için REST /live isteği
+  // gönderme. Bu, her canlı maçta gereksiz çift istek ve 429 riskini azaltır.
+  if ((stream.connecting || (stream.connected && stream.lastEventAt === 0)) && connectAge < 30000) {
+    return { snapshot: null, waiting: true };
+  }
   if (stream.connected && stream.lastEventAt > 0 && eventAge < 25000) {
     return { snapshot: null, waiting: true };
   }
@@ -761,7 +793,9 @@ function livePollInterval(activeLiveCount) {
   const count = Math.max(1, Math.floor(Number(activeLiveCount) || 1));
   // Her maç yaklaşık 10 saniyede bir ele alınır; SSE snapshot varsa
   // doğrudan o kullanılır, akış yoksa REST snapshot yedeği devreye girer.
-  return Math.max(5000, Math.ceil(count / LIVE_REQUESTS_PER_MINUTE * 60000));
+  // PitchAPI Pro live snapshot kotası 600/dk; yine de dokümante edilen
+  // en az 10 saniyelik maç başı aralığın altına inme.
+  return Math.max(10000, Math.ceil(count / LIVE_REQUESTS_PER_MINUTE * 60000));
 }
 
 function parseClock(value) {
