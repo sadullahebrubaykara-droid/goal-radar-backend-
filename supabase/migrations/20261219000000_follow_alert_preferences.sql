@@ -46,3 +46,8 @@ revoke all on public.goal_radar_follow_alert_deliveries from anon, authenticated
 grant all on public.goal_radar_follow_alert_preferences to service_role;
 grant all on public.goal_radar_user_notification_devices to service_role;
 grant all on public.goal_radar_follow_alert_deliveries to service_role;
+
+create index if not exists goal_radar_follow_alert_preferences_match_enabled_idx
+  on public.goal_radar_follow_alert_preferences (match_id, enabled);
+create index if not exists goal_radar_user_notification_devices_user_enabled_idx
+  on public.goal_radar_user_notification_devices (user_id, enabled);
