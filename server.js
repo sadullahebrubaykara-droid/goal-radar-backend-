@@ -3830,19 +3830,23 @@ function matchView(m) {
         const secondHalf = status.includes('second') || status === '2h' ||
           status === '2ndhalf' || baseMinute >= 46;
         if (secondHalf) {
-          if (baseMinute >= 90) {
+          const toStoppage = Math.max(0, 90 - baseMinute);
+          if (baseMinute >= 90 || elapsedMinutes >= toStoppage) {
             view.minute = 90;
-            view.addedMinute = baseAdded + elapsedMinutes;
+            view.addedMinute = baseAdded + Math.max(0, elapsedMinutes - toStoppage);
           } else {
-            view.minute = Math.min(90, baseMinute + elapsedMinutes);
-            view.addedMinute = view.minute === 90 ? baseAdded : 0;
+            view.minute = baseMinute + elapsedMinutes;
+            view.addedMinute = 0;
           }
-        } else if (baseMinute >= 45) {
-          view.minute = 45;
-          view.addedMinute = baseAdded + elapsedMinutes;
         } else {
-          view.minute = Math.min(45, baseMinute + elapsedMinutes);
-          view.addedMinute = view.minute === 45 ? baseAdded : 0;
+          const toStoppage = Math.max(0, 45 - baseMinute);
+          if (baseMinute >= 45 || elapsedMinutes >= toStoppage) {
+            view.minute = 45;
+            view.addedMinute = baseAdded + Math.max(0, elapsedMinutes - toStoppage);
+          } else {
+            view.minute = baseMinute + elapsedMinutes;
+            view.addedMinute = 0;
+          }
         }
         view.clockEstimated = true;
         view.clockAgeMs = clockAge;
