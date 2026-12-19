@@ -2065,3 +2065,84 @@ test('90 doğruluk doğrulaması tekrarlı anlık görüntüleri bağımsız ma�
   assert.equal(summary.confidenceBands.find(item => item.range === '90-100').count, 1);
   assert.equal(summary.verified90, false);
 });
+
+test('korner ve kart modelleri yalnızca yeterli lig ve takım geçmişiyle ayrı olasılık üretir', () => {
+  const { buildSpecialMarketModels } = require('../server');
+  const history = [];
+  for (let index = 0; index < 80; index += 1) {
+    const home = index < 10 ? 'Alpha FC'
+      : index >= 10 && index < 20 ? 'Other ' + index
+        : 'League Home ' + index;
+    const away = index < 10 ? 'League Away ' + index
+      : index >= 10 && index < 20 ? 'Beta FC'
+        : 'League Away ' + index;
+    history.push({
+      matchId: 'special-history-' + index,
+      home,
+      away,
+      league: 'Test League',
+      finishedAt: '2026-12-01T12:00:00.000Z',
+      statistics: {
+        cornersHome: 5,
+        cornersAway: 4,
+        yellowCardsHome: 2,
+        yellowCardsAway: 1,
+        redCardsHome: index < 6 ? 1 : 0,
+        redCardsAway: 0
+      }
+    });
+  }
+
+  const models = buildSpecialMarketModels({
+    home: 'Alpha FC',
+    away: 'Beta FC',
+    league: 'Test League'
+  }, history);
+
+  assert.equal(models.corners.available, true);
+  assert.equal(models.yellowCards.available, true);
+  assert.equal(models.redCards.available, true);
+  assert.equal(models.corners.calibrated, false);
+  assert.equal(models.yellowCards.calibrated, false);
+  assert.equal(models.redCards.calibrated, false);
+  assert.equal(models.corners.samples.league, 80);
+  assert.equal(models.corners.samples.homeTeam, 10);
+  assert.equal(models.corners.samples.awayTeam, 10);
+  for (const model of [models.corners, models.yellowCards, models.redCards]) {
+    assert.ok(model.markets.length > 0);
+    for (const market of model.markets) {
+      assert.ok(market.over >= 0 && market.over <= 100);
+      assert.ok(market.under >= 0 && market.under <= 100);
+      assert.equal(Math.round((market.over + market.under) * 10) / 10, 100);
+    }
+  }
+});
+
+test('korner ve kart modelleri yetersiz geçmişte yüzde uydurmaz', () => {
+  const { buildSpecialMarketModels } = require('../server');
+  const history = Array.from({ length: 12 }, (_, index) => ({
+    matchId: 'thin-special-history-' + index,
+    home: 'Alpha FC',
+    away: 'Beta FC',
+    league: 'Test League',
+    statistics: {
+      cornersHome: 5,
+      cornersAway: 4,
+      yellowCardsHome: 2,
+      yellowCardsAway: 1,
+      redCardsHome: 0,
+      redCardsAway: 0
+    }
+  }));
+  const models = buildSpecialMarketModels({
+    home: 'Alpha FC',
+    away: 'Beta FC',
+    league: 'Test League'
+  }, history);
+
+  for (const model of [models.corners, models.yellowCards, models.redCards]) {
+    assert.equal(model.available, false);
+    assert.deepEqual(model.markets, []);
+    assert.match(model.reason, /örneklemi|olay yok/i);
+  }
+});
