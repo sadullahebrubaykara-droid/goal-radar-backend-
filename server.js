@@ -2243,6 +2243,55 @@ function performanceSummary(history = predictionHistory) {
       threshold_accuracy: Math.round(thresholdCorrect / bucket.length * 1000) / 10
     };
   });
+
+  // Measure the accuracy of the selected side (goal / no goal), not merely
+  // whether the raw "goal" probability crossed 50%. A 95% no-goal forecast
+  // is therefore evaluated as a no-goal success when the outcome is false.
+  const confidenceRows = rows.map(row => {
+    const goalProbability = Number(row.probability);
+    const predictedGoal = goalProbability >= 50;
+    const confidence = Math.max(goalProbability, 100 - goalProbability);
+    const correct = predictedGoal === Boolean(row.outcome);
+    return { confidence, correct };
+  });
+  const confidenceBands = [
+    { min: 60, max: 70, label: '60-69.9' },
+    { min: 70, max: 80, label: '70-79.9' },
+    { min: 80, max: 90, label: '80-89.9' },
+    { min: 90, max: 100.0001, label: '90-100' }
+  ].map(band => {
+    const selected = confidenceRows.filter(row =>
+      row.confidence >= band.min && row.confidence < band.max
+    );
+    const correct = selected.filter(row => row.correct).length;
+    const count = selected.length;
+    const observedAccuracy = count ? correct / count : null;
+    const z = 1.96;
+    const denominator = count ? 1 + (z * z) / count : null;
+    const center = count
+      ? observedAccuracy + (z * z) / (2 * count)
+      : null;
+    const margin = count
+      ? z * Math.sqrt(
+          observedAccuracy * (1 - observedAccuracy) / count +
+          (z * z) / (4 * count * count)
+        )
+      : null;
+    const lower95 = count
+      ? Math.max(0, (center - margin) / denominator) * 100
+      : null;
+    return {
+      range: band.label,
+      count,
+      correct,
+      observed_accuracy: observedAccuracy == null
+        ? null : Math.round(observedAccuracy * 1000) / 10,
+      lower_95_confidence_bound: lower95 == null
+        ? null : Math.round(lower95 * 10) / 10,
+      verified_90: count >= 100 && lower95 >= 0.90
+    };
+  });
+  const ninetyBand = confidenceBands.find(band => band.range === '90-100');
   return {
     count: rows.length,
     resolvedMarkets: rows.length,
@@ -2255,7 +2304,14 @@ function performanceSummary(history = predictionHistory) {
     logLoss: scored.length
       ? scored.reduce((sum, row) => sum + row.logLoss, 0) / scored.length
       : null,
-    buckets
+    buckets,
+    confidenceBands,
+    verified90: Boolean(ninetyBand?.verified_90),
+    confidencePolicy: {
+      minimumSamplesForVerified90: 100,
+      confidenceInterval: 'Wilson 95%',
+      note: '90% doğruluk etiketi ancak 90-100 güven bandında en az 100 bağımsız maç-pazar sonucu ve Wilson alt güven sınırı en az %90 ise doğrulanır.'
+    }
   };
 }
 
