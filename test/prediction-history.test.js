@@ -920,25 +920,14 @@ test('maç geneli korner ve kart verileri ev/deplasman ayrımıyla korunur', () 
 });
 
 
-test('canlı olay düzeltmesi korner ve kart farklarını sınırlı uygular', () => {
+test('korner ve kart etkileri altı kriterin içine alınır, ayrı düzeltme ikinci kez uygulanmaz', () => {
   const { liveEventShareAdjustment } = require('../server');
-
   assert.equal(liveEventShareAdjustment({}), 0);
   assert.equal(liveEventShareAdjustment({
     cornersHome: 10, cornersAway: 0,
     yellowCardsHome: 0, yellowCardsAway: 0,
     redCardsHome: 0, redCardsAway: 0
-  }), 0.04);
-  assert.equal(liveEventShareAdjustment({
-    cornersHome: 0, cornersAway: 0,
-    yellowCardsHome: 1, yellowCardsAway: 0,
-    redCardsHome: 1, redCardsAway: 0
-  }), -0.124);
-  assert.equal(liveEventShareAdjustment({
-    cornersHome: 100, cornersAway: 0,
-    yellowCardsHome: 0, yellowCardsAway: 0,
-    redCardsHome: 0, redCardsAway: 1
-  }), 0.15);
+  }), 0);
 });
 
 
@@ -1001,7 +990,7 @@ test('kalibrasyon yeterli örnekte lig verisini, yetersizde genel veriyi kullan�
   const { calibratePrediction, predictionHistory } = require('../server');
   const originalLength = predictionHistory.length;
   try {
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 100; i++) {
       predictionHistory.push({
         matchId: 'league-cal-' + i,
         league: 'Test Ligi',
@@ -1023,7 +1012,7 @@ test('kalibrasyon yeterli örnekte lig verisini, yetersizde genel veriyi kullan�
       'Test Ligi'
     );
     assert.equal(leagueResult.calibrationScope, 'league');
-    assert.equal(leagueResult.calibrationSamples, 20);
+    assert.equal(leagueResult.calibrationSamples, 100);
     assert.ok(leagueResult.olur > 60);
 
     const globalResult = calibratePrediction(
@@ -1032,7 +1021,7 @@ test('kalibrasyon yeterli örnekte lig verisini, yetersizde genel veriyi kullan�
       'Örneklemi Olmayan Lig'
     );
     assert.equal(globalResult.calibrationScope, 'global');
-    assert.equal(globalResult.calibrationSamples, 40);
+    assert.equal(globalResult.calibrationSamples, 200);
     assert.ok(globalResult.olur < 60);
   } finally {
     predictionHistory.splice(originalLength);
