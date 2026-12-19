@@ -942,6 +942,13 @@ test('canlı olay düzeltmesi korner ve kart farklarını sınırlı uygular', (
 });
 
 
+test('lig gücü düzeltmesi canlı olay düzeltmesinde ikinci kez uygulanmaz', () => {
+  const { liveEventShareAdjustment } = require('../server');
+  assert.equal(liveEventShareAdjustment({
+    leagueStrengthShareAdjustment: 0.04
+  }), 0);
+});
+
 test('lig sıralaması ve son beş formu takım gol payına sınırlı etki eder', () => {
   const { leagueStrengthShareAdjustment } = require('../server');
   const standings = [
