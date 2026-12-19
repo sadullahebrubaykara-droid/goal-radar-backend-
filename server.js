@@ -2138,7 +2138,7 @@ function calibrationSummary() {
   }
   const scored = scoreRows(rows);
   const reliabilityBuckets = [0, 20, 40, 60, 80, 90].map(from => {
-    const upper = from === 90 ? 100 : from + 20;
+    const upper = from === 80 ? 90 : from === 90 ? 100 : from + 20;
     const bucket = scored.filter(row =>
       row.p >= from && (from === 90 ? row.p <= upper : row.p < upper)
     );
@@ -2180,6 +2180,7 @@ function calibrationSummary() {
       : null,
     resolvedMarkets: rows.length,
     byMarket,
+    byPhase,
     brier: overall.brier,
     logLoss: overall.logLoss,
     reliabilityBuckets,
