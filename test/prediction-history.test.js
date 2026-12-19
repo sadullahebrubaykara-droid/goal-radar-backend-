@@ -2146,3 +2146,29 @@ test('korner ve kart modelleri yetersiz geçmişte yüzde uydurmaz', () => {
     assert.match(model.reason, /örneklemi|olay yok/i);
   }
 });
+
+
+test('korner ve kart modelinde null istatistik sıfır sayılmaz', () => {
+  const { buildSpecialMarketModel } = require('../server');
+  const history = Array.from({ length: 40 }, (_, index) => ({
+    matchId: 'null-special-stat-' + index,
+    home: index < 10 ? 'Alpha FC' : 'Other ' + index,
+    away: index >= 10 && index < 20 ? 'Beta FC' : 'Opponent ' + index,
+    league: 'Test League',
+    statistics: {
+      cornersHome: index % 2 === 0 ? null : 5,
+      cornersAway: 4,
+      yellowCardsHome: 2,
+      yellowCardsAway: 1,
+      redCardsHome: 0,
+      redCardsAway: 0
+    }
+  }));
+  const model = buildSpecialMarketModel({
+    home: 'Alpha FC',
+    away: 'Beta FC',
+    league: 'Test League'
+  }, 'corners', history);
+  assert.equal(model.available, false);
+  assert.equal(model.samples.league, 20);
+});
