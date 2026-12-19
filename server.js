@@ -2066,7 +2066,9 @@ function calibratePrediction(pred, predictionType, league = null, goalsAtSnapsho
     calibrationScope: useLeague ? 'league' : 'global',
     calibrationPhase: predictionPhase,
     observedRate: Math.round(observed * 10) / 10,
-    observedRateLower95: Math.round(lowerBound * 10) / 10,\n    highConfidenceSamples: highConfidenceRows.length,\n    highConfidenceLower95: highConfidenceLower95 == null ? null : Math.round(highConfidenceLower95 * 10) / 10,
+    observedRateLower95: Math.round(lowerBound * 10) / 10,
+    highConfidenceSamples: highConfidenceRows.length,
+    highConfidenceLower95: highConfidenceLower95 == null ? null : Math.round(highConfidenceLower95 * 10) / 10,
     calibrationNotice: verified90
       ? 'Bu %90+ güven bandı en az 100 bağımsız maçta %95 Wilson alt sınırıyla doğrulandı.'
       : 'Kalibrasyon uygulanıyor; %90 başarı seviyesi henüz istatistiksel olarak doğrulanmadı.'
