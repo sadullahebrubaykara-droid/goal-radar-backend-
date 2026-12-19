@@ -31,7 +31,7 @@ function applyEstimatedClock(match, currentTime = Date.now()) {
       Number.isFinite(Number(match.clockAnchorMinute))) {
     const elapsedMinutes = Math.floor(clockAge / 60000);
     if (elapsedMinutes > 0) {
-      const status = String(match.status || '').toLowerCase().trim().replace(/[\\s-]+/g, '_');
+      const status = String(match.status || '').toLowerCase().trim().replace(/[\s-]+/g, '_');
       const atHalfTime = ['ht', 'half_time', 'halftime', 'break'].includes(status);
       if (!atHalfTime) {
         const baseMinute = Math.max(0, Number(match.clockAnchorMinute));
@@ -66,7 +66,7 @@ function applyEstimatedClock(match, currentTime = Date.now()) {
 }
 
 function isLiveClockMatch(match) {
-  const status = String(match?.status || '').toLowerCase().trim().replace(/[\\s-]+/g, '_');
+  const status = String(match?.status || '').toLowerCase().trim().replace(/[\s-]+/g, '_');
   return match?.live === true || [
     'live', 'started', 'in_play', 'inplay', 'in_progress', 'inprogress',
     '1h', '2h', 'first_half', 'second_half', 'firsthalf', 'secondhalf',
