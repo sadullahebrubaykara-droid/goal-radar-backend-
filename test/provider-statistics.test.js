@@ -7,7 +7,8 @@ const {
   normalizeSportApiStats,
   normalizeGoalApiStats,
   summarizeMatchStats,
-  hasRecognizedPitchStats
+  hasRecognizedPitchStats,
+  hasSufficientPitchStats
 } = require('../server');
 
 const match = {
@@ -106,4 +107,30 @@ test('PitchAPI nested stats arrays are recognized by the same parser as predicti
   assert.equal(stats.shots, 20);
   assert.equal(stats.shotsOnTarget, 8);
   assert.ok(Math.abs(stats.xg - 2.1) < 1e-9);
+});
+
+
+test('partial live statistics do not suppress the dedicated PitchAPI stats fallback', () => {
+  const partial = {
+    stats: [
+      { type: 'Ball Possession', home: '57%', away: '43%' },
+      { type: 'Corner Kicks', home: 4, away: 2 }
+    ]
+  };
+  assert.equal(hasRecognizedPitchStats(partial, match), true);
+  assert.equal(hasSufficientPitchStats(partial, match, 1), false);
+});
+
+test('complete live statistics meet the six-factor coverage gate', () => {
+  const complete = {
+    stats: [
+      { type: 'Expected Goals', home: 1.2, away: 0.6 },
+      { type: 'Shots on Target', home: 5, away: 3 },
+      { type: 'Total Shots', home: 11, away: 8 },
+      { type: 'Dangerous Attacks', home: 24, away: 18 },
+      { type: 'Total Attacks', home: 52, away: 43 },
+      { type: 'Ball Possession', home: '57%', away: '43%' }
+    ]
+  };
+  assert.equal(hasSufficientPitchStats(complete, match, 1), true);
 });
