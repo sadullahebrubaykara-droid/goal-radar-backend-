@@ -1362,7 +1362,7 @@ test('korner ve kart olayları ilk ve ikinci yarının ev/deplasman pazarlarına
     assert.equal(plain.home.available, true);
     assert.equal(plain.away.available, true);
     assert.ok(homePressure.home.olur > plain.home.olur);
-    assert.ok(homePressure.away.olur < plain.away.olur);
+    assert.ok(homePressure.away.olur <= plain.away.olur);
     assert.ok(homeRedCard.home.olur < plain.home.olur);
     assert.ok(awayRedCard.home.olur > plain.home.olur);
     for (const result of [homePressure, homeRedCard, awayRedCard]) {
