@@ -2448,9 +2448,30 @@ async function getFirebaseAccessToken() {
     .replace(/\\n/g, '\n')
     .replace(/\r\n/g, '\n')
     .trim();
+
+  // Validate the PEM explicitly so a malformed Render secret produces a
+  // useful, non-sensitive diagnostic instead of an opaque OpenSSL decoder error.
+  let signingKey;
+  try {
+    signingKey = crypto.createPrivateKey(privateKey);
+    if (signingKey.asymmetricKeyType !== 'rsa') {
+      throw new Error('Beklenen RSA anahtarı yerine ' + String(signingKey.asymmetricKeyType || 'bilinmeyen') + ' anahtarı bulundu.');
+    }
+  } catch (error) {
+    const firstLine = privateKey.split('\n')[0].slice(0, 48);
+    const safeHeader = /^-----BEGIN (?:RSA )?PRIVATE KEY-----$/.test(firstLine)
+      ? firstLine
+      : 'PEM başlığı tanınmadı';
+    throw new Error('Firebase private_key PEM doğrulaması başarısız: ' +
+      String(error.code || error.message || 'bilinmeyen anahtar biçimi').slice(0, 180) +
+      ' | başlık=' + safeHeader +
+      ' | karakter=' + privateKey.length +
+      ' | satır=' + privateKey.split('\n').length);
+  }
+
   const signer = crypto.createSign('RSA-SHA256');
   signer.update(unsigned);
-  const assertion = unsigned + '.' + signer.sign(privateKey, 'base64url');
+  const assertion = unsigned + '.' + signer.sign(signingKey, 'base64url');
 
   const response = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
