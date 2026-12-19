@@ -5774,7 +5774,7 @@ module.exports = {
   hasSufficientPitchStats,
   analysisForMatch,
   isCurrentPredictionNotification,
-  markCachedStatsStale,
+  markCachedStatsFresh,
   freshStatsSources,
   extractProviderStatsTimestamp,
   liveEventShareAdjustment,
