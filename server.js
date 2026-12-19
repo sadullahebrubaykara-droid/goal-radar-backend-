@@ -89,6 +89,26 @@ let sportApiStatsDay = new Date().toISOString().slice(0, 10);
 let sportApiStatsCalls = 0;
 
 const providerPollAt = { goal: 0, sport: 0, bbs: 0 };
+
+const backupProviderCooldownUntil = { goal: 0, sportapi: 0, bigballsdata: 0 };
+
+function backupProviderCoolingDown(provider, currentTime = Date.now()) {
+  return Number(backupProviderCooldownUntil[provider] || 0) > currentTime;
+}
+
+function nextUtcMonthStart(currentTime = Date.now()) {
+  const date = new Date(currentTime);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
+}
+
+function backupProviderKey(label) {
+  const value = String(label || '').toLowerCase();
+  if (value.includes('goal api')) return 'goal';
+  if (value.includes('sportapi')) return 'sportapi';
+  if (value.includes('bigballsdata')) return 'bigballsdata';
+  return null;
+}
+
 const providerStatus = { goal: 'not_checked', sportapi: 'not_checked', bigballsdata: 'not_checked', pitchStats: 'not_checked', pitchStatsOk: 0, pitchLiveStatsOk: 0, pitchStatsErrors: 0, pitchStatsEmpty: 0, goalStats: 'not_checked', sportapiStats: 'not_checked', pitchFixtures: { status: 'not_checked', lastAttemptAt: null, successfulDates: 0, emptyDates: 0, matchCount: 0, error: null }, snapshotWrites: 0, snapshotWriteErrors: 0 };
 
 const state = {
@@ -2773,15 +2793,39 @@ async function analyze(m, live) {
 
 
 async function backupRequest(url, headers, label) {
+  const provider = backupProviderKey(label);
+  const cooldownUntil = provider ? backupProviderCooldownUntil[provider] : 0;
+  if (cooldownUntil > Date.now()) {
+    const seconds = Math.ceil((cooldownUntil - Date.now()) / 1000);
+    const error = new Error(`${label} kota/bekleme nedeniyle geçici olarak duraklatıldı (${seconds} sn).`);
+    error.status = 429;
+    error.backupCooldown = true;
+    throw error;
+  }
+
   const response = await fetch(url, {
     headers: { Accept: 'application/json', ...headers },
     signal: AbortSignal.timeout(15000)
   });
   const body = await response.json().catch(() => null);
   if (!response.ok || !body || body.success === false || body.error) {
-    const error = new Error(body?.message || body?.error?.message ||
-      body?.error || `${label} HTTP ${response.status}`);
+    const message = body?.message || body?.error?.message ||
+      body?.error || `${label} HTTP ${response.status}`;
+    const error = new Error(String(message));
     error.status = response.status;
+
+    if (provider && response.status === 429) {
+      const monthlyLimit = /monthly|per month|month.{0,30}limit|limit.{0,30}month|resets on/i.test(String(message));
+      const retryHeader = response.headers.get('retry-after');
+      const retryMs = retryHeader
+        ? retrySeconds(retryHeader) * 1000
+        : 15 * 60 * 1000;
+      backupProviderCooldownUntil[provider] = monthlyLimit
+        ? nextUtcMonthStart()
+        : Date.now() + retryMs;
+      error.backupCooldown = true;
+      console.warn(`${label} 429: yedek sağlayıcı ${Math.ceil((backupProviderCooldownUntil[provider] - Date.now()) / 60000)} dakika beklemeye alındı; ana PitchAPI akışı devam edecek.`);
+    }
     throw error;
   }
   return body;
@@ -3078,7 +3122,7 @@ function normalizeGoalApiStats(payload, match, requestedHalf = 0) {
 async function fetchGoalApiStats(match) {
   const providerId = String(match.providerMatchIds?.goal ||
     (match.provider === 'goal' ? match.providerMatchId : '') || '');
-  if (!providerId || !GOAL_API_KEY) return null;
+  if (!providerId || !GOAL_API_KEY || backupProviderCoolingDown('goal')) return null;
   const today = new Date().toISOString().slice(0, 10);
   if (goalApiStatsDay !== today) { goalApiStatsDay = today; goalApiStatsCalls = 0; }
   const half = currentHalf(match, match);
@@ -3160,7 +3204,7 @@ function normalizeSportApiStats(payload) {
 async function fetchSportApiStats(match) {
   const providerId = String(match.providerMatchIds?.sportapi || match.providerMatchId ||
     String(match.id).replace(/^sportapi:/, ''));
-  if (!providerId || !SPORTAPI_KEY) return null;
+  if (!providerId || !SPORTAPI_KEY || backupProviderCoolingDown('sportapi')) return null;
   const today = new Date().toISOString().slice(0, 10);
   if (sportApiStatsDay !== today) { sportApiStatsDay = today; sportApiStatsCalls = 0; }
   const cached = sportApiStatsCache.get(providerId);
@@ -3276,7 +3320,7 @@ async function refreshBackupProviders() {
   const date = new Date().toISOString().slice(0, 10);
   const errors = [];
 
-  if (GOAL_API_KEY && time-providerPollAt.goal >= 300000) {
+  if (GOAL_API_KEY && !backupProviderCoolingDown('goal', time) && time-providerPollAt.goal >= 300000) {
     providerPollAt.goal = time;
     try {
       const body = await backupRequest('https://api.goal-api.com/v1/fixtures/live',
@@ -3304,7 +3348,7 @@ async function refreshBackupProviders() {
 
   // Fifteen-minute fixture polling uses about 96 requests/day; detailed stats
   // use a separate cached per-fixture endpoint.
-  if (SPORTAPI_KEY && time-providerPollAt.sport >= 900000) {
+  if (SPORTAPI_KEY && !backupProviderCoolingDown('sportapi', time) && time-providerPollAt.sport >= 900000) {
     providerPollAt.sport = time;
     try {
       const body = await backupRequest('https://sportapi.ai/api/fixtures/date/' + date,
@@ -3326,7 +3370,7 @@ async function refreshBackupProviders() {
   // source of truth for score, clock and live match state when both know a match.
   // Its soccer team-stat endpoints are post-game datasets, so they are never
   // injected into live goal predictions.
-  if (BBS_API_KEY && time - providerPollAt.bbs >= 300000) {
+  if (BBS_API_KEY && !backupProviderCoolingDown('bigballsdata', time) && time - providerPollAt.bbs >= 300000) {
     providerPollAt.bbs = time;
     try {
       let total = 0;
