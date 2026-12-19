@@ -3018,6 +3018,7 @@ async function analyze(m, live) {
     secondHalf: calibratedSecondHalf,
     remainingMatch,
     statistics: currentMatchStats,
+    specialMarkets: buildSpecialMarketModels(m),
     updatedAt: now(),
     dataFreshness: live?.stale === true
       ? 'provider_stale'
