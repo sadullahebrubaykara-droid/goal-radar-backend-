@@ -1555,11 +1555,12 @@ test('PitchAPI canlı dakika alanı nesne biçiminde gelse de dakika ve uzatma a
 });
 
 
-test('15 bin günlük API bütçesinde canlı maç kontrol aralığı maç sayısına göre ölçeklenir', () => {
+test('PitchAPI canlı maç kontrolü sağlayıcının minimum 10 saniyelik aralığını korur', () => {
   const { livePollInterval } = require('../server');
-  assert.equal(livePollInterval(6), 60000);
-  assert.equal(livePollInterval(12), 120000);
-  assert.equal(livePollInterval(24), 240000);
+  assert.equal(livePollInterval(6), 10000);
+  assert.equal(livePollInterval(12), 10000);
+  assert.equal(livePollInterval(24), 10000);
+  assert.equal(livePollInterval(120), 12000);
 });
 
 test('kalibrasyon özeti gerçek güvenilirlik oranını ve log loss değerini raporlar', () => {
