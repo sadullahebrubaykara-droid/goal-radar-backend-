@@ -2495,7 +2495,9 @@ function specialMarketStat(result, metric, side) {
   const stats = result?.statistics;
   if (!stats || typeof stats !== 'object') return null;
   const key = metric + (side === 'home' ? 'Home' : 'Away');
-  const value = Number(stats[key]);
+  const raw = stats[key];
+  if (raw == null || raw === '') return null;
+  const value = Number(raw);
   return Number.isFinite(value) && value >= 0 ? value : null;
 }
 
