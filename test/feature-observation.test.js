@@ -152,6 +152,14 @@ test('ignores invalid timestamps and negative source ages in provenance', () => 
   });
 });
 
+test('keeps an unknown null stats age unknown instead of reporting zero milliseconds', () => {
+  const provenance = buildFeatureProvenance(
+    { xg: 0.65 },
+    [{ provider: 'pitchapi', statsAgeMs: null, features: { xg: 0.65 } }]
+  );
+  assert.equal(provenance.xg.statsAgeMs, null);
+});
+
 test('does not guess provenance when source values do not match the merged value', () => {
   const provenance = buildFeatureProvenance(
     { xg: 1.3 },
