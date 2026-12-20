@@ -3,7 +3,7 @@
 const express = require('express');
 const cors = require('cors');
 const crypto = require('crypto');
-const { estimateHistoricalGoalProbability } = require('./historical-baseline');
+const { estimateHistoricalGoalProbability, estimateHistoricalIntervalGoalProbability } = require('./historical-baseline');
 const { resolveClockTimestamp, applyEstimatedClock, unwrapLiveSnapshot, extractClock } = require('./live-clock');
 const { buildFeatureProvenance, buildFeatureObservation, latestValidProviderTimestamp } = require('./research/feature-observation');
 const { createLiveObservationWriter } = require('./research/live-observation-store');
@@ -4033,6 +4033,27 @@ async function analyze(m, live) {
     minDistinctMatches: 100,
     priorStrength: 20
   });
+  const activeHistoricalPredictionType = half === 1
+    ? 'first_half_total'
+    : half === 2
+      ? 'second_half_total'
+      : 'remaining_match';
+  const historicalIntervalFor = intervalMinutes => estimateHistoricalIntervalGoalProbability({
+    observations: predictionHistory,
+    results: resultHistory,
+    query: {
+      matchId: m.id,
+      predictionType: activeHistoricalPredictionType,
+      minute: m.minute,
+      addedMinute: m.addedMinute || 0,
+      score: `${m.homeScore}-${m.awayScore}`,
+      league: m.league,
+      asOf: now()
+    },
+    intervalMinutes,
+    minDistinctMatches: 100,
+    priorStrength: 20
+  });
   const historicalBaseline = {
     model: 'Betpractice-inspired NextGoal historical minute/score baseline',
     minuteBucketWidth: 5,
@@ -4044,7 +4065,11 @@ async function analyze(m, live) {
       : { available: false, probability: null, reason: 'İlk yarı tahmin dönemi etkin değil.' },
     secondHalf: half === 2
       ? historicalBaselineFor('second_half_total')
-      : { available: false, probability: null, reason: 'İkinci yarı tahmin dönemi etkin değil.' }
+      : { available: false, probability: null, reason: 'İkinci yarı tahmin dönemi etkin değil.' },
+    nextGoalIntervals: [10, 20, 30].map(intervalMinutes => ({
+      ...historicalIntervalFor(intervalMinutes),
+      intervalMinutes
+    }))
   };
   remainingMatch.historicalBaseline = historicalBaseline.remainingMatch;
   calibratedFirstHalf.total.historicalBaseline = historicalBaseline.firstHalf;
