@@ -4837,6 +4837,12 @@ app.use((req, res, next) => {
 });
 
 function createStatsOnlyAnalysis(matchId, statistics, updatedAt = now(), statisticsStale = false, statisticsProvenance = {}) {
+  const retainedProvenance = Object.fromEntries(
+    Object.entries(statisticsProvenance || {}).map(([feature, source]) => [
+      feature,
+      source && statisticsStale ? { ...source, stale: true } : source
+    ])
+  );
   const unavailable = {
     available: false,
     reason: 'Bu maçın dakikası PitchAPI ile doğrulanmadı; OLUR/OLMAZ tahmini üretilmiyor.'
@@ -4853,7 +4859,7 @@ function createStatsOnlyAnalysis(matchId, statistics, updatedAt = now(), statist
     secondHalf: closedMarkets,
     remainingMatch: unavailable,
     statistics: statistics || {},
-    statisticsProvenance: statisticsProvenance || {},
+    statisticsProvenance: retainedProvenance,
     statisticsStale,
     dataFreshness: statisticsStale ? 'backup_statistics_stale' : 'backup_statistics_only',
     updatedAt,
