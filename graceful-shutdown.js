@@ -16,7 +16,6 @@ function createGracefulShutdown(options = {}) {
       stopScheduling();
 
       let timedOut = false;
-      let closeError = null;
       let drainError = null;
       const work = (async () => {
         await closeServer();
@@ -56,10 +55,10 @@ function createGracefulShutdown(options = {}) {
       }
 
       return {
-        completed: !timedOut && !closeError && !drainError && getPendingCount() === 0,
+        completed: !timedOut && !drainError && getPendingCount() === 0,
         timedOut,
         pending: Math.max(0, Number(getPendingCount()) || 0),
-        error: closeError || drainError ? String((closeError || drainError).message || closeError || drainError) : null
+        error: drainError ? String(drainError.message || drainError) : null
       };
     })();
 
