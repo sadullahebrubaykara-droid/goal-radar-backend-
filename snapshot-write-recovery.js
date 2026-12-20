@@ -53,7 +53,9 @@ function createBoundedRetryQueue(options = {}) {
   function restore(entries = []) {
     let restored = 0;
     for (const entry of entries) {
-      const result = enqueue(entry?.key, entry?.value);
+      // A failed older batch must never overwrite a newer state that was
+      // re-enqueued while the batch was being persisted.
+      const result = enqueueIfAbsent(entry?.key, entry?.value);
       if (result !== 'full') restored += 1;
     }
     return restored;
