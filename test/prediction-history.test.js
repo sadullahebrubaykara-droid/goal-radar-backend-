@@ -150,11 +150,25 @@ test('eski sonuç metadatası uzlaştırılır, iptal edilen maçlar puanlamaya 
     resolved: false,
     resolvedAt: null
   };
-  predictionHistory.push(row, canceled, orphan, incomplete);
+  const fractionalScore = {
+    ...row,
+    id: 'legacy-fractional-final-score',
+    matchId: 'legacy-fractional-final-score',
+    resolved: false
+  };
+  const missingScore = {
+    ...row,
+    id: 'legacy-missing-final-score',
+    matchId: 'legacy-missing-final-score',
+    resolved: false
+  };
+  predictionHistory.push(row, canceled, orphan, incomplete, fractionalScore, missingScore);
 
   const repaired = reconcileSnapshotResolutionMetadata(predictionHistory, [
     { matchId: row.matchId, status: 'finished', homeScore: 1, awayScore: 0 },
-    { matchId: canceled.matchId, status: 'canceled', homeScore: 1, awayScore: 0 }
+    { matchId: canceled.matchId, status: 'canceled', homeScore: 1, awayScore: 0 },
+    { matchId: fractionalScore.matchId, status: 'finished', homeScore: 1.5, awayScore: 0 },
+    { matchId: missingScore.matchId, status: 'finished', homeScore: 1, awayScore: null }
   ]);
 
   assert.equal(repaired, 1);
@@ -165,6 +179,8 @@ test('eski sonuç metadatası uzlaştırılır, iptal edilen maçlar puanlamaya 
   assert.equal(canceled.resolved, false);
   assert.equal(orphan.resolved, false);
   assert.equal(incomplete.resolved, false);
+  assert.equal(fractionalScore.resolved, false);
+  assert.equal(missingScore.resolved, false);
   assert.equal(reconcileSnapshotResolutionMetadata(predictionHistory, [
     { matchId: row.matchId, status: 'finished' },
     { matchId: canceled.matchId, status: 'canceled' }
