@@ -356,3 +356,15 @@ test('does not guess full-match statistics when multiple periods lack an aggrega
   });
   assert.equal(stats, null);
 });
+
+test('does not treat a lone half-period as whole-match statistics', () => {
+  const stats = normalizeStatistics({
+    periods: [{
+      period: '1st Half',
+      groups: [{ statistics: [
+        { name: 'Expected Goals (xG)', home: '0.4', away: '0.2' }
+      ] }]
+    }]
+  });
+  assert.equal(stats, null);
+});
