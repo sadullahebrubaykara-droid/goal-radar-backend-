@@ -6863,7 +6863,7 @@ async function handleShutdown(signal) {
     console.log('Kontrollü kapanış tamamlandı; bekleyen snapshot yazısı yok.');
   } else {
     console.warn('Kontrollü kapanış süresi doldu veya kuyruk boşaltılamadı:', JSON.stringify(result));
-    process.exitCode = 1;
+    process.exit(1);
   }
 }
 
