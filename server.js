@@ -3021,7 +3021,12 @@ function bindHalfTimeIdentity(fixture) {
     return false;
   }
   const previous = halfTimeIdentity.get(key);
-  if (previous && (previous.home !== home || previous.away !== away)) {
+  const hasUnboundBaseline = !previous && (
+    halfTimeScores.has(fixture.id) ||
+    halfTimeGoals.has(fixture.id) ||
+    halfTimeStats.has(fixture.id)
+  );
+  if (hasUnboundBaseline || (previous && (previous.home !== home || previous.away !== away))) {
     halfTimeScores.delete(fixture.id);
     halfTimeGoals.delete(fixture.id);
     halfTimeStats.delete(fixture.id);
@@ -3955,7 +3960,7 @@ async function analyze(m, live) {
   if (half === 0 && teamMatchKey(m.home) && teamMatchKey(m.away)) {
     bindHalfTimeIdentity(m);
     const merged = mergeHalfTimeStats(
-      halfTimeStats.get(m.id),
+      getValidatedHalfTimeState(m)?.stats || null,
       summarizeMatchStats(sources, m)
     );
     if (Object.keys(merged.stats).length > 0) {
@@ -4603,8 +4608,13 @@ function getValidatedHalfTimeState(fixture) {
   const identity = halfTimeIdentity.get(String(fixture.id));
   const home = teamMatchKey(fixture.home), away = teamMatchKey(fixture.away);
   if (!identity || !home || !away || identity.home !== home || identity.away !== away) return null;
-  const score = halfTimeScores.get(fixture.id);
-  if (!score || ![score.home, score.away, score.total].every(Number.isInteger) || score.home < 0 || score.away < 0 || score.total !== score.home + score.away) return null;
+  const rawScore = halfTimeScores.get(fixture.id);
+  const score = rawScore &&
+    [rawScore.home, rawScore.away, rawScore.total].every(Number.isInteger) &&
+    rawScore.home >= 0 && rawScore.away >= 0 &&
+    rawScore.total === rawScore.home + rawScore.away
+      ? rawScore
+      : null;
   return { score, stats: halfTimeStats.get(fixture.id) || null };
 }
 
