@@ -100,7 +100,8 @@ function normalizeMatch(raw) {
     backupOnly: true,
     firstHalfPrediction: null,
     remainingMatchPrediction: null,
-    updatedAt: new Date().toISOString()
+    // This is adapter fetch time, not an upstream source-update timestamp.
+    fetchedAt: new Date().toISOString()
   };
 }
 
