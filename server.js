@@ -4,7 +4,7 @@ const express = require('express');
 const cors = require('cors');
 const crypto = require('crypto');
 const { resolveClockTimestamp, applyEstimatedClock, unwrapLiveSnapshot, extractClock } = require('./live-clock');
-const { buildFeatureProvenance } = require('./research/feature-observation');
+const { buildFeatureProvenance, buildFeatureObservation } = require('./research/feature-observation');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
@@ -3435,6 +3435,49 @@ async function analyze(m, live) {
     secondHalf: buildMarketTrace(secondMarkets, calibratedSecondHalfBeforeCoherence, calibratedSecondHalf)
   };
 
+  // Shadow-only live observation: capture the exact merged feature vector and
+  // the forecast stages already computed above. This is in-memory only; it
+  // does not write to Supabase or influence any prediction.
+  const featureObservationResult = buildFeatureObservation({
+    match: {
+      id: m.id,
+      minute: m.minute,
+      addedMinute: m.addedMinute,
+      homeScore: m.homeScore,
+      awayScore: m.awayScore,
+      league: m.league
+    },
+    period: half,
+    capturedAt: now(),
+    providerUpdatedAt: currentFeatureSources
+      .map(source => source.updatedAt)
+      .filter(Boolean)
+      .sort()
+      .at(-1) || null,
+    isStale: live?.stale === true,
+    features: currentMatchStats,
+    featureSources: currentFeatureSources,
+    forecastTrace: {
+      first_half_total: forecastTrace.firstHalf.total,
+      first_half_home: forecastTrace.firstHalf.home,
+      first_half_away: forecastTrace.firstHalf.away,
+      second_half_total: forecastTrace.secondHalf.total,
+      second_half_home: forecastTrace.secondHalf.home,
+      second_half_away: forecastTrace.secondHalf.away
+    },
+    sources: currentFeatureSources.map(source => ({
+      provider: source.provider,
+      updatedAt: source.updatedAt,
+      stale: source.stale
+    }))
+  });
+  const featureObservation = featureObservationResult.available
+    ? {
+        observationKey: featureObservationResult.observationKey,
+        ...featureObservationResult.observation
+      }
+    : null;
+
   const goals = totalGoals(m);
   const previousGoals = lastScore.get(m.id);
   const previousHalf = lastPeriod.get(m.id);
@@ -3496,6 +3539,7 @@ async function analyze(m, live) {
     statistics: currentMatchStats,
     statisticsProvenance,
     forecastTrace,
+    featureObservation,
     specialMarkets: buildSpecialMarketModels(m),
     updatedAt: now(),
     dataFreshness: live?.stale === true
