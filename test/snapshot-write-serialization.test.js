@@ -29,7 +29,7 @@ test('batch write waits for earlier writes and blocks later writes for the same 
   assert.equal(chains.has('match-a'), false);
 });
 
-test('batch write serializes shared ids but does not block unrelated rows', async () => {
+test('batch write waits for every row in its batch before starting', async () => {
   const chains = new Map();
   let release;
   const gate = new Promise(resolve => { release = resolve; });
