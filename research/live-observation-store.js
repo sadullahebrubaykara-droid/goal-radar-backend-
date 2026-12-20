@@ -70,6 +70,7 @@ function createLiveObservationWriter({ rpc, maxKeys = 5000, maxPending = 1000 } 
   const pending = new Map();
   let rejectedPending = 0;
   let recovered = 0;
+  let flushBusy = false;
 
   async function persist(input = {}) {
     const envelope = buildObservationEnvelope(input.observationKey, input.observation);
@@ -130,22 +131,34 @@ function createLiveObservationWriter({ rpc, maxKeys = 5000, maxPending = 1000 } 
   }
 
   async function flushPending(limit = 50) {
+    if (flushBusy) return { attempted: 0, persisted: 0, failed: 0, pending: pending.size, skipped: true };
+    flushBusy = true;
     const batchSize = Math.max(1, Math.min(1000, Math.floor(Number(limit) || 50)));
     const batch = [...pending.entries()].slice(0, batchSize);
     let persisted = 0;
     let failed = 0;
-    for (const [key, input] of batch) {
-      // Do not remove a newer coalesced value if this batch is stale.
-      if (pending.get(key)?.payloadHash === input.payloadHash) pending.delete(key);
-      try {
-        await persist(input);
-        persisted += 1;
-      } catch (_) {
-        failed += 1;
+    let skipped = 0;
+    try {
+      for (const [key, input] of batch) {
+        // A fresh write for this key takes precedence over the queued payload.
+        // Leave the pending item untouched until that active write settles.
+        if (inFlight.has(key) || pending.get(key)?.payloadHash !== input.payloadHash) {
+          skipped += 1;
+          continue;
+        }
+        pending.delete(key);
+        try {
+          await persist(input);
+          persisted += 1;
+        } catch (_) {
+          failed += 1;
+        }
       }
+      recovered += persisted;
+      return { attempted: batch.length, persisted, failed, skipped, pending: pending.size };
+    } finally {
+      flushBusy = false;
     }
-    recovered += persisted;
-    return { attempted: batch.length, persisted, failed, pending: pending.size };
   }
 
   async function waitForIdle() {
