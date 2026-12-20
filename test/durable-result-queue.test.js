@@ -21,7 +21,7 @@ function memoryStore() {
     },
     async rescheduleIfUnchanged(patch) {
       const current = rows.get(patch.match_id);
-      if (!current || current.updated_at !== patch.updated_at) return;
+      if (!current || current.revision !== patch.revision) return;
       rows.set(patch.match_id, {
         ...current,
         attempt_count: patch.attempt_count,
