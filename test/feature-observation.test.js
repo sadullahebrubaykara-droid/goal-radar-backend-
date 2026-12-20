@@ -33,6 +33,31 @@ test('captures the exact supplied live feature vector and provenance', () => {
   assert.equal(result.observation.metricCoverage, 1);
 });
 
+test('preserves period-specific forecast inputs and all forecast trace stages', () => {
+  const input = validInput();
+  input.forecastInputs = {
+    firstHalf: { xg: 0.4, shotsOnTarget: 2, shots: 5 },
+    secondHalf: { xg: 0.85, shotsOnTarget: 3, shots: 7 }
+  };
+  input.forecastTrace = {
+    second_half_total: {
+      rawProbability: 31.7,
+      calibratedProbability: 42.4,
+      displayedProbability: 42.4
+    }
+  };
+
+  const result = buildFeatureObservation(input);
+  assert.equal(result.available, true);
+  assert.equal(result.observation.forecastInputs.firstHalf.xg, 0.4);
+  assert.equal(result.observation.forecastInputs.secondHalf.xg, 0.85);
+  assert.deepEqual(result.observation.forecastTrace.second_half_total, {
+    rawProbability: 31.7,
+    calibratedProbability: 42.4,
+    displayedProbability: 42.4
+  });
+});
+
 test('normalizes invalid provider timestamps to null before SQL timestamptz persistence', () => {
   const input = validInput();
   input.providerUpdatedAt = 'invalid';
