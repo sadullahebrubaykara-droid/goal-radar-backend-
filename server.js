@@ -2786,7 +2786,8 @@ function createHalfTimeStateSnapshot(m, stats, homeScore, awayScore) {
   const home = Number(homeScore);
   const away = Number(awayScore);
   if (!Number.isFinite(home) || !Number.isFinite(away) ||
-      home < 0 || away < 0) return null;
+      home < 0 || away < 0 ||
+      !Number.isInteger(home) || !Number.isInteger(away)) return null;
   const safeStats = {};
   if (stats && typeof stats === 'object') {
     for (const [key, value] of Object.entries(stats)) {
@@ -2829,7 +2830,9 @@ function restoreHalfTimeState(row) {
     const away = Number(state.away);
     const total = Number(state.total);
     if (![home, away, total].every(Number.isFinite) ||
-        home < 0 || away < 0 || total !== home + away) return false;
+        home < 0 || away < 0 ||
+        !Number.isInteger(home) || !Number.isInteger(away) ||
+        !Number.isInteger(total) || total !== home + away) return false;
 
     // Validate the complete halftime payload before mutating any in-memory
     // state. A corrupt stats object must not restore a score without its
@@ -2854,6 +2857,7 @@ function restoreHalfTimeState(row) {
     halfTimeScores.set(row.matchId, { home, away, total });
     halfTimeGoals.set(row.matchId, total);
     if (state.stats != null) halfTimeStats.set(row.matchId, restoredStats);
+    else halfTimeStats.delete(row.matchId);
     return true;
   } catch {
     return false;
