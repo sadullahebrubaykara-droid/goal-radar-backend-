@@ -180,6 +180,10 @@ function buildFeatureObservation(input = {}) {
   const homeScore = requiredInteger(match.homeScore);
   const awayScore = requiredInteger(match.awayScore);
   const capturedMs = Date.parse(input.capturedAt || '');
+  const providerUpdatedMs = typeof input.providerUpdatedAt === 'string'
+    ? Date.parse(input.providerUpdatedAt) : NaN;
+  const providerUpdatedAt = Number.isFinite(providerUpdatedMs)
+    ? new Date(providerUpdatedMs).toISOString() : null;
 
   if (!match.id || ![1, 2].includes(period) ||
       !Number.isInteger(minute) || minute < 0 ||
@@ -229,8 +233,7 @@ function buildFeatureObservation(input = {}) {
         ? match.league.trim() : null,
       featureSchemaVersion: FEATURE_SCHEMA_VERSION,
       capturedAt: new Date(capturedMs).toISOString(),
-      providerUpdatedAt: typeof input.providerUpdatedAt === 'string'
-        ? input.providerUpdatedAt : null,
+      providerUpdatedAt,
       isStale: input.isStale === true || sources.some(source => source.stale),
       metricCoverage: availableBaseFeatures.length / BASE_FEATURES.length,
       availableBaseFeatures,
