@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const { resolveClockTimestamp, applyEstimatedClock, unwrapLiveSnapshot, extractClock } = require('./live-clock');
 const { buildFeatureProvenance, buildFeatureObservation } = require('./research/feature-observation');
 const { createResultWriteQueue } = require('./result-write-queue');
+const { createDurableResultQueue } = require('./durable-result-queue');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
@@ -483,25 +484,27 @@ async function restorePersistentState() {
   }
 }
 
+const writeResultToDatabase = result => retrySnapshotWrite(() => supabaseRequest(
+  'goal_radar_results?on_conflict=match_id',
+  {
+    method: 'POST',
+    body: [{
+      match_id: result.matchId,
+      home: result.home,
+      away: result.away,
+      home_score: result.homeScore,
+      away_score: result.awayScore,
+      status: result.status,
+      statistics: result.statistics || null,
+      events: Array.isArray(result.events) ? result.events : [],
+      finished_at: result.finishedAt
+    }],
+    prefer: 'resolution=merge-duplicates,return=minimal'
+  }
+));
+
 const resultWriteQueue = createResultWriteQueue({
-  write: result => retrySnapshotWrite(() => supabaseRequest(
-    'goal_radar_results?on_conflict=match_id',
-    {
-      method: 'POST',
-      body: [{
-        match_id: result.matchId,
-        home: result.home,
-        away: result.away,
-        home_score: result.homeScore,
-        away_score: result.awayScore,
-        status: result.status,
-        statistics: result.statistics || null,
-        events: Array.isArray(result.events) ? result.events : [],
-        finished_at: result.finishedAt
-      }],
-      prefer: 'resolution=merge-duplicates,return=minimal'
-    }
-  )),
+  write: writeResultToDatabase,
   onError: (error, result) => {
     console.warn('Maç sonucu Supabase kaydı başarısız; tekrar kuyruğunda:', result.matchId, error.message);
   },
@@ -510,17 +513,75 @@ const resultWriteQueue = createResultWriteQueue({
   }
 });
 
+// Enable only after the queue table in supabase/schema.sql has been applied.
+// This keeps existing production behavior unchanged until the schema is ready.
+const durableResultQueueEnabled = String(env.SUPABASE_RESULT_QUEUE_ENABLED || '').toLowerCase() === 'true';
+const durableResultQueue = createDurableResultQueue({
+  store: {
+    upsert: row => retrySnapshotWrite(() => supabaseRequest(
+      'goal_radar_result_write_queue?on_conflict=match_id',
+      { method: 'POST', body: [row], prefer: 'resolution=merge-duplicates,return=minimal' }
+    )),
+    listDue: (timestamp, limit) => retrySnapshotWrite(() => supabaseRequest(
+      'goal_radar_result_write_queue?select=match_id,payload,attempt_count,next_attempt_at,revision&next_attempt_at=lte.' +
+      encodeURIComponent(timestamp) + '&order=next_attempt_at.asc&limit=' + limit
+    )),
+    removeIfUnchanged: (matchId, revision) => retrySnapshotWrite(() => supabaseRequest(
+      'goal_radar_result_write_queue?match_id=eq.' + encodeURIComponent(matchId) +
+      '&revision=eq.' + encodeURIComponent(revision),
+      { method: 'DELETE', prefer: 'return=minimal' }
+    )),
+    rescheduleIfUnchanged: patch => retrySnapshotWrite(() => supabaseRequest(
+      'goal_radar_result_write_queue?match_id=eq.' + encodeURIComponent(patch.match_id) +
+      '&revision=eq.' + encodeURIComponent(patch.revision),
+      {
+        method: 'PATCH',
+        body: [{
+          attempt_count: patch.attempt_count,
+          next_attempt_at: patch.next_attempt_at,
+          last_error: patch.last_error,
+          updated_at: patch.new_updated_at,
+          revision: patch.new_revision
+        }],
+        prefer: 'return=minimal'
+      }
+    ))
+  },
+  writeResult: writeResultToDatabase,
+  onError: (error, result) => {
+    console.warn('Kalıcı maç sonucu kuyruğu işlemi başarısız:', result.matchId, error.message);
+  }
+});
+
 async function persistResult(result) {
   if (!supabaseConfigured()) return false;
+  if (durableResultQueueEnabled) {
+    try {
+      await durableResultQueue.enqueue(result);
+      const flushed = await durableResultQueue.flush();
+      return flushed.succeeded > 0;
+    } catch (error) {
+      console.error('Kalıcı sonuç kuyruğuna yazılamadı:', result?.matchId, error.message);
+      return false;
+    }
+  }
   return resultWriteQueue.persist(result);
 }
 
 async function retryPendingResultWrites() {
-  if (!supabaseConfigured() || resultWriteQueue.getPendingCount() === 0) return;
-  const result = await resultWriteQueue.flush();
-  if (result.pending > 0) {
-    console.warn('Bekleyen maç sonucu yazımları:', result.pending);
+  if (!supabaseConfigured()) return;
+  if (durableResultQueueEnabled) {
+    try {
+      const result = await durableResultQueue.flush();
+      if (result.failed > 0) console.warn('Kalıcı kuyrukta bekleyen maç sonucu:', result.failed);
+    } catch (error) {
+      console.warn('Kalıcı maç sonucu kuyruğu okunamadı:', error.message);
+    }
+    return;
   }
+  if (resultWriteQueue.getPendingCount() === 0) return;
+  const result = await resultWriteQueue.flush();
+  if (result.pending > 0) console.warn('Bellek kuyruğunda bekleyen maç sonucu yazımları:', result.pending);
 }
 
 
