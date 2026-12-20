@@ -17,6 +17,25 @@ const {
 } = require('../server');
 
 
+test('resolved=false olan eski outcome=false kayıtları gerçek maç sonucuyla çözümlenir', () => {
+  const { reconcilePredictionsWithResults } = require('../server');
+  resetHistory();
+  const id = 'legacy-false-outcome-unresolved';
+  predictionHistory.push({
+    id: id + ':remaining_match:legacy', matchId: id,
+    predictionType: 'remaining_match', goalsSoFar: 0,
+    probability: 62, outcome: false, resolved: false,
+    createdAt: '2026-12-20T10:00:00.000Z'
+  });
+  const count = reconcilePredictionsWithResults([{
+    matchId: id, homeScore: 1, awayScore: 0, status: 'finished'
+  }]);
+  const row = predictionHistory.find(item => item.matchId === id);
+  assert.equal(count, 1);
+  assert.equal(row.resolved, true);
+  assert.equal(row.outcome, true);
+});
+
 test('geri yüklenen bitmiş maç sonuçları çözümlenmemiş kalan maç tahminlerini tamamlar', () => {
   const { reconcilePredictionsWithResults } = require('../server');
   const id = 'restore-result-reconcile-test';
