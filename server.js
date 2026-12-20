@@ -257,18 +257,41 @@ function snapshotChunks(rows, size = 50) {
   return chunks;
 }
 
+function isRetryableSnapshotWriteError(error) {
+  const message = String(error?.message || error || '').toLowerCase();
+  if (/supabase http 429|supabase http 4\\d\\d/.test(message)) return false;
+  return error?.name === 'AbortError' ||
+    error?.name === 'TimeoutError' ||
+    /timeout|aborted|econnreset|eai_again|fetch failed|socket hang up|supabase http 5\\d\\d/.test(message);
+}
+
+async function retrySnapshotWrite(operation, options = {}) {
+  const maxAttempts = Math.max(1, Number(options.maxAttempts) || 3);
+  const baseDelayMs = Math.max(0, Number(options.baseDelayMs ?? 300));
+  const sleep = options.sleep || (ms => new Promise(resolve => setTimeout(resolve, ms)));
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (attempt >= maxAttempts || !isRetryableSnapshotWriteError(error)) throw error;
+      await sleep(baseDelayMs * (2 ** (attempt - 1)));
+    }
+  }
+}
+
 async function persistSnapshotBatch(rows) {
   if (!supabaseConfigured() || !rows.length) return;
   for (const chunk of snapshotChunks(rows, 50)) {
     try {
-      await supabaseRequest(
+      await retrySnapshotWrite(() => supabaseRequest(
         'goal_radar_prediction_snapshots?on_conflict=id',
         {
           method: 'POST',
           body: chunk.map(snapshotToDatabase),
           prefer: 'resolution=merge-duplicates,return=minimal'
         }
-      );
+      ));
       providerStatus.snapshotWrites += chunk.length;
     } catch (error) {
       providerStatus.snapshotWriteErrors += chunk.length;
@@ -302,14 +325,14 @@ function persistSnapshot(row) {
   const previous = snapshotWriteChains.get(row.id) || Promise.resolve();
   const write = previous
     .catch(() => {})
-    .then(() => supabaseRequest(
+    .then(() => retrySnapshotWrite(() => supabaseRequest(
       'goal_radar_prediction_snapshots?on_conflict=id',
       {
         method: 'POST',
         body: [snapshotToDatabase(row)],
         prefer: 'resolution=merge-duplicates,return=minimal'
       }
-    ))
+    )))
     .then(() => {
       providerStatus.snapshotWrites += 1;
     })
@@ -6479,6 +6502,8 @@ module.exports = {
   reconcilePredictionsWithResults,
   reconcileSnapshotResolutionMetadata,
   snapshotChunks,
+  isRetryableSnapshotWriteError,
+  retrySnapshotWrite,
   flushSnapshotBatchCollector,
   resolveHalfTimePredictions,
   totalGoals,
