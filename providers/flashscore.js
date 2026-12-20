@@ -177,6 +177,7 @@ function createFlashscoreAdapter(options = {}) {
   const apiKey = options.apiKey || '';
   const timeoutMs = Math.max(1000, Number(options.timeoutMs || 10000));
   const cacheMs = Math.max(0, Number(options.cacheMs ?? 20000));
+  const maxCacheEntries = Math.max(1, Number(options.maxCacheEntries ?? 100));
   const cache = new Map();
 
   async function get(path, params = {}) {
@@ -191,6 +192,7 @@ function createFlashscoreAdapter(options = {}) {
     const cacheKey = url.toString();
     const cached = cache.get(cacheKey);
     if (cached && Date.now() - cached.at < cacheMs) return cached.value;
+    if (cached) cache.delete(cacheKey);
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -205,7 +207,16 @@ function createFlashscoreAdapter(options = {}) {
         throw error;
       }
       const value = await response.json();
-      if (cacheMs) cache.set(cacheKey, { at: Date.now(), value });
+      if (cacheMs) {
+        // Bound memory use when match IDs rotate throughout a long-running process.
+        for (const [key, entry] of cache) {
+          if (Date.now() - entry.at >= cacheMs) cache.delete(key);
+        }
+        if (!cache.has(cacheKey) && cache.size >= maxCacheEntries) {
+          cache.delete(cache.keys().next().value);
+        }
+        cache.set(cacheKey, { at: Date.now(), value });
+      }
       return value;
     } finally {
       clearTimeout(timeout);
