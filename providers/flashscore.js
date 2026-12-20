@@ -192,14 +192,16 @@ function normalizeIncidents(payload) {
     ? rows
     : (Array.isArray(root?.incidents) ? root.incidents : []);
 
-  return incidents.map(event => {
+  return incidents.filter(event =>
+    typeof event?.type === 'string' && event.type.trim().length > 0
+  ).map(event => {
     const rawMinute = event.minute ?? event.minute_number;
     return {
       id: event.id || null,
       team: event.team === 'home' || event.team === 'away' ? event.team : null,
       minute: parseMinute(rawMinute),
       minuteLabel: formatMinuteLabel(rawMinute),
-      type: String(event.type || '').toLowerCase(),
+      type: String(event.type).trim().toLowerCase(),
       reason: event.reason ? String(event.reason) : null,
       description: event.description ? String(event.description) : null,
       period: event.period ? String(event.period) : null,
@@ -280,7 +282,9 @@ function createFlashscoreAdapter(options = {}) {
       return get('/matches/live-updates', { sport: 'football' });
     },
     async getStatistics(matchId) {
-      if (!matchId) throw new TypeError('matchId is required');
+      if (matchId === null || matchId === undefined || String(matchId).trim() === '') {
+        throw new TypeError('matchId is required');
+      }
       const payload = await get('/matches/statistics', { match: matchId });
       return normalizeStatistics(payload);
     },
