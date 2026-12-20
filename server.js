@@ -119,7 +119,7 @@ function backupProviderKey(label) {
   return null;
 }
 
-const providerStatus = { goal: 'not_checked', sportapi: 'not_checked', bigballsdata: 'not_checked', pitchStats: 'not_checked', pitchStatsOk: 0, pitchLiveStatsOk: 0, pitchStatsErrors: 0, pitchStatsEmpty: 0, goalStats: 'not_checked', sportapiStats: 'not_checked', pitchFixtures: { status: 'not_checked', lastAttemptAt: null, successfulDates: 0, emptyDates: 0, matchCount: 0, error: null }, snapshotWrites: 0, snapshotWriteErrors: 0 };
+const providerStatus = { goal: 'not_checked', sportapi: 'not_checked', bigballsdata: 'not_checked', pitchStats: 'not_checked', pitchStatsOk: 0, pitchLiveStatsOk: 0, pitchStatsErrors: 0, pitchStatsEmpty: 0, goalStats: 'not_checked', sportapiStats: 'not_checked', pitchFixtures: { status: 'not_checked', lastAttemptAt: null, successfulDates: 0, emptyDates: 0, matchCount: 0, error: null }, snapshotWrites: 0, snapshotWriteErrors: 0, snapshotWriteQueueOverflows: 0 };
 
 const state = {
   fixtureAt: null,
@@ -282,6 +282,9 @@ async function retrySnapshotWrite(operation, options = {}) {
       // Limit active network writes globally; the slot is released before retry backoff.
       return await snapshotWriteLimiter(operation);
     } catch (error) {
+      if (error?.code === 'SNAPSHOT_WRITE_QUEUE_FULL') {
+        providerStatus.snapshotWriteQueueOverflows += 1;
+      }
       if (attempt >= maxAttempts || !isRetryableSnapshotWriteError(error)) throw error;
       await sleep(baseDelayMs * (2 ** (attempt - 1)));
     }
@@ -5425,6 +5428,13 @@ app.get('/health', (req, res) => {
       goal_api_stats_calls_today: goalApiStatsCalls
     },
     persistence: persistenceMode(),
+    snapshot_persistence: {
+      successful_writes: providerStatus.snapshotWrites,
+      failed_writes: providerStatus.snapshotWriteErrors,
+      queue_overflow_events: providerStatus.snapshotWriteQueueOverflows,
+      active_write_limit: 4,
+      pending_write_limit: 1000
+    },
     notifications: env.FIREBASE_SERVICE_ACCOUNT_JSON
       ? 'FCM_HTTP_V1_configured'
       : 'FCM_tokens_registered_but_sending_not_configured',
