@@ -303,8 +303,7 @@ function estimateHistoricalIntervalGoalProbability({
     rows.sort((a, b) => a.elapsed - b.elapsed || a.createdAtMs - b.createdAtMs);
     const starts = rows.filter(row => row.bucket === targetBucket &&
       row.scoreState.home === targetScore.home &&
-      row.scoreState.away === targetScore.away &&
-      (!targetLeague || row.leagueKey === targetLeague));
+      row.scoreState.away === targetScore.away);
     if (!starts.length) continue;
     const start = starts.reduce((best, row) =>
       Math.abs(row.elapsed - targetElapsed) < Math.abs(best.elapsed - targetElapsed)
