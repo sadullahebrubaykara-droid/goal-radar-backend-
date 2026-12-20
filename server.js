@@ -3291,18 +3291,23 @@ async function analyze(m, live) {
   // even if PitchAPI already supplied xG/shots. This lets later sources fill
   // individual missing fields such as possession, corners, attacks or cards.
   // Per-provider caches and daily request caps prevent excessive API usage.
-  let sources = freshStatsSources([live, stats]);
+  let sources = freshStatsSources(
+    [live, stats].filter(Boolean).map(source => ({
+      ...source,
+      __sourceProvider: 'pitchapi'
+    }))
+  );
 
   if (SPORTAPI_KEY &&
       (provider === 'sportapi' || m.providerMatchIds?.sportapi)) {
     sportStats = await fetchSportApiStats(m);
-    if (sportStats) sources = [...sources, sportStats];
+    if (sportStats) sources = [...sources, { ...sportStats, __sourceProvider: 'sportapi' }];
   }
 
   if (GOAL_API_KEY &&
       (provider === 'goal' || m.providerMatchIds?.goal)) {
     goalStats = await fetchGoalApiStats(m);
-    if (goalStats) sources = [...sources, goalStats];
+    if (goalStats) sources = [...sources, { ...goalStats, __sourceProvider: 'goal' }];
   }
 
   // Cached backup-provider statistics are never treated as current live data.
@@ -3332,7 +3337,7 @@ async function analyze(m, live) {
   // supplied the exact same value. This adds no provider requests and does
   // not participate in the prediction calculation.
   const currentFeatureSources = sources.map(source => ({
-    provider: source.provider || source.source || source.providerName || null,
+    provider: source.__sourceProvider || source.provider || source.source || source.providerName || null,
     updatedAt: typeof source.providerUpdatedAt === 'string'
       ? source.providerUpdatedAt
       : null,
