@@ -252,3 +252,45 @@ test('kalıcı kuyruk kabulü, claim hatası sonrası da başarılı kalır ve t
   assert.equal(retry.succeeded, 1);
   assert.equal(store.rows.size, 0);
 });
+
+
+test('sonuç yazıldıktan sonra kuyruk onayı zaman aşarsa lease korunur ve güvenle tekrar denenir', async () => {
+  const store = memoryStore();
+  let clock = '2026-12-20T10:00:00.000Z';
+  const originalRemove = store.removeIfUnchanged;
+  let removeCalls = 0;
+  let rescheduleCalls = 0;
+  let writes = 0;
+  const originalReschedule = store.rescheduleIfUnchanged;
+  store.removeIfUnchanged = async () => {
+    removeCalls += 1;
+    throw new Error('acknowledgement timeout');
+  };
+  store.rescheduleIfUnchanged = async patch => {
+    rescheduleCalls += 1;
+    return originalReschedule(patch);
+  };
+  const queue = createDurableResultQueue({
+    store,
+    now: () => clock,
+    onError: () => {},
+    writeResult: async () => { writes += 1; }
+  });
+
+  await queue.enqueue({ matchId: 'm-ack-timeout', homeScore: 1, awayScore: 0 });
+  const first = await queue.flush();
+
+  assert.deepEqual(first, { attempted: 1, succeeded: 1, failed: 0 });
+  assert.equal(writes, 1);
+  assert.equal(removeCalls, 1);
+  assert.equal(rescheduleCalls, 0);
+  assert.ok(store.rows.get('m-ack-timeout').lease_until, 'ack timeout sonrası worker lease korunmalı');
+
+  store.removeIfUnchanged = originalRemove;
+  clock = '2026-12-20T10:01:31.000Z';
+  const retry = await queue.flush();
+
+  assert.deepEqual(retry, { attempted: 1, succeeded: 1, failed: 0 });
+  assert.equal(writes, 2, 'idempotent sonuç yazımı lease sonrası güvenle tekrar edilir');
+  assert.equal(store.rows.size, 0);
+});
