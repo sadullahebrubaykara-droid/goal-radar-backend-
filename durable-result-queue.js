@@ -40,6 +40,24 @@ function createDurableResultQueue({
     return true;
   }
 
+  async function persist(result) {
+    try {
+      const accepted = await enqueue(result);
+      if (!accepted) return false;
+    } catch (error) {
+      try { onError(error, result); } catch (_) {}
+      return false;
+    }
+    // Once enqueue resolves, the durable store owns the result. A flush/read
+    // failure is retriable and must not be reported as a failed acceptance.
+    try {
+      await flush();
+    } catch (error) {
+      try { onError(error, result); } catch (_) {}
+    }
+    return true;
+  }
+
   async function flush() {
     if (flushing) return flushing;
     flushing = (async () => {
@@ -88,7 +106,7 @@ function createDurableResultQueue({
     return flushing;
   }
 
-  return { enqueue, flush };
+  return { enqueue, persist, flush };
 }
 
 module.exports = { createDurableResultQueue };
