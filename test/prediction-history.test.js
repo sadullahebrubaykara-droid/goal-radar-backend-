@@ -60,6 +60,29 @@ test('resolved=false olan eski outcome=false kayıtları gerçek maç sonucuyla 
   assert.equal(row.outcome, true);
 });
 
+test('resolved=false ve resolvedAt mevcut eski yarı tahminleri yeniden uzlaştırılınca resolved=true olur', () => {
+  resetHistory();
+  const id = 'legacy-half-stale-resolved-flag';
+  predictionHistory.push({
+    id: id + ':first_half_total:legacy',
+    matchId: id,
+    predictionType: 'first_half_total',
+    goalsSoFar: 1,
+    probability: 35,
+    outcome: false,
+    resolved: false,
+    resolvedAt: '2026-12-20T10:30:00.000Z',
+    createdAt: '2026-12-20T10:00:00.000Z'
+  });
+
+  resolvePredictions(id, 'first_half_total', 1);
+
+  const row = predictionHistory.find(item => item.matchId === id);
+  assert.equal(row.resolved, true);
+  assert.equal(row.outcome, false);
+  assert.ok(row.resolvedAt);
+});
+
 test('geri yüklenen bitmiş maç sonuçları çözümlenmemiş kalan maç tahminlerini tamamlar', () => {
   const { reconcilePredictionsWithResults } = require('../server');
   const id = 'restore-result-reconcile-test';
