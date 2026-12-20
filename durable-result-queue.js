@@ -1,4 +1,6 @@
-'use strict';\n\nconst { randomUUID } = require('node:crypto');
+'use strict';
+
+const { randomUUID } = require('node:crypto');
 
 function createDurableResultQueue({
   store,
@@ -30,7 +32,8 @@ function createDurableResultQueue({
       attempt_count: 0,
       next_attempt_at: timestamp,
       last_error: null,
-      updated_at: timestamp
+      updated_at: timestamp,
+      revision: randomUUID()
     });
     return true;
   }
@@ -59,7 +62,8 @@ function createDurableResultQueue({
               attempt_count: attempts,
               next_attempt_at: nextAttempt,
               last_error: String(error?.message || error).slice(0, 500),
-              new_updated_at: now(),\n              new_revision: randomUUID()
+              new_updated_at: now(),
+              new_revision: randomUUID()
             });
           } catch (storeError) {
             try { onError(storeError, row.payload); } catch (_) {}
