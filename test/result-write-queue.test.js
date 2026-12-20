@@ -7,6 +7,8 @@ const { createResultWriteQueue } = require('../result-write-queue');
 test('başarısız maç sonucu yazımı kuyrukta kalır ve sonraki flush ile tamamlanır', async () => {
   let attempts = 0;
   const queue = createResultWriteQueue({
+    baseDelayMs: 0,
+    maxDelayMs: 0,
     write: async () => {
       attempts += 1;
       if (attempts === 1) throw new Error('temporary timeout');
