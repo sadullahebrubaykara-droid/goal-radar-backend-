@@ -163,7 +163,7 @@ test('does not guess provenance when source values do not match the merged value
 test('records freshness metadata for the source that supplied a feature', () => {
   const provenance = buildFeatureProvenance(
     { xg: 0.8 },
-    [{ provider: 'goal', updatedAt: '2026-12-20T10:00:00Z', stale: true, statsAgeMs: 90000, features: { xg: 0.8 } }]
+    [{ provider: 'goal', updatedAt: '2026-12-20T10:00:00.000Z', stale: true, statsAgeMs: 90000, features: { xg: 0.8 } }]
   );
   assert.deepEqual(provenance.xg, {
     provider: 'goal', updatedAt: '2026-12-20T10:00:00Z',
