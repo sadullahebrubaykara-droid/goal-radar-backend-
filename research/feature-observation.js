@@ -88,7 +88,7 @@ function buildFeatureObservation(input = {}) {
     }
     if (typeof value !== 'string') return null;
     const normalized = value.trim();
-    if (!normalized || !/^\\d+$/.test(normalized)) return null;
+    if (!normalized || !/^\d+$/.test(normalized)) return null;
     const number = Number(normalized);
     return Number.isSafeInteger(number) ? number : null;
   };
