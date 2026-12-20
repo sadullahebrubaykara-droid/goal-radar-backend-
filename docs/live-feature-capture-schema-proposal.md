@@ -64,3 +64,17 @@ Keep the existing weights unchanged: xG 50%, shots on target 25%, total shots 15
 The historical minute/score baseline can be prototyped from existing eligible snapshots and verified outcomes, but sample counts must be displayed and sparse contexts must abstain. A live-stat-adjusted model must wait until the new observation archive has a sufficiently large chronological, match-disjoint holdout.
 
 No threshold, confidence label, or claimed accuracy should be chosen from the current 39-match snapshot archive.
+
+
+## Research implementation added (2026-12-20)
+
+A pure, non-persistent builder now exists at `research/feature-observation.js`, with unit cases in `test/feature-observation.test.js`.
+
+It validates match identity, period, clock, score and capture timestamp; preserves missing feature values as null; rejects invalid numeric values and possession outside 0–100; retains provider/source timestamps and stale flags; reports base-feature coverage; and builds a stable five-minute deduplication key from match, period, score and schema version.
+
+Important limits:
+- This helper is not imported by `server.js` and is not connected to the live analysis path.
+- It does not fetch providers, persist rows, or modify the six-factor model.
+- Its input feature object must be the already-normalized values actually visible at capture time. Callers must not populate it from final match statistics.
+- Provider provenance is currently supplied as metadata by the caller; field-level provider attribution still needs to be wired from the existing source merge path before production use.
+- The proposed database table/link strategy and RLS policy remain design-only and require review before any migration.
