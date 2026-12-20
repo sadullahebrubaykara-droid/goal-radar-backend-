@@ -78,3 +78,10 @@ Important limits:
 - Its input feature object must be the already-normalized values actually visible at capture time. Callers must not populate it from final match statistics.
 - Provider provenance is currently supplied as metadata by the caller; field-level provider attribution still needs to be wired from the existing source merge path before production use.
 - The proposed database table/link strategy and RLS policy remain design-only and require review before any migration.
+
+
+## Field-level source attribution — research helper
+
+The research builder now also exports `buildFeatureProvenance(features, featureSources)`. The caller supplies already-normalized per-provider feature maps in priority order. Each final feature is attributed only when a provider's supplied value exactly matches the merged value; the first matching provider wins, preserving the existing source-priority order. Missing or unmatched values remain unattributed rather than guessed. The metadata records provider, provider update timestamp, stale flag, and known cache age.
+
+This is deliberately not yet wired into `analyze()`: the current merge functions parse provider payloads internally and do not expose per-provider normalized feature maps. The next integration task is to extract those maps alongside the existing merge without changing its values or provider request behavior. This helper does not itself prove the correctness of source attribution until that caller wiring is tested against real captured payloads.
