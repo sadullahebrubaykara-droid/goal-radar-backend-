@@ -6842,6 +6842,7 @@ const gracefulShutdown = createGracefulShutdown({
       await Promise.allSettled([...activeRefreshTasks]);
     }
     await Promise.allSettled([...snapshotWriteChains.values()]);
+    await liveObservationWriter.waitForIdle();
   },
   flushPendingWrites: async () => {
     await flushPendingSnapshotRecovery();
