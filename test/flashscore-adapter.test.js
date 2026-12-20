@@ -610,3 +610,36 @@ test('does not expose negative match scores as valid score data', () => {
   assert.equal(match.homeScore, null);
   assert.equal(match.awayScore, 2);
 });
+
+
+test('drops summary rows with no usable event type without inventing an event', () => {
+  const events = normalizeIncidents({
+    periods: [{ incidents: [
+      { minute: '12', type: '   ', team: 'home' },
+      { minute: '18', type: 'Goal', team: 'home' }
+    ] }]
+  });
+  assert.equal(events.length, 1);
+  assert.equal(events[0].type, 'goal');
+});
+
+test('rejects blank match IDs but accepts numeric zero as an exact source ID', async () => {
+  const requests = [];
+  const adapter = createFlashscoreAdapter({
+    baseUrl: 'https://scraper.example', apiKey: 'test-key', cacheMs: 0
+  });
+  const originalFetch = global.fetch;
+  global.fetch = async url => {
+    requests.push(String(url));
+    return { ok: true, json: async () => ({ periods: [] }) };
+  };
+  try {
+    await assert.rejects(adapter.getStatistics('   '), /matchId is required/);
+    await assert.rejects(adapter.getSummary(''), /matchId is required/);
+    await adapter.getStatistics(0);
+    assert.equal(requests.length, 1);
+    assert.match(requests[0], /match=0/);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
