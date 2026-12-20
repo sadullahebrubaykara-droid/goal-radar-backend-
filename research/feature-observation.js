@@ -2,12 +2,7 @@
 
 const FEATURE_SCHEMA_VERSION = 'live-features-v1';
 const BASE_FEATURES = [
-  'xg',
-  'shotsOnTarget',
-  'shots',
-  'dangerousAttacks',
-  'attacks',
-  'possession'
+  'xg', 'shotsOnTarget', 'shots', 'dangerousAttacks', 'attacks', 'possession'
 ];
 const SIDE_FEATURES = [
   'xgHome', 'xgAway',
@@ -84,15 +79,14 @@ function buildForecastTrace(input = {}) {
   return trace;
 }
 
-function buildFeatureObservation(input) {
-  const match = input?.match || {};
-  const period = Number(input?.period);
+function buildFeatureObservation(input = {}) {
+  const match = input.match || {};
+  const period = Number(input.period);
   const minute = Number(match.minute);
   const addedMinute = Number(match.addedMinute || 0);
   const homeScore = Number(match.homeScore);
   const awayScore = Number(match.awayScore);
-  const capturedAt = input?.capturedAt;
-  const capturedMs = Date.parse(capturedAt || '');
+  const capturedMs = Date.parse(input.capturedAt || '');
 
   if (!match.id || ![1, 2].includes(period) ||
       !Number.isInteger(minute) || minute < 0 ||
@@ -100,10 +94,15 @@ function buildFeatureObservation(input) {
       !Number.isInteger(homeScore) || homeScore < 0 ||
       !Number.isInteger(awayScore) || awayScore < 0 ||
       !Number.isFinite(capturedMs)) {
-    return { available: false, reason: 'Unverified match clock, period, score, or capture timestamp.' };
+    return {
+      available: false,
+      reason: 'Unverified match clock, period, score, or capture timestamp.'
+    };
   }
 
-  const features = cleanFeatures(input.features);\n  const provenance = buildFeatureProvenance(features, input.featureSources);\n  const forecastTrace = buildForecastTrace(input.forecastTrace);
+  const features = cleanFeatures(input.features);
+  const provenance = buildFeatureProvenance(features, input.featureSources);
+  const forecastTrace = buildForecastTrace(input.forecastTrace);
   const availableBaseFeatures = BASE_FEATURES.filter(key => features[key] != null);
   const sources = Array.isArray(input.sources) ? input.sources.map(source => ({
     provider: typeof source?.provider === 'string' ? source.provider : null,
@@ -137,6 +136,8 @@ function buildFeatureObservation(input) {
       metricCoverage: availableBaseFeatures.length / BASE_FEATURES.length,
       availableBaseFeatures,
       features,
+      featureProvenance: provenance,
+      forecastTrace,
       sources
     }
   };
@@ -145,5 +146,7 @@ function buildFeatureObservation(input) {
 module.exports = {
   FEATURE_SCHEMA_VERSION,
   BASE_FEATURES,
-  buildFeatureObservation
+  buildFeatureObservation,
+  buildFeatureProvenance,
+  buildForecastTrace
 };
