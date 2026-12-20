@@ -3139,6 +3139,12 @@ function totalGoals(m) {
   return home + away;
 }
 
+function isRecoverableUnscorableFinishedMatch(match) {
+  // Keep only explicitly finished fixtures whose final score is not yet valid.
+  // Canceled/postponed fixtures must never be retained as pending results.
+  return isConfirmedFinishedResult(match) && totalGoals(match) === null;
+}
+
 
 function specialMarketStat(result, metric, side) {
   const stats = result?.statistics;
@@ -4757,8 +4763,12 @@ async function refreshFixtures() {
         !isLive(match) &&
         start != null &&
         Date.now() - start > 5 * 60 * 60 * 1000;
+      const awaitingValidFinalScore = isRecoverableUnscorableFinishedMatch(match);
 
-      if (expired || (!found.has(id) && !isLive(match) && !match.backupOnly)) {
+      // A finished fixture with a missing/invalid score must survive normal
+      // fixture pruning so a later provider correction can resolve its markets.
+      if (!awaitingValidFinalScore &&
+          (expired || (!found.has(id) && !isLive(match) && !match.backupOnly))) {
         matches.delete(id);
         analyses.delete(id);
       }
@@ -6673,6 +6683,7 @@ module.exports = {
   halfTimeStats,
   resolvePredictions,
   isConfirmedFinishedResult,
+  isRecoverableUnscorableFinishedMatch,
   dedupeResultsByMatchId,
   reconcilePredictionsWithResults,
   reconcileSnapshotResolutionMetadata,
