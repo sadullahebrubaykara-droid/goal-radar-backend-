@@ -3,7 +3,7 @@
 const express = require('express');
 const cors = require('cors');
 const crypto = require('crypto');
-const { resolveClockTimestamp, applyEstimatedClock } = require('./live-clock');
+const { resolveClockTimestamp, applyEstimatedClock, unwrapLiveSnapshot } = require('./live-clock');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
@@ -579,7 +579,7 @@ async function pitchRequest(path) {
     throw error;
   }
 
-  return unwrap(body);
+  return /\/live(?:\/|$)/.test(path) ? unwrapLiveSnapshot(body) : unwrap(body);
 }
 
 function pitchGet(path) {
@@ -744,7 +744,7 @@ async function pumpPitchLiveStream(matchId, stream) {
           const parsed = parsePitchSseFrame(frame);
           if (parsed.event === 'snapshot' && parsed.data) {
             try {
-              const snapshot = unwrap(JSON.parse(parsed.data));
+              const snapshot = unwrapLiveSnapshot(JSON.parse(parsed.data));
               if (snapshot && typeof snapshot === 'object') {
                 stream.lastSnapshot = snapshot;
                 stream.lastEventAt = Date.now();
@@ -758,7 +758,7 @@ async function pumpPitchLiveStream(matchId, stream) {
             stream.ended = true;
             if (parsed.data) {
               try {
-                const finalSnapshot = unwrap(JSON.parse(parsed.data));
+                const finalSnapshot = unwrapLiveSnapshot(JSON.parse(parsed.data));
                 if (finalSnapshot && typeof finalSnapshot === 'object') {
                   stream.lastSnapshot = finalSnapshot;
                   stream.lastEventAt = Date.now();
