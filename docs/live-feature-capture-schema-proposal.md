@@ -143,3 +143,9 @@ A separate module, `research/live-observation-store.js`, now wraps the RPC contr
 - Propagates transport/database errors so a future caller can retain and retry rather than silently dropping data.
 
 Unit tests cover first insert, identical retry, invalid input (no RPC call), missing transport, database timeout propagation, and malformed acknowledgements. This module is deliberately not imported by `server.js`; live forecast output and production writes remain unchanged. The database RPC itself still needs execution against a disposable PostgreSQL/Supabase test project before any production migration is considered.
+
+### Migration validation hardening
+
+The observation RPC migration was rewritten after a structural review found authorization statements accidentally embedded inside the PL/pgSQL function body. The corrected migration now has one explicit transaction, a properly delimited function body, required-field/type/range checks before casts, per-key advisory locking, idempotent same-hash acknowledgement, and service-role-only grants. A Node structural test guards transaction/function boundaries, validation coverage, append-only uniqueness, RLS, and grants.
+
+The structural test is not a substitute for executing the migration on PostgreSQL. No SQL migration has been applied to the production Supabase project; a disposable PostgreSQL validation remains required before any production approval.
