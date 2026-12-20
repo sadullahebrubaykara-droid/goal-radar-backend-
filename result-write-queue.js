@@ -24,17 +24,11 @@ function createResultWriteQueue({
     try { onDrop(result, id, droppedCount); } catch (_) {}
   }
 
-  function enforceLimit(preferredId) {
-    while (pending.size > limit) {
-      const candidate = [...pending.keys()].find(id => !inFlight.has(id) && id !== preferredId);
-      if (candidate == null) {
-        const preferred = pending.get(preferredId);
-        if (preferredId != null && !inFlight.has(preferredId)) {
-          pending.delete(preferredId);
-          reportDrop(preferred, preferredId);
-        }
-        break;
-      }
+  function enforceLimit() {
+    const queuedCount = () => [...pending.keys()].filter(id => !inFlight.has(id)).length;
+    while (queuedCount() > limit) {
+      const candidate = [...pending.keys()].find(id => !inFlight.has(id));
+      if (candidate == null) break;
       const dropped = pending.get(candidate);
       pending.delete(candidate);
       reportDrop(dropped, candidate);
@@ -64,7 +58,7 @@ function createResultWriteQueue({
       })
       .finally(() => inFlight.delete(id));
     inFlight.set(id, operation);
-    enforceLimit(id);
+    enforceLimit();
     return operation;
   }
 
