@@ -3517,6 +3517,16 @@ function markCachedStatsStale(data, cachedAt) {
 function freshStatsSources(sources, currentTime = Date.now()) {
   return sources.filter(source => {
     if (!source || source.statsStale === true || source.stale === true) return false;
+
+    // Cached payloads carry an explicit age even when the provider omits its
+    // own update timestamp. Never treat that known age as fresh indefinitely.
+    if (source.statsAgeMs != null) {
+      const ageMs = Number(source.statsAgeMs);
+      if (!Number.isFinite(ageMs) || ageMs < 0 || ageMs > 5 * 60 * 1000) {
+        return false;
+      }
+    }
+
     const timestamp = source.providerUpdatedAt != null
       ? (Date.parse(String(source.providerUpdatedAt)) || null)
       : extractProviderStatsTimestamp(source);
