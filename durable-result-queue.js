@@ -28,7 +28,7 @@ function createDurableResultQueue({
   async function enqueue(result) {
     if (!result || result.matchId == null) return false;
     const timestamp = now();
-    const accepted = await store.upsert({
+    const persisted = await store.upsert({
       match_id: String(result.matchId),
       payload: result,
       attempt_count: 0,
@@ -37,6 +37,19 @@ function createDurableResultQueue({
       updated_at: timestamp,
       revision: randomUUID()
     });
+    // A resolved RPC is not proof of acceptance: PostgREST may return an
+    // empty representation when the function did not return an inserted row.
+    // Require the canonical row and generation before acknowledging durability.
+    const generation = Number(persisted?.generation);
+    if (!persisted ||
+        String(persisted.match_id || '') !== String(result.matchId) ||
+        !persisted.revision ||
+        !Number.isSafeInteger(generation) ||
+        generation < 1 ||
+        persisted.payload?.matchId == null ||
+        String(persisted.payload.matchId) !== String(result.matchId)) {
+      return false;
+    }
     return true;
   }
 
