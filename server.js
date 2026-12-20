@@ -10,6 +10,7 @@ const { createResultWriteQueue } = require('./result-write-queue');
 const { createDurableResultQueue } = require('./durable-result-queue');
 const { createConcurrencyLimiter } = require('./snapshot-write-limiter');
 const { createBoundedRetryQueue } = require('./snapshot-write-recovery');
+const { runSerializedBatch } = require('./snapshot-write-serialization');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
@@ -328,14 +329,19 @@ async function persistSnapshotBatch(rows) {
   if (!supabaseConfigured() || !rows.length) return;
   for (const chunk of snapshotChunks(rows, 50)) {
     try {
-      await retrySnapshotWrite(() => supabaseRequest(
-        'goal_radar_prediction_snapshots?on_conflict=id',
-        {
-          method: 'POST',
-          body: chunk.map(snapshotToDatabase),
-          prefer: 'resolution=merge-duplicates,return=minimal'
-        }
-      ));
+      // Batch recovery writes share the same per-row ordering chain as single
+      // writes. A stale retry must never finish after and overwrite a newer
+      // resolved snapshot for the same ID.
+      await runSerializedBatch(chunk, snapshotWriteChains, () =>
+        retrySnapshotWrite(() => supabaseRequest(
+          'goal_radar_prediction_snapshots?on_conflict=id',
+          {
+            method: 'POST',
+            body: chunk.map(snapshotToDatabase),
+            prefer: 'resolution=merge-duplicates,return=minimal'
+          }
+        ))
+      );
       providerStatus.snapshotWrites += chunk.length;
     } catch (error) {
       providerStatus.snapshotWriteErrors += chunk.length;
