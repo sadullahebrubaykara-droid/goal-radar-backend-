@@ -23,6 +23,26 @@ enables it.
 The adapter deliberately marks all returned matches as backup-only and does
 not produce prediction markets. Missing fields remain null.
 
+## Data-quality limitations
+
+- The upstream live-match row exposes status and score, but not a verified
+  elapsed match clock. The live-updates feed documents score/stage changes,
+  not a dependable minute clock. The adapter therefore leaves `minute` null
+  when no explicit minute is present; it must not estimate minutes from
+  kickoff time.
+- Statistics are grouped under `periods -> groups -> statistics`. Values are
+  parsed by their labels, and absent values (especially xG) remain null.
+- Incidents are grouped under `periods -> incidents`; goal/card minutes are
+  read from the original minute string to preserve stoppage time.
+- A live fixture, a stats response, and its incident response must be joined
+  using the exact Flashscore match ID. No fuzzy team-name matching is done
+  inside this adapter.
+
+The separate Render test service has been created on the free plan with
+automatic deploy disabled. Platform status reports it live, but its public
+health response and authenticated data endpoints still require an external
+request check before any rollout.
+
 ## Upstream
 
 The service installs the upstream project at pinned commit
