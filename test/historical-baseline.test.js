@@ -234,6 +234,37 @@ test('result status adapter identifies canceled, postponed, and abandoned matche
   assert.deepEqual([...excluded].sort(), ['abandoned', 'canceled', 'postponed']);
 });
 
+test('minute-level fallback preserves exact score before using mixed-score samples', () => {
+  const rows = [
+    observation('exact-a', true, { league: 'Other League', score: '0-0' }),
+    observation('exact-b', false, { league: 'Other League', score: '0-0' }),
+    observation('mixed-a', true, { league: 'Other League', score: '1-1' }),
+    observation('mixed-b', true, { league: 'Other League', score: '2-1' }),
+    observation('mixed-c', false, { league: 'Other League', score: '1-0' })
+  ];
+
+  const result = estimateHistoricalGoalProbability({
+    results: [],
+    observations: rows,
+    query: {
+      matchId: 'target',
+      predictionType: 'first_half_total',
+      minute: 30,
+      score: '0-0',
+      league: 'Target League',
+      asOf: AS_OF
+    },
+    minDistinctMatches: 2,
+    priorStrength: 0
+  });
+
+  assert.equal(result.available, true);
+  assert.equal(result.specificity, 'minute_score');
+  assert.equal(result.sampleCount, 2);
+  assert.equal(result.successes, 1);
+  assert.equal(result.probability, 50);
+});
+
 test('historical score context distinguishes 0-0 from 1-1 despite equal goal difference', () => {
   const rows = [
     observation('zero-a', true, { score: '0-0' }),
