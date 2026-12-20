@@ -121,3 +121,19 @@ test('does not invent xG when provider omits expected_goals', () => {
   assert.equal(stats.homeXg, null);
   assert.equal(stats.awayXg, null);
 });
+
+test('enforces a conservative per-minute free-plan request ceiling', async () => {
+  const originalFetch = global.fetch;
+  global.fetch = async () => ({ ok: true, json: async () => ({ response: [] }) });
+  try {
+    const adapter = createApiFootballAdapter({
+      apiKey: 'test-secret', cacheMs: 0,
+      maxRequestsPerMinute: 2, maxRequestsPerDay: 5
+    });
+    await adapter.getLiveFixtures();
+    await adapter.getLiveFixtures();
+    await assert.rejects(() => adapter.getLiveFixtures(), /per-minute safety limit/);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
