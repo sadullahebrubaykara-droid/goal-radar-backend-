@@ -6461,6 +6461,7 @@ module.exports = {
   restoreHalfTimeState,
   restorePersistentSnapshotRows,
   halfTimeScores,
+  halfTimeGoals,
   halfTimeStats,
   resolvePredictions,
   reconcilePredictionsWithResults,
