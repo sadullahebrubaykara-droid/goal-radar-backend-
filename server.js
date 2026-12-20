@@ -3218,7 +3218,28 @@ async function analyze(m, live) {
   // real statistics for the match card, then exit before any prediction,
   // notification, calibration, halftime, or snapshot side effects.
   if (m.backupOnly === true) {
-    analyses.set(m.id, createStatsOnlyAnalysis(m.id, currentMatchStats));
+    const previousAnalysis = analyses.get(m.id);
+    const hasCurrentStats = Object.values(currentMatchStats).some(value =>
+      value != null && Number.isFinite(Number(value))
+    );
+
+    if (hasCurrentStats) {
+      analyses.set(m.id, createStatsOnlyAnalysis(m.id, currentMatchStats));
+    } else {
+      // Keep the last genuinely received statistics visible for a limited
+      // retention window. Do not refresh its timestamp when no new data arrived.
+      const previousStats = previousAnalysis?.statistics || {};
+      const previousAt = Date.parse(previousAnalysis?.updatedAt || '');
+      const previousAgeMs = Number.isFinite(previousAt)
+        ? Math.max(0, Date.now() - previousAt)
+        : Infinity;
+      const canRetainPrevious = Object.keys(previousStats).length > 0 &&
+        previousAgeMs <= 30 * 60 * 1000;
+
+      analyses.set(m.id, canRetainPrevious
+        ? createStatsOnlyAnalysis(m.id, previousStats, previousAnalysis.updatedAt, true)
+        : createStatsOnlyAnalysis(m.id, currentMatchStats));
+    }
     return;
   }
   const remainingRaw = live?.stale === true
@@ -4602,7 +4623,7 @@ app.use((req, res, next) => {
   next();
 });
 
-function createStatsOnlyAnalysis(matchId, statistics, updatedAt = now()) {
+function createStatsOnlyAnalysis(matchId, statistics, updatedAt = now(), statisticsStale = false) {
   const unavailable = {
     available: false,
     reason: 'Bu maçın dakikası PitchAPI ile doğrulanmadı; OLUR/OLMAZ tahmini üretilmiyor.'
@@ -4619,8 +4640,8 @@ function createStatsOnlyAnalysis(matchId, statistics, updatedAt = now()) {
     secondHalf: closedMarkets,
     remainingMatch: unavailable,
     statistics: statistics || {},
-    statisticsStale: false,
-    dataFreshness: 'backup_statistics_only',
+    statisticsStale,
+    dataFreshness: statisticsStale ? 'backup_statistics_stale' : 'backup_statistics_only',
     updatedAt,
     modelNotice: 'Yedek sağlayıcı istatistikleri yalnızca bilgi amaçlı gösterilir. Doğrulanmış maç saati olmadan tahmin veya kalibrasyon kaydı oluşturulmaz.'
   };
@@ -4645,15 +4666,22 @@ function analysisForMatch(match, analysis, currentTime = Date.now(), activeLiveC
   // contribute clearly-labelled raw match statistics, but must never drive
   // minute-sensitive OLUR/OLMAZ markets or prediction snapshots.
   if (match.backupOnly === true) {
-    const statisticsFresh = match.providerStale !== true && ageMs <= 5 * 60 * 1000;
+    // Show backup-provider statistics as stale for a bounded 30-minute window.
+    // They remain informational only; prediction markets stay unavailable.
+    const statisticsRetained = match.providerStale !== true && ageMs <= 30 * 60 * 1000;
+    const statisticsFresh = statisticsRetained &&
+      ageMs <= 5 * 60 * 1000 &&
+      analysis.statisticsStale !== true;
     return {
       ...analysis,
       firstHalf: closedMarkets,
       secondHalf: closedMarkets,
       remainingMatch: unavailable,
-      statistics: statisticsFresh ? (analysis.statistics || {}) : {},
+      statistics: statisticsRetained ? (analysis.statistics || {}) : {},
       statisticsStale: !statisticsFresh,
-      dataFreshness: statisticsFresh ? 'backup_statistics_only' : 'provider_stale',
+      dataFreshness: statisticsFresh
+        ? 'backup_statistics_only'
+        : statisticsRetained ? 'backup_statistics_stale' : 'provider_stale',
       dataFreshnessAgeMs: Number.isFinite(ageMs) ? ageMs : null
     };
   }

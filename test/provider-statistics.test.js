@@ -228,12 +228,35 @@ test('backup-only live fixtures expose fresh stats but never expose minute-sensi
   assert.equal(view.remainingMatch.available, false);
 });
 
-test('backup-only live statistics disappear after the five-minute freshness limit', () => {
+test('backup-only live statistics remain visible but are labelled stale after five minutes', () => {
   const { analysisForMatch } = require('../server');
   const now = Date.parse('2026-12-20T12:00:00.000Z');
   const analysis = {
-    updatedAt: '2026-12-20T11:54:59.999Z',
-    statistics: { shotsHome: 12, shotsAway: 8, xg: 1.4 }
+    updatedAt: '2026-12-20T11:50:00.000Z',
+    statistics: { shotsHome: 12, shotsAway: 8, xg: 1.4 },
+    statisticsStale: true
+  };
+  const view = analysisForMatch({
+    live: true,
+    backupOnly: true,
+    providerStale: false
+  }, analysis, now, 1);
+
+  assert.deepEqual(view.statistics, analysis.statistics);
+  assert.equal(view.statisticsStale, true);
+  assert.equal(view.dataFreshness, 'backup_statistics_stale');
+  assert.equal(view.firstHalf.total.available, false);
+  assert.equal(view.secondHalf.total.available, false);
+  assert.equal(view.remainingMatch.available, false);
+});
+
+test('backup-only live statistics are hidden after the 30-minute retention window', () => {
+  const { analysisForMatch } = require('../server');
+  const now = Date.parse('2026-12-20T12:00:00.000Z');
+  const analysis = {
+    updatedAt: '2026-12-20T11:29:59.999Z',
+    statistics: { shotsHome: 12, shotsAway: 8, xg: 1.4 },
+    statisticsStale: true
   };
   const view = analysisForMatch({
     live: true,
