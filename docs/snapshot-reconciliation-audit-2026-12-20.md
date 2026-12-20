@@ -57,3 +57,19 @@ The database has final match stats, but not the live stats at each snapshot's mi
 - No new provider or API spend.
 - No live prediction formula, factor weight, app UI, or provider priority was changed.
 - Do not include repeated snapshots from the same match as independent samples in calibration or train/test splitting.
+
+
+## Follow-up: missing halftime-state investigation
+
+Current backend code creates the halftime-state snapshot only when `hasReliableHalfTimeBoundary(half, previousHalf)` is true. That helper accepts either an explicitly observed halftime period (`half === 0`) or an observed transition from halftime (`previousHalf === 0`) into the second half. If a provider feed jumps directly from first-half status to second-half status without an observed halftime state, the backend intentionally refuses to infer the halftime score.
+
+A read-only inspection of the two finished matches responsible for the 32 pending finished-match rows found:
+
+- İstanbulspor–Sivasspor: final 3–0, 19 events, three goal events at minutes 47, 56 and 81. This suggests a 0–0 halftime score, but event completeness must be verified before using it as a repair source.
+- Almere City FC–Vitesse: final 0–1, zero stored events. The halftime score cannot be reconstructed from the stored result row.
+
+This confirms the 32 rows represent two matches, not 32 separate matches. It also confirms that missing halftime state is not safe to fill uniformly from final scores. A future resolver may use a verified halftime score from an authoritative period result or a complete, ordered event feed; otherwise it must leave the markets pending.
+
+## Root-cause direction
+
+The strict halftime boundary check is a likely explanation for the two missing state snapshots, but provider status-transition logs for those historical matches are unavailable in the current result table. Treat this as a code-path explanation, not a proven provider incident. A future fix should add explicit tests for a skipped halftime status and only recover the boundary from independently verified evidence.
