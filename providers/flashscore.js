@@ -289,7 +289,9 @@ function createFlashscoreAdapter(options = {}) {
       return normalizeStatistics(payload);
     },
     async getSummary(matchId) {
-      if (!matchId) throw new TypeError('matchId is required');
+      if (matchId === null || matchId === undefined || String(matchId).trim() === '') {
+        throw new TypeError('matchId is required');
+      }
       const payload = await get('/matches/summary', { match: matchId });
       return normalizeIncidents(payload);
     }
