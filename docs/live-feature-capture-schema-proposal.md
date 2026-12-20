@@ -111,3 +111,17 @@ Next safe step: expose normalized per-provider feature maps alongside the existi
 After the existing statistics merge and forecast calculations, `analyze()` now calls the pure observation builder and attaches a validated `featureObservation` object to the in-memory analysis response. It carries the live feature vector, field-level provenance, freshness metadata, deduplication key, and six raw/calibrated/displayed market traces. Invalid or unverified match clock/score/period yields `null` rather than a fabricated observation. This path makes no additional provider calls and performs no database writes. It does not alter forecast inputs, weights, calibration, or displayed probabilities.
 
 Next validation gate: CI plus a controlled comparison showing the original merged statistics and forecast outputs are byte-for-byte unchanged with observation instrumentation enabled; then inspect real provider payload samples for source attribution. No production persistence or deployment is enabled.
+
+## Additive SQL migration draft (2026-12-20)
+
+A reviewable migration draft now exists at
+`supabase/migrations/20261220200000_add_live_feature_observations.sql`.
+
+It creates the append-only observation archive with:
+- A stable observation key plus revision and payload hash, allowing exact retries to be idempotent while preserving corrected payloads as separate versions.
+- Verified match clock, period, score, capture time, freshness, coverage, merged features, exact period forecast inputs, per-field provenance, source metadata, and raw/calibrated/displayed forecast trace.
+- A nullable foreign-key link from existing prediction snapshots to the exact observation used for that forecast.
+- Match/time, period/minute, and observation-version indexes.
+- RLS enabled, no public/anon/authenticated grants, and only SELECT/INSERT grants to the backend service role.
+
+The migration is additive and does not rewrite historical snapshots or results. The existing application does not yet write to this table or populate the snapshot link. Revision assignment and payload hashing must be implemented and tested in the backend before capture can be enabled. No production migration has been applied; the SQL remains a PR review artifact.
