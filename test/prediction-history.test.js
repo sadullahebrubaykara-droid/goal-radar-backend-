@@ -1113,6 +1113,48 @@ test('kalibrasyon ve rapor boolean olmayan sonuçları çözülmüş maç saymaz
   }
 });
 
+test('kalibrasyon eski ama daha yakın görünen tahmini seçerek sonuç yanlılığı üretmez', () => {
+  const { calibratePrediction, predictionHistory } = require('../server');
+  const originalLength = predictionHistory.length;
+  try {
+    predictionHistory.push(
+      {
+        matchId: 'latest-forecast-selection',
+        league: 'Seçim Yanlılığı Ligi',
+        predictionType: 'first_half_total',
+        probability: 60,
+        outcome: true,
+        minute: 12,
+        createdAt: '2026-12-20T10:12:00.000Z',
+        resolvedAt: '2026-12-20T10:12:10.000Z'
+      },
+      {
+        matchId: 'latest-forecast-selection',
+        league: 'Seçim Yanlılığı Ligi',
+        predictionType: 'first_half_total',
+        probability: 82,
+        outcome: false,
+        minute: 41,
+        createdAt: '2026-12-20T10:41:00.000Z',
+        resolvedAt: '2026-12-20T10:41:10.000Z'
+      }
+    );
+
+    const result = calibratePrediction(
+      { available: true, olur: 63, olmaz: 37 },
+      'first_half_total',
+      'Seçim Yanlılığı Ligi'
+    );
+
+    // The latest forecast is 19 points away and must not be replaced by
+    // the older 60% snapshot merely because that one is within five points.
+    assert.equal(result.calibrated, false);
+    assert.equal(result.calibrationSamples, 0);
+  } finally {
+    predictionHistory.splice(originalLength);
+  }
+});
+
 test('kalibrasyon aynı maçın çoklu anlık görüntülerini ayrı maç saymaz', () => {
   const { calibratePrediction, predictionHistory } = require('../server');
   const originalLength = predictionHistory.length;
