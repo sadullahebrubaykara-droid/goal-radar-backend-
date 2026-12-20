@@ -40,7 +40,7 @@ begin
   ) values (
     p_match_id, p_payload, 0, now(), null, now(), gen_random_uuid()::text, 1
   )
-  on conflict (match_id) do update set
+  on conflict on constraint goal_radar_result_write_queue_pkey do update set
     payload = excluded.payload,
     attempt_count = 0,
     next_attempt_at = now(),
