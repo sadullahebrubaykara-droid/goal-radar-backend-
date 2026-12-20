@@ -149,3 +149,7 @@ Unit tests cover first insert, identical retry, invalid input (no RPC call), mis
 The observation RPC migration was rewritten after a structural review found authorization statements accidentally embedded inside the PL/pgSQL function body. The corrected migration now has one explicit transaction, a properly delimited function body, required-field/type/range checks before casts, per-key advisory locking, idempotent same-hash acknowledgement, and service-role-only grants. A Node structural test guards transaction/function boundaries, validation coverage, append-only uniqueness, RLS, and grants.
 
 The structural test is not a substitute for executing the migration on PostgreSQL. No SQL migration has been applied to the production Supabase project; a disposable PostgreSQL validation remains required before any production approval.
+
+### Disposable PostgreSQL integration verification
+
+CI now provisions an isolated PostgreSQL 16 service, creates only the minimum Supabase-like roles and the pre-existing snapshot-table stub, applies this migration, and executes the RPC as `service_role`. The integration assertions cover first insert, same-hash retry returning the original row, changed-hash revision increment, rejection of a missing required field, table RLS, and function/table grants. This job does not connect to or modify the production Supabase project.
