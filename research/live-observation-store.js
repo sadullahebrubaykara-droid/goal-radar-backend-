@@ -52,16 +52,24 @@ async function persistLiveObservation({ rpc, observationKey, observation } = {})
  * memory; after a restart the database RPC safely acknowledges the same hash.
  * Failed writes are never cached and therefore remain eligible for retry.
  */
-function createLiveObservationWriter({ rpc, maxKeys = 5000 } = {}) {
+function createLiveObservationWriter({ rpc, maxKeys = 5000, maxPending = 1000 } = {}) {
   if (typeof rpc !== 'function') {
     throw new TypeError('A Supabase RPC transport function is required.');
   }
   if (!Number.isSafeInteger(maxKeys) || maxKeys < 1) {
     throw new TypeError('maxKeys must be a positive safe integer.');
   }
+  if (!Number.isSafeInteger(maxPending) || maxPending < 1) {
+    throw new TypeError('maxPending must be a positive safe integer.');
+  }
 
   const persistedHashes = new Map();
   const inFlight = new Map();
+  // Bounded process-local recovery only. This is deliberately not described
+  // as restart-safe; a durable spool needs independent storage and review.
+  const pending = new Map();
+  let rejectedPending = 0;
+  let recovered = 0;
 
   async function persist(input = {}) {
     const envelope = buildObservationEnvelope(input.observationKey, input.observation);
@@ -94,7 +102,21 @@ function createLiveObservationWriter({ rpc, maxKeys = 5000 } = {}) {
       while (persistedHashes.size > maxKeys) {
         persistedHashes.delete(persistedHashes.keys().next().value);
       }
+      // A successful newer revision for this key supersedes any failed older
+      // payload retained for recovery.
+      pending.delete(envelope.observationKey);
       return result;
+    }).catch(error => {
+      if (pending.has(envelope.observationKey) || pending.size < maxPending) {
+        pending.set(envelope.observationKey, {
+          observationKey: envelope.observationKey,
+          observation: input.observation,
+          payloadHash: envelope.payloadHash
+        });
+      } else {
+        rejectedPending += 1;
+      }
+      throw error;
     }).finally(() => {
       const current = inFlight.get(envelope.observationKey);
       if (current?.promise === promise) inFlight.delete(envelope.observationKey);
@@ -107,6 +129,25 @@ function createLiveObservationWriter({ rpc, maxKeys = 5000 } = {}) {
     return promise;
   }
 
+  async function flushPending(limit = 50) {
+    const batchSize = Math.max(1, Math.min(1000, Math.floor(Number(limit) || 50)));
+    const batch = [...pending.entries()].slice(0, batchSize);
+    let persisted = 0;
+    let failed = 0;
+    for (const [key, input] of batch) {
+      // Do not remove a newer coalesced value if this batch is stale.
+      if (pending.get(key)?.payloadHash === input.payloadHash) pending.delete(key);
+      try {
+        await persist(input);
+        persisted += 1;
+      } catch (_) {
+        failed += 1;
+      }
+    }
+    recovered += persisted;
+    return { attempted: batch.length, persisted, failed, pending: pending.size };
+  }
+
   async function waitForIdle() {
     // Drain every write already in progress. A changed payload may enqueue its
     // successor after the previous promise settles, so re-check until empty.
@@ -117,9 +158,14 @@ function createLiveObservationWriter({ rpc, maxKeys = 5000 } = {}) {
 
   return {
     persist,
+    flushPending,
     waitForIdle,
     get cachedKeyCount() { return persistedHashes.size; },
-    get inFlightCount() { return inFlight.size; }
+    get inFlightCount() { return inFlight.size; },
+    get pendingCount() { return pending.size; },
+    get pendingCapacity() { return maxPending; },
+    get rejectedPendingCount() { return rejectedPending; },
+    get recoveredCount() { return recovered; }
   };
 }
 
