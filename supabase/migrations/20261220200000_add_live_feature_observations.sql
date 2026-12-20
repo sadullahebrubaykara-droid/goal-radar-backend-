@@ -39,10 +39,8 @@ create table if not exists public.goal_radar_live_observations (
 
 create index if not exists goal_radar_live_observations_match_captured_idx
   on public.goal_radar_live_observations (match_id, captured_at desc);
-
 create index if not exists goal_radar_live_observations_period_minute_idx
   on public.goal_radar_live_observations (period, minute, added_minute);
-
 create index if not exists goal_radar_live_observations_key_idx
   on public.goal_radar_live_observations (observation_key, revision desc);
 
@@ -70,7 +68,6 @@ create index if not exists goal_radar_snapshots_feature_observation_idx
   on public.goal_radar_prediction_snapshots (feature_observation_id)
   where feature_observation_id is not null;
 
-
 -- Serialize revisions per observation key. Identical payload hashes return the
 -- existing row; changed payloads receive the next revision without overwrites.
 create or replace function public.insert_goal_radar_live_observation(
@@ -87,21 +84,58 @@ returns table (
 language plpgsql
 security invoker
 set search_path = public, pg_temp
-as $
+as $function$
 declare
   existing_row public.goal_radar_live_observations%rowtype;
   next_revision integer;
   source_name text;
 begin
-  if p_observation_key is null or length(trim(p_observation_key)) = 0
-     or p_payload_hash !~ '^[a-f0-9]{64}
-revoke all on table public.goal_radar_live_observations from public, anon, authenticated;
-grant select, insert on table public.goal_radar_live_observations to service_role;
-
-commit;
-
+  if p_observation_key is null
+     or length(trim(p_observation_key)) = 0
+     or p_payload_hash is null
+     or p_payload_hash !~ '^[a-f0-9]{64}$'
+     or p_observation is null
      or jsonb_typeof(p_observation) <> 'object' then
     raise exception 'Invalid live observation envelope';
+  end if;
+
+  if jsonb_typeof(p_observation->'matchId') <> 'string'
+     or nullif(trim(p_observation->>'matchId'), '') is null
+     or jsonb_typeof(p_observation->'featureSchemaVersion') <> 'string'
+     or nullif(trim(p_observation->>'featureSchemaVersion'), '') is null
+     or jsonb_typeof(p_observation->'capturedAt') <> 'string'
+     or jsonb_typeof(p_observation->'period') <> 'number'
+     or jsonb_typeof(p_observation->'minute') <> 'number'
+     or jsonb_typeof(p_observation->'homeScore') <> 'number'
+     or jsonb_typeof(p_observation->'awayScore') <> 'number'
+     or jsonb_typeof(p_observation->'metricCoverage') <> 'number'
+     or jsonb_typeof(p_observation->'isStale') <> 'boolean'
+     or jsonb_typeof(p_observation->'features') <> 'object'
+     or jsonb_typeof(p_observation->'sources') <> 'array'
+     or jsonb_typeof(coalesce(p_observation->'featureProvenance', '{}'::jsonb)) <> 'object'
+     or jsonb_typeof(coalesce(p_observation->'forecastTrace', '{}'::jsonb)) <> 'object'
+     or (p_observation ? 'forecastInputs'
+         and jsonb_typeof(p_observation->'forecastInputs') not in ('object', 'null')) then
+    raise exception 'Invalid live observation fields';
+  end if;
+
+  if (p_observation->>'period')::numeric not in (1, 2)
+     or (p_observation->>'minute')::numeric < 0
+     or (p_observation->>'minute')::numeric <> trunc((p_observation->>'minute')::numeric)
+     or (p_observation->>'homeScore')::numeric < 0
+     or (p_observation->>'homeScore')::numeric <> trunc((p_observation->>'homeScore')::numeric)
+     or (p_observation->>'awayScore')::numeric < 0
+     or (p_observation->>'awayScore')::numeric <> trunc((p_observation->>'awayScore')::numeric)
+     or (p_observation->>'metricCoverage')::numeric not between 0 and 1 then
+    raise exception 'Live observation numeric fields are out of range';
+  end if;
+
+  if p_observation ? 'addedMinute'
+     and jsonb_typeof(p_observation->'addedMinute') <> 'null'
+     and (jsonb_typeof(p_observation->'addedMinute') <> 'number'
+          or (p_observation->>'addedMinute')::numeric < 0
+          or (p_observation->>'addedMinute')::numeric <> trunc((p_observation->>'addedMinute')::numeric)) then
+    raise exception 'Invalid added minute';
   end if;
 
   perform pg_advisory_xact_lock(hashtextextended(p_observation_key, 0));
@@ -123,7 +157,7 @@ commit;
 
   select nullif(item.source->>'provider', '')
     into source_name
-  from jsonb_array_elements(coalesce(p_observation->'sources', '[]'::jsonb)) as item(source)
+  from jsonb_array_elements(p_observation->'sources') as item(source)
   where nullif(item.source->>'provider', '') is not null
   limit 1;
 
@@ -146,13 +180,13 @@ commit;
     (p_observation->>'capturedAt')::timestamptz,
     nullif(p_observation->>'providerUpdatedAt', '')::timestamptz,
     source_name,
-    coalesce((p_observation->>'isStale')::boolean, false),
+    (p_observation->>'isStale')::boolean,
     (p_observation->>'metricCoverage')::numeric,
-    coalesce(p_observation->'features', '{}'::jsonb),
+    p_observation->'features',
     p_observation->'forecastInputs',
     coalesce(p_observation->'featureProvenance', '{}'::jsonb),
     coalesce(p_observation->'forecastTrace', '{}'::jsonb),
-    coalesce(p_observation->'sources', '[]'::jsonb)
+    p_observation->'sources'
   )
   returning id into observation_id;
 
@@ -161,7 +195,7 @@ commit;
   inserted := true;
   return next;
 end
-$;
+$function$;
 
 revoke all on function public.insert_goal_radar_live_observation(text, text, jsonb)
   from public, anon, authenticated;
