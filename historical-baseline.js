@@ -69,7 +69,8 @@ function estimateHistoricalGoalProbability({
   observations,
   query,
   minDistinctMatches,
-  priorStrength
+  priorStrength,
+  excludedMatchIds
 } = {}) {
   if (!Array.isArray(observations) || !query || typeof query !== 'object') {
     return { available: false, probability: null, reason: 'Geçerli geçmiş gözlem ve sorgu gerekli.', modelVersion: MODEL_VERSION };
@@ -79,6 +80,10 @@ function estimateHistoricalGoalProbability({
   if (asOfMs == null) {
     return { available: false, probability: null, reason: 'Gelecek veri sızıntısını önlemek için asOf zamanı gerekli.', modelVersion: MODEL_VERSION };
   }
+  if (!(excludedMatchIds instanceof Set)) {
+    return { available: false, probability: null, reason: 'İptal/ertelenen maçları dışlamak için excludedMatchIds kümesi gerekli.', modelVersion: MODEL_VERSION };
+  }
+  const excluded = new Set([...excludedMatchIds].map(String));
 
   const targetMinute = finiteNumber(query.minute);
   const targetAddedMinute = finiteNumber(query.addedMinute ?? 0);
@@ -105,6 +110,7 @@ function estimateHistoricalGoalProbability({
     if (!row || row.predictionType !== predictionType ||
         typeof row.outcome !== 'boolean' ||
         row.matchId == null ||
+        excluded.has(String(row.matchId)) ||
         (targetMatchId != null && String(row.matchId) === targetMatchId)) continue;
 
     const createdAtMs = timestamp(row.createdAt);
