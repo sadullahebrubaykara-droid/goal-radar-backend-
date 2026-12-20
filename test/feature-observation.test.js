@@ -33,6 +33,18 @@ test('captures the exact supplied live feature vector and provenance', () => {
   assert.equal(result.observation.metricCoverage, 1);
 });
 
+test('normalizes invalid provider timestamps to null before SQL timestamptz persistence', () => {
+  const input = validInput();
+  input.providerUpdatedAt = 'invalid';
+  const result = buildFeatureObservation(input);
+  assert.equal(result.available, true);
+  assert.equal(result.observation.providerUpdatedAt, null);
+
+  input.providerUpdatedAt = '2026-12-20T09:59:30.000Z';
+  const valid = buildFeatureObservation(input);
+  assert.equal(valid.observation.providerUpdatedAt, '2026-12-20T09:59:30.000Z');
+});
+
 test('keeps missing metrics null instead of manufacturing zero', () => {
   const input = validInput();
   delete input.features.xg;
