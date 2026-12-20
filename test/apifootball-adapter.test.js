@@ -44,7 +44,7 @@ test('normalizes documented fixture stats and leaves xG unavailable', () => {
   const stats = normalizeStatistics({ response: [
     { team: { id: 1 }, statistics: [
       { type: 'Total Shots', value: 10 }, { type: 'Shots on Goal', value: 4 },
-      { type: 'Corner Kicks', value: 3 }, { type: 'Ball Possession', value: '55%' }
+      { type: 'Corner Kicks', value: 3 }, { type: 'Ball Possession', value: '55%' }, { type: 'expected_goals', value: '1.27' }
     ] },
     { team: { id: 2 }, statistics: [
       { type: 'Total Shots', value: 6 }, { type: 'Shots on Goal', value: 2 },
@@ -54,7 +54,7 @@ test('normalizes documented fixture stats and leaves xG unavailable', () => {
   assert.equal(stats.homeShots, 10);
   assert.equal(stats.awayShotsOnTarget, 2);
   assert.equal(stats.homePossession, 55);
-  assert.equal(stats.homeXg, null);
+  assert.equal(stats.homeXg, 1.27);
   assert.equal(stats.awayDangerousAttacks, null);
 });
 
@@ -111,4 +111,13 @@ test('exposes a Turkey league coverage lookup without changing production', asyn
   } finally {
     global.fetch = originalFetch;
   }
+});
+
+test('does not invent xG when provider omits expected_goals', () => {
+  const stats = normalizeStatistics({ response: [
+    { team: { id: 1 }, statistics: [{ type: 'Total Shots', value: 5 }] },
+    { team: { id: 2 }, statistics: [{ type: 'Total Shots', value: 4 }] }
+  ] });
+  assert.equal(stats.homeXg, null);
+  assert.equal(stats.awayXg, null);
 });
