@@ -1618,7 +1618,8 @@ test('devre arası skor ve istatistik anlık görüntüsü yeniden başlatma iç
     halfTimeScores,
     halfTimeStats,
     getValidatedHalfTimeState,
-    halfTimeIdentity
+    halfTimeIdentity,
+    bindHalfTimeIdentity
   } = require('../server');
   const fixture = match('persisted-halftime', 2, 1, 45);
   const stats = {
@@ -1649,6 +1650,10 @@ test('devre arası skor ve istatistik anlık görüntüsü yeniden başlatma iç
   });
   assert.equal(getValidatedHalfTimeState({ ...fixture, home: 'Başka Takım' }), null);
   assert.equal(getValidatedHalfTimeState({ ...fixture, home: fixture.away, away: fixture.home }), null);
+  assert.equal(bindHalfTimeIdentity({ ...fixture, home: 'Yeni Ev Sahibi', away: 'Yeni Deplasman' }), true);
+  assert.equal(halfTimeScores.has(fixture.id), false);
+  assert.equal(halfTimeStats.has(fixture.id), false);
+  assert.equal(getValidatedHalfTimeState({ ...fixture, home: 'Yeni Ev Sahibi', away: 'Yeni Deplasman' }), null);
 
   assert.equal(restoreHalfTimeState({
     ...saved,
