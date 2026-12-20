@@ -4,6 +4,29 @@
 // valid timestamp so the visible clock never advances beyond reported age.
 const MAX_CLOCK_EXTRAPOLATION_MS = 180000;
 
+// Preserve provider freshness metadata when a live response wraps its match
+// payload in "data" and keeps fetched_at/age_seconds in the outer envelope.
+function unwrapLiveSnapshot(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return payload;
+  const nested = payload.data ?? payload.result ?? payload.response ?? payload.payload;
+  if (!nested || typeof nested !== 'object' || Array.isArray(nested)) return payload;
+
+  const metadata = {};
+  const sources = [payload, payload.meta, payload.metadata];
+  for (const source of sources) {
+    if (!source || typeof source !== 'object') continue;
+    for (const key of [
+      'fetched_at', 'fetchedAt', 'age_seconds', 'ageSeconds',
+      'stale', 'updated_at', 'updatedAt'
+    ]) {
+      if (source[key] !== undefined && metadata[key] === undefined) {
+        metadata[key] = source[key];
+      }
+    }
+  }
+  return { ...metadata, ...nested };
+}
+
 function resolveClockTimestamp(snapshot, receivedAt = Date.now()) {
   const safeReceivedAt = Number.isFinite(Number(receivedAt))
     ? Number(receivedAt)
@@ -78,6 +101,7 @@ function isLiveClockMatch(match) {
 
 module.exports = {
   MAX_CLOCK_EXTRAPOLATION_MS,
+  unwrapLiveSnapshot,
   resolveClockTimestamp,
   applyEstimatedClock
 };
