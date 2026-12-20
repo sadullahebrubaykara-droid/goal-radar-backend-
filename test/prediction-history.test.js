@@ -2375,3 +2375,55 @@ test('korner ve kart modelinde null istatistik sıfır sayılmaz', () => {
   assert.equal(model.available, false);
   assert.equal(model.samples.league, 20);
 });
+
+
+test('devre arası kayıtları 5.000 tahminlik geri yükleme sınırından bağımsız yüklenir', () => {
+  const {
+    restorePersistentSnapshotRows,
+    halfTimeScores,
+    halfTimeStats,
+    predictionHistory
+  } = require('../server');
+  const matchId = 'older-halftime-outside-forecast-window';
+  halfTimeScores.delete(matchId);
+  halfTimeStats.delete(matchId);
+  const forecasts = Array.from({ length: 5000 }, (_, index) => ({
+    id: 'forecast-' + index,
+    match_id: 'forecast-match-' + index,
+    prediction_type: 'first_half_total',
+    minute: 30,
+    score: '0-0',
+    goals_so_far: 0,
+    probability: 40,
+    outcome: null,
+    resolved: false,
+    created_at: new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString()
+  }));
+  const halftime = [{
+    id: 'halftime-state:' + matchId,
+    match_id: matchId,
+    prediction_type: 'halftime_state',
+    minute: 45,
+    score: JSON.stringify({
+      home: 1, away: 0, total: 1,
+      stats: { xgHome: 0.8, xgAway: 0.2, shots: 7, possessionHome: 58 }
+    }),
+    goals_so_far: 1,
+    probability: 0,
+    outcome: null,
+    created_at: '2025-12-01T00:00:00.000Z'
+  }];
+
+  const before = predictionHistory.length;
+  const restored = restorePersistentSnapshotRows(forecasts, halftime);
+  assert.equal(restored.restoredHalftimeCount, 1);
+  assert.equal(restored.restoredForecastCount, 5000);
+  assert.deepEqual(halfTimeScores.get(matchId), { home: 1, away: 0, total: 1 });
+  assert.deepEqual(halfTimeStats.get(matchId), {
+    xgHome: 0.8, xgAway: 0.2, shots: 7, possessionHome: 58
+  });
+  assert.equal(predictionHistory.length - before, 5000);
+  halfTimeScores.delete(matchId);
+  halfTimeStats.delete(matchId);
+  predictionHistory.splice(before);
+});
