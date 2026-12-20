@@ -47,11 +47,11 @@ small{color:#a8b4be}
 <p>Bu sayfa yalnızca ayrı test servisini sorgular. Üretim Gol Pusula sistemine bağlı değildir.</p>
 <section><label>TEST_GATE_KEY<br><input id="gate" type="password" autocomplete="off" placeholder="Render'daki TEST_GATE_KEY değerini gir"></label>
 <p><small>API-Football API anahtarını buraya yazma. Güvenlik anahtarı sayfada saklanmaz; yalnızca istek başlığında kullanılır.</small></p>
-<button type="button" onclick="run('/test/coverage/turkey?season=2026')">Anahtarı doğrula ve Türkiye lig kapsamını getir</button></section>
+<button type="button" onclick="run('/test/coverage/turkey?season=2024')">Anahtarı doğrula ve Türkiye lig kapsamını getir</button></section>
 <section>
 <button onclick="run('/health')">Sunucu kontrolü</button>
 <button onclick="run('/test/status')">Hesap / kota durumu</button>
-<button onclick="run('/test/coverage/turkey?season=2026')">Türkiye lig kapsamı</button>
+<button onclick="run('/test/coverage/turkey?season=2024')">Türkiye lig kapsamı</button>
 <button onclick="run('/test/live')">Canlı maçlar</button>
 <button onclick="run('/test/fixtures?date='+new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Istanbul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()))">Bugünün maçları</button>
 <p>Maç olayları / istatistikleri için fixture ID:</p>
@@ -74,7 +74,7 @@ async function run(path){
  }catch(e){out.textContent='Bağlantı hatası: '+e.message;}
 }
 document.getElementById('gate').addEventListener('keydown',event=>{
- if(event.key==='Enter'){event.preventDefault();run('/test/coverage/turkey?season=2026');}
+ if(event.key==='Enter'){event.preventDefault();run('/test/coverage/turkey?season=2024');}
 });
 </script></main></body></html>`);
 });
