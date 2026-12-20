@@ -2737,7 +2737,11 @@ function createHalfTimeStateSnapshot(m, stats, homeScore, awayScore) {
         continue;
       }
       const number = Number(value);
-      safeStats[key] = Number.isFinite(number) ? number : null;
+      if (!Number.isFinite(number) || number < 0 ||
+          (key.toLowerCase().includes('possession') && number > 100)) {
+        return null;
+      }
+      safeStats[key] = number;
     }
   }
   const total = home + away;
