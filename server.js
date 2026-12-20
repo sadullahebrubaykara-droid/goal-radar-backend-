@@ -577,6 +577,7 @@ function normalizeMatchEvents(events, match = {}) {
       clock.minute, clock.elapsed, null
     );
     const added = pick(event.added, event.added_time, event.addedTime,
+      event.minute_added, event.minuteAdded,
       clock.added, clock.injury_time, null);
 
     return {
