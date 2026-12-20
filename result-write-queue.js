@@ -1,17 +1,17 @@
 'use strict';
 
-function createResultWriteQueue({ write, onError = () => {}, maxPending = 500 } = {}) {
+function createResultWriteQueue({ write, onError = () => {}, onDrop = () => {}, maxPending = 500 } = {}) {
   if (typeof write !== 'function') throw new TypeError('write function is required');
   const pending = new Map();
   const inFlight = new Map();
-  const limit = Math.max(1, Number(maxPending) || 500);
+  const limit = Math.max(1, Number(maxPending) || 500);\n  let droppedCount = 0;
 
   async function persist(result) {
     if (!result || result.matchId == null) return false;
     const id = String(result.matchId);
     pending.delete(id);
     pending.set(id, result);
-    while (pending.size > limit) pending.delete(pending.keys().next().value);
+    while (pending.size > limit) {\n      const [droppedId, droppedResult] = pending.entries().next().value;\n      pending.delete(droppedId);\n      droppedCount += 1;\n      try { onDrop(droppedResult, droppedId, droppedCount); } catch (_) {}\n    }
 
     if (inFlight.has(id)) return inFlight.get(id);
     const operation = Promise.resolve()
