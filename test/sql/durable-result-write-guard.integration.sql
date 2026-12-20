@@ -4,6 +4,7 @@ do $$
 declare
   queued_old record;
   queued_new record;
+  queued_after_delete record;
   old_write_applied boolean;
   new_write_applied boolean;
   result_generation bigint;
@@ -52,5 +53,24 @@ begin
   if public.write_goal_radar_result_if_newer(queued_new.generation, new_payload) then
     raise exception 'duplicate generation unexpectedly rewrote the result';
   end if;
+
+  -- A processed queue row is deleted in production. A later re-enqueue
+  -- must continue from the result table generation rather than restart at 1.
+  delete from public.goal_radar_result_write_queue where match_id = 'race-fixture-1';
+  select * into queued_after_delete
+  from public.enqueue_goal_radar_result(
+    'race-fixture-1',
+    jsonb_set(new_payload, '{homeScore}', '3'::jsonb)
+  );
+  if queued_after_delete.generation <> 3 then
+    raise exception 'generation reset after queue deletion';
+  end if;
+  if not public.write_goal_radar_result_if_newer(
+    queued_after_delete.generation,
+    jsonb_set(new_payload, '{homeScore}', '3'::jsonb)
+  ) then
+    raise exception 'next generation was not accepted after queue deletion';
+  end if;
+
 end
 $$;
