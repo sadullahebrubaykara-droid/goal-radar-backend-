@@ -50,6 +50,25 @@ test('walk-forward backtest only uses earlier resolved matches and excludes targ
   assert.equal(market.byMinuteBucket[0].forecastCount, 1);
 });
 
+test('walk-forward excludes forecasts whose outcomes resolve at or after the target timestamp', () => {
+  const observations = [
+    row('already-resolved', true, '2026-12-01T07:00:00Z', '2026-12-01T08:00:00Z'),
+    row('resolved-too-late', false, '2026-12-01T08:30:00Z', '2026-12-01T10:00:00Z'),
+    row('target', true, '2026-12-01T10:00:00Z', '2026-12-01T11:00:00Z')
+  ];
+
+  const result = walkForwardHistoricalBacktest({
+    results: [],
+    observations,
+    minDistinctMatches: 2,
+    priorStrength: 0
+  });
+
+  const market = result.markets.find(item => item.predictionType === 'first_half_total');
+  assert.equal(market.forecastCount, 0);
+  assert.equal(market.abstentions, 3);
+});
+
 test('same match repeated in one minute and score context is one evaluation target', () => {
   const observations = [
     row('m1', true, '2026-12-01T10:00:00Z', '2026-12-01T11:00:00Z'),
