@@ -42,9 +42,15 @@ test('snapshot write limiter rejects non-function operations without blocking th
 test('snapshot write limiter bounds pending work and rejects overflow explicitly', async () => {
   const limit = createConcurrencyLimiter(1, { maxQueued: 2 });
   let releaseFirst;
-  const first = limit(() => new Promise(resolve => { releaseFirst = resolve; }));
+  let signalStarted;
+  const started = new Promise(resolve => { signalStarted = resolve; });
+  const first = limit(() => new Promise(resolve => {
+    releaseFirst = resolve;
+    signalStarted();
+  }));
   const second = limit(async () => 'second');
   const third = limit(async () => 'third');
+  await started;
 
   await assert.rejects(limit(async () => 'overflow'), error => {
     assert.equal(error.name, 'ConcurrencyQueueFullError');
