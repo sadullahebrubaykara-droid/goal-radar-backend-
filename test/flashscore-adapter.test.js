@@ -35,6 +35,7 @@ test('normalizes a live match and keeps it marked backup-only', () => {
   });
   assert.equal(match.id, 'flashscore:abc');
   assert.equal(match.minute, 47);
+  assert.equal(match.minuteLabel, '45+2');
   assert.equal(match.status, 'live');
   assert.equal(match.backupOnly, true);
   assert.equal(match.stale, true);
@@ -99,6 +100,7 @@ test('normalizes match incidents without inventing missing fields', () => {
   assert.equal(events[0].minute, 12);
   assert.equal(events[0].player, 'Player');
   assert.equal(events[1].minute, 46);
+  assert.equal(events[1].minuteLabel, '45+1');
   assert.equal(events[1].player, null);
 });
 
@@ -119,6 +121,7 @@ test('normalizes the upstream summary array response', () => {
   assert.equal(events[0].minute, 26);
   assert.equal(events[0].player, 'Forward');
   assert.equal(events[1].minute, 47);
+  assert.equal(events[1].minuteLabel, '45+2');
   assert.equal(events[1].team, 'home');
 });
 
@@ -148,6 +151,7 @@ test('preserves stoppage time from the upstream minute string', () => {
     }]
   });
   assert.equal(events[0].minute, 47);
+  assert.equal(events[0].minuteLabel, '45+2');
 });
 
 test('normalizes repeated whitespace in statistic labels', () => {
