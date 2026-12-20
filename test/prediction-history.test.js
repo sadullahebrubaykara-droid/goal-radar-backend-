@@ -935,6 +935,14 @@ test('devre durumları doğru sınıflandırılır', () => {
   assert.equal(currentHalf({ minute: 70, status: 'second_half' }, null), 2);
 });
 
+test('uzatma dakikası toplam süreyi 46 üzerine taşıdığında maç ikinci yarıya geçer', () => {
+  assert.equal(currentHalf({ minute: 44, addedMinute: 17, status: 'started' }, null), 2);
+  assert.equal(currentHalf({ minute: 45, addedMinute: 1, status: 'live' }, null), 2);
+  assert.equal(currentHalf({ minute: 45, addedMinute: 0, status: 'live' }, null), 1);
+  // Explicit first-half period data remains authoritative over a malformed clock.
+  assert.equal(currentHalf({ minute: 44, addedMinute: 17, status: 'first_half' }, null), 1);
+});
+
 test('tek devre istatistiği varsa maç toplamı eksik devre verisinin yerine kullanılır', () => {
   const stats = combineMatchStats([{
     first_half: {
