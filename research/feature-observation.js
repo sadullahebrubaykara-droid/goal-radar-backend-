@@ -106,13 +106,37 @@ function buildForecastTrace(input = {}) {
 }
 
 
-function stableJson(value) {
-  if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  if (Array.isArray(value)) return '[' + value.map(stableJson).join(',') + ']';
-  const keys = Object.keys(value).sort();
-  return '{' + keys.map(key =>
-    JSON.stringify(key) + ':' + stableJson(value[key])
-  ).join(',') + '}';
+function stableJson(value, ancestors = new Set()) {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') {
+    return JSON.stringify(value);
+  }
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new TypeError('Canonical JSON cannot contain non-finite numbers.');
+    return JSON.stringify(value);
+  }
+  if (typeof value !== 'object') {
+    throw new TypeError('Canonical JSON contains an unsupported value.');
+  }
+  if (ancestors.has(value)) throw new TypeError('Canonical JSON cannot contain circular references.');
+  if (!Array.isArray(value)) {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw new TypeError('Canonical JSON accepts only plain objects and arrays.');
+    }
+  }
+
+  ancestors.add(value);
+  try {
+    if (Array.isArray(value)) {
+      return '[' + value.map(item => stableJson(item, ancestors)).join(',') + ']';
+    }
+    const keys = Object.keys(value).sort();
+    return '{' + keys.map(key =>
+      JSON.stringify(key) + ':' + stableJson(value[key], ancestors)
+    ).join(',') + '}';
+  } finally {
+    ancestors.delete(value);
+  }
 }
 
 function buildObservationEnvelope(observationKey, observation) {
