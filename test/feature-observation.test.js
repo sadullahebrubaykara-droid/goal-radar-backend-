@@ -27,6 +27,7 @@ test('captures the exact supplied live feature vector and provenance', () => {
   assert.equal(result.observation.period, 2);
   assert.equal(result.observation.features.xg, 1.25);
   assert.equal(result.observation.features.corners, 6);
+  assert.equal(result.observation.forecastInputs, null);
   assert.equal(result.observation.sources[0].provider, 'pitchapi');
   assert.equal(result.observation.providerUpdatedAt, '2026-12-20T09:59:30.000Z');
   assert.equal(result.observation.metricCoverage, 1);
@@ -193,4 +194,17 @@ test('includes feature provenance and forecast stages in the observation payload
     calibratedProbability: 35.1,
     displayedProbability: 35.1
   });
+});
+
+test('records separate first- and second-half feature vectors used by the live model', () => {
+  const input = validInput();
+  input.forecastInputs = {
+    firstHalf: { xg: 0.7, shotsOnTarget: 3, possession: 54 },
+    secondHalf: { xg: 0.55, shotsOnTarget: 2, possession: null }
+  };
+  const result = buildFeatureObservation(input);
+  assert.equal(result.observation.forecastInputs.firstHalf.xg, 0.7);
+  assert.equal(result.observation.forecastInputs.secondHalf.xg, 0.55);
+  assert.equal(result.observation.forecastInputs.secondHalf.possession, null);
+  assert.equal(result.observation.features.xg, 1.25);
 });
