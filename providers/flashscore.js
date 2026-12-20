@@ -22,6 +22,11 @@ function parseMinute(value) {
   return match ? Number(match[1]) + Number(match[2] || 0) : asNumber(value);
 }
 
+function formatMinuteLabel(value) {
+  if (value === null || value === undefined || value === '') return null;
+  return String(value).trim().replace(/[′']/g, '');
+}
+
 function normalizeStatus(raw) {
   const value = String(raw || '').toLowerCase();
   if (/finished|complete|ended|full.?time/.test(value)) return 'finished';
@@ -58,7 +63,8 @@ function normalizeMatch(raw) {
     ? kickoffDate.toISOString()
     : null;
   const status = normalizeStatus(raw.status || raw.stage);
-  const minute = parseMinute(raw.minute ?? raw.clock);
+  const rawMinute = raw.minute ?? raw.clock;
+  const minute = parseMinute(rawMinute);
 
   return {
     id: `flashscore:${String(id)}`,
@@ -71,6 +77,7 @@ function normalizeMatch(raw) {
     kickoff,
     status,
     minute,
+    minuteLabel: formatMinuteLabel(rawMinute),
     homeScore: asNumber(raw.home_score),
     awayScore: asNumber(raw.away_score),
     stats: null,
@@ -141,16 +148,20 @@ function normalizeIncidents(payload) {
     ? rows
     : (Array.isArray(root?.incidents) ? root.incidents : []);
 
-  return incidents.map(event => ({
-    id: event.id || null,
-    team: event.team === 'home' || event.team === 'away' ? event.team : null,
-    minute: parseMinute(event.minute ?? event.minute_number),
-    type: String(event.type || '').toLowerCase(),
-    player: event.player?.name || null,
-    assist: event.assist_player?.name || null,
-    homeScore: asNumber(event.home_score),
-    awayScore: asNumber(event.away_score)
-  }));
+  return incidents.map(event => {
+    const rawMinute = event.minute ?? event.minute_number;
+    return {
+      id: event.id || null,
+      team: event.team === 'home' || event.team === 'away' ? event.team : null,
+      minute: parseMinute(rawMinute),
+      minuteLabel: formatMinuteLabel(rawMinute),
+      type: String(event.type || '').toLowerCase(),
+      player: event.player?.name || null,
+      assist: event.assist_player?.name || null,
+      homeScore: asNumber(event.home_score),
+      awayScore: asNumber(event.away_score)
+    };
+  });
 }
 
 function createFlashscoreAdapter(options = {}) {
@@ -221,5 +232,6 @@ module.exports = {
   normalizeStatistics,
   normalizeIncidents,
   parseMinute,
+  formatMinuteLabel,
   normalizeStatus
 };
