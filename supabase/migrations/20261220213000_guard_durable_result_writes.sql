@@ -109,6 +109,13 @@ begin
 end
 $function$;
 
+-- SECURITY INVOKER functions need explicit table privileges for their caller.
+-- Keep these worker-only grants away from anon/authenticated roles.
+grant select, insert, update, delete
+  on table public.goal_radar_result_write_queue to service_role;
+grant select, insert, update
+  on table public.goal_radar_results to service_role;
+
 revoke all on function public.enqueue_goal_radar_result(text, jsonb)
   from public, anon, authenticated;
 revoke all on function public.write_goal_radar_result_if_newer(bigint, jsonb)
