@@ -541,3 +541,38 @@ test('does not refresh fetchedAt when live-match payload is served from cache', 
     global.fetch = originalFetch;
   }
 });
+
+
+test('refetches live matches after cache expiry and advances fetchedAt', async () => {
+  const originalFetch = global.fetch;
+  const originalNow = Date.now;
+  let calls = 0;
+  let now = 1_000_000;
+  Date.now = () => now;
+  global.fetch = async () => {
+    calls += 1;
+    return {
+      ok: true,
+      json: async () => ({ matches: [
+        { id: 'expiry-live', status: 'live', home: { name: 'Home' }, away: { name: 'Away' } }
+      ] })
+    };
+  };
+
+  try {
+    const adapter = createFlashscoreAdapter({
+      baseUrl: 'https://scraper.example.test',
+      apiKey: 'test-key',
+      cacheMs: 1000
+    });
+    const first = await adapter.getLiveMatches();
+    now += 1500;
+    const second = await adapter.getLiveMatches();
+    assert.equal(calls, 2, 'expired cache entry must trigger a new request');
+    assert.notEqual(second[0].fetchedAt, first[0].fetchedAt,
+      'new network response must receive a new fetch timestamp');
+  } finally {
+    Date.now = originalNow;
+    global.fetch = originalFetch;
+  }
+});
