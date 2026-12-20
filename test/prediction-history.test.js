@@ -937,8 +937,7 @@ test('devre durumları doğru sınıflandırılır', () => {
 
 test('44+17 gibi taşınmış canlı saat ikinci yarı görünümüne ilerletilir', () => {
   const { applyEstimatedClock } = require('../live-clock');
-  const now = Date.parse('2026-12-20T12:01:00.000Z');
-  const result = applyEstimatedClock({
+  const base = {
     live: true,
     status: 'started',
     minute: 44,
@@ -946,9 +945,21 @@ test('44+17 gibi taşınmış canlı saat ikinci yarı görünümüne ilerletili
     clockAnchorMinute: 44,
     clockAnchorAddedMinute: 17,
     clockUpdatedAt: '2026-12-20T12:00:00.000Z'
-  }, now);
-  assert.equal(result.minute, 62);
-  assert.equal(result.addedMinute, 0);
+  };
+  const immediate = applyEstimatedClock(base, Date.parse('2026-12-20T12:00:00.000Z'));
+  assert.equal(immediate.minute, 61);
+  assert.equal(immediate.addedMinute, 0);
+
+  const advanced = applyEstimatedClock(base, Date.parse('2026-12-20T12:01:00.000Z'));
+  assert.equal(advanced.minute, 62);
+  assert.equal(advanced.addedMinute, 0);
+
+  const explicitFirstHalf = applyEstimatedClock({
+    ...base,
+    status: 'first_half'
+  }, Date.parse('2026-12-20T12:00:00.000Z'));
+  assert.equal(explicitFirstHalf.minute, 44);
+  assert.equal(explicitFirstHalf.addedMinute, 17);
 });
 
 test('uzatma saati ikinci yarıyı doğru ayırt eder ve normal 45+ uzatmasını korur', () => {
