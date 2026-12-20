@@ -127,23 +127,23 @@ function applyEstimatedClock(match, currentTime = Date.now()) {
     if (elapsedMinutes > 0) {
       if (!atHalfTime) {
         const secondHalf = status.includes('second') || status === '2h' ||
-          status === '2ndhalf' || baseMinute >= 46;
+          status === '2ndhalf' || anchorMinute >= 46;
         if (secondHalf) {
-          const toStoppage = Math.max(0, 90 - baseMinute);
-          if (baseMinute >= 90 || elapsedMinutes >= toStoppage) {
+          const toStoppage = Math.max(0, 90 - anchorMinute);
+          if (anchorMinute >= 90 || elapsedMinutes >= toStoppage) {
             view.minute = 90;
-            view.addedMinute = baseAdded + Math.max(0, elapsedMinutes - toStoppage);
+            view.addedMinute = anchorAdded + Math.max(0, elapsedMinutes - toStoppage);
           } else {
-            view.minute = baseMinute + elapsedMinutes;
+            view.minute = anchorMinute + elapsedMinutes;
             view.addedMinute = 0;
           }
         } else {
-          const toStoppage = Math.max(0, 45 - baseMinute);
-          if (baseMinute >= 45 || elapsedMinutes >= toStoppage) {
+          const toStoppage = Math.max(0, 45 - anchorMinute);
+          if (anchorMinute >= 45 || elapsedMinutes >= toStoppage) {
             view.minute = 45;
-            view.addedMinute = baseAdded + Math.max(0, elapsedMinutes - toStoppage);
+            view.addedMinute = anchorAdded + Math.max(0, elapsedMinutes - toStoppage);
           } else {
-            view.minute = baseMinute + elapsedMinutes;
+            view.minute = anchorMinute + elapsedMinutes;
             view.addedMinute = 0;
           }
         }
