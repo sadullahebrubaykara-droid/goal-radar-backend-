@@ -117,8 +117,8 @@ function walkForwardHistoricalBacktest({
   const excluded = buildExcludedMatchIds(results);
 
   const targets = dedupeEvaluationTargets(observations.filter(row =>
-    row && !excluded.has(String(row.matchId)) && typeof row.outcome === 'boolean' &&
-    row.matchId != null &&
+    row && row.resolved === true && !excluded.has(String(row.matchId)) &&
+    typeof row.outcome === 'boolean' && row.matchId != null &&
     validTimestamp(row.createdAt) != null &&
     validTimestamp(row.resolvedAt) != null &&
     validTimestamp(row.resolvedAt) >= validTimestamp(row.createdAt)
