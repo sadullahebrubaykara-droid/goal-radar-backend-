@@ -290,6 +290,29 @@ test('records separate first- and second-half feature vectors used by the live m
   assert.equal(result.observation.features.xg, 1.25);
 });
 
+test('preserves derived league adjustments alongside each half feature vector', () => {
+  const input = validInput();
+  input.forecastInputs = {
+    firstHalf: {
+      xg: 0.7,
+      leagueStrengthShareAdjustment: 0.025,
+      leagueStrengthTotalAdjustment: -0.015
+    },
+    secondHalf: {
+      xg: 0.55,
+      leagueStrengthShareAdjustment: -0.01,
+      leagueStrengthTotalAdjustment: 0.02
+    }
+  };
+
+  const result = buildFeatureObservation(input);
+  assert.equal(result.observation.forecastInputs.firstHalf.leagueStrengthShareAdjustment, 0.025);
+  assert.equal(result.observation.forecastInputs.firstHalf.leagueStrengthTotalAdjustment, -0.015);
+  assert.equal(result.observation.forecastInputs.secondHalf.leagueStrengthShareAdjustment, -0.01);
+  assert.equal(result.observation.forecastInputs.secondHalf.leagueStrengthTotalAdjustment, 0.02);
+  assert.equal(result.observation.forecastInputs.firstHalf.xg, 0.7);
+});
+
 test('accepts numeric strings but rejects boolean feature metrics', () => {
   const input = validInput();
   input.match.minute = '63';
