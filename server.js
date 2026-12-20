@@ -3997,7 +3997,7 @@ async function analyze(m, live) {
 
   lastPeriod.set(m.id, half);
 
-  const ht = halfTimeScores.get(m.id);
+  const ht = getValidatedHalfTimeState(m)?.score;
   saveSnapshot(m, 'remaining_match', remainingMatch, totalGoals(m));
   if (half === 1) {
     saveSnapshot(m, 'first_half_total', calibratedFirstHalf.total, totalGoals(m));
