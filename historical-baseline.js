@@ -2,6 +2,18 @@
 
 const MODEL_VERSION = 'historical-minute-score-v1';
 
+function buildExcludedMatchIds(results = []) {
+  const nonScorableStatuses = new Set(['canceled', 'cancelled', 'abandoned', 'postponed']);
+  const excluded = new Set();
+  for (const result of Array.isArray(results) ? results : []) {
+    const status = String(result?.status || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (result?.matchId != null && nonScorableStatuses.has(status)) {
+      excluded.add(String(result.matchId));
+    }
+  }
+  return excluded;
+}
+
 function finiteNumber(value) {
   if (typeof value === 'number') {
     return Number.isFinite(value) ? value : null;
@@ -70,7 +82,7 @@ function estimateHistoricalGoalProbability({
   query,
   minDistinctMatches,
   priorStrength,
-  excludedMatchIds
+  results
 } = {}) {
   if (!Array.isArray(observations) || !query || typeof query !== 'object') {
     return { available: false, probability: null, reason: 'Geçerli geçmiş gözlem ve sorgu gerekli.', modelVersion: MODEL_VERSION };
@@ -80,10 +92,10 @@ function estimateHistoricalGoalProbability({
   if (asOfMs == null) {
     return { available: false, probability: null, reason: 'Gelecek veri sızıntısını önlemek için asOf zamanı gerekli.', modelVersion: MODEL_VERSION };
   }
-  if (!(excludedMatchIds instanceof Set)) {
-    return { available: false, probability: null, reason: 'İptal/ertelenen maçları dışlamak için excludedMatchIds kümesi gerekli.', modelVersion: MODEL_VERSION };
+  if (!Array.isArray(results)) {
+    return { available: false, probability: null, reason: 'İptal/ertelenen maçları dışlamak için sonuç durumu listesi gerekli.', modelVersion: MODEL_VERSION };
   }
-  const excluded = new Set([...excludedMatchIds].map(String));
+  const excluded = buildExcludedMatchIds(results);
 
   const targetMinute = finiteNumber(query.minute);
   const targetAddedMinute = finiteNumber(query.addedMinute ?? 0);
@@ -195,6 +207,7 @@ function estimateHistoricalGoalProbability({
 
 module.exports = {
   MODEL_VERSION,
+  buildExcludedMatchIds,
   estimateHistoricalGoalProbability,
   minuteBucket,
   parseScoreDiff
