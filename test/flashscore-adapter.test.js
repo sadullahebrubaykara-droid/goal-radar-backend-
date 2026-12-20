@@ -567,6 +567,9 @@ test('refetches live matches after cache expiry and advances fetchedAt', async (
     });
     const first = await adapter.getLiveMatches();
     now += 1500;
+    // fetchedAt uses wall-clock Date; wait for a distinct millisecond while
+    // the mocked cache clock advances deterministically.
+    await new Promise(resolve => setTimeout(resolve, 5));
     const second = await adapter.getLiveMatches();
     assert.equal(calls, 2, 'expired cache entry must trigger a new request');
     assert.notEqual(second[0].fetchedAt, first[0].fetchedAt,
