@@ -3464,6 +3464,12 @@ async function analyze(m, live) {
       .at(-1) || null,
     isStale: live?.stale === true,
     features: currentMatchStats,
+    // Preserve the exact period-specific vectors consumed by predictHalfMarkets.
+    // The top-level features remain match-cumulative context only.
+    forecastInputs: {
+      firstHalf: firstHalfStats,
+      secondHalf: secondHalfStats
+    },
     featureSources: currentFeatureSources,
     forecastTrace: {
       first_half_total: forecastTrace.firstHalf.total,
