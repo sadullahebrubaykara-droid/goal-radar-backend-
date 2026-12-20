@@ -249,6 +249,35 @@ function persistSnapshot(row) {
   });
 }
 
+function reconcilePredictionsWithResults(results = resultHistory) {
+  let resolvedCount = 0;
+  for (const result of results) {
+    if (!result?.matchId) continue;
+    const goals = totalGoals(result);
+    if (goals == null) continue;
+    const before = predictionHistory.filter(row =>
+      row.matchId === result.matchId &&
+      row.predictionType === 'remaining_match' &&
+      typeof row.outcome !== 'boolean'
+    ).length;
+    resolvePredictions(result.matchId, 'remaining_match', goals);
+    resolvedCount += before;
+    const ht = halfTimeScores.get(result.matchId);
+    if (ht) {
+      const beforeHalf = predictionHistory.filter(row =>
+        row.matchId === result.matchId &&
+        ['first_half_total', 'first_half_home', 'first_half_away',
+          'second_half_total', 'second_half_home', 'second_half_away'].includes(row.predictionType) &&
+        typeof row.outcome !== 'boolean'
+      ).length;
+      if (resolveHalfTimePredictions(result.matchId, result.homeScore, result.awayScore, ht)) {
+        resolvedCount += beforeHalf;
+      }
+    }
+  }
+  return resolvedCount;
+}
+
 async function restorePersistentState() {
   if (!supabaseConfigured()) return false;
 
@@ -299,6 +328,12 @@ async function restorePersistentState() {
         completed.set(result.matchId, result);
       }
     }
+
+    // Reconcile forecasts after restoring both snapshots and completed results.
+    // finishMatch skips duplicate terminal responses, which otherwise leaves
+    // restored snapshots unresolved when the result was saved before restart.
+    reconcilePredictionsWithResults(resultHistory);
+    await Promise.all([...snapshotWriteChains.values()]);
 
     if (Array.isArray(devices)) {
       for (const row of devices) {
@@ -6119,6 +6154,7 @@ module.exports = {
   halfTimeScores,
   halfTimeStats,
   resolvePredictions,
+  reconcilePredictionsWithResults,
   resolveHalfTimePredictions,
   totalGoals,
   finishMatch,
