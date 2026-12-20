@@ -637,8 +637,11 @@ test('rejects blank match IDs but accepts numeric zero as an exact source ID', a
     await assert.rejects(adapter.getStatistics('   '), /matchId is required/);
     await assert.rejects(adapter.getSummary(''), /matchId is required/);
     await adapter.getStatistics(0);
-    assert.equal(requests.length, 1);
+    await adapter.getSummary(0);
+    assert.equal(requests.length, 2);
     assert.match(requests[0], /match=0/);
+    assert.match(requests[1], /match=0/);
+    assert.match(requests[1], /\/matches\/summary/);
   } finally {
     global.fetch = originalFetch;
   }
