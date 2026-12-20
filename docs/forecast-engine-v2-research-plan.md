@@ -164,3 +164,31 @@ A minimum capture window must be accumulated before training a feature-rich hist
 - No change to the six existing factor weights.
 - No redesign of the current Android UI.
 - No production database repair or live behavior change as part of this research branch.
+
+
+## Current stored-probability calibration audit (read-only, 2026-12-20)
+
+A read-only SQL audit was run against the archived `goal_radar_prediction_snapshots` table. This is a descriptive archive audit, not a clean independent-match holdout and not a deployment approval.
+
+Deduplication used one snapshot per match / market / 5-minute bucket / score-difference context, selecting the snapshot nearest the bucket center. Stored `probability` values were interpreted as percentages and compared with the resolved boolean `outcome`.
+
+| Market | Deduped snapshots | Distinct matches | Mean stored probability | Observed outcome rate | Absolute calibration gap | Brier |
+|---|---:|---:|---:|---:|---:|---:|
+| first_half_total | 176 | 18 | 34.11% | 34.66% | 0.54 pp | 0.2128 |
+| first_half_home | 176 | 18 | 18.49% | 22.16% | 3.66 pp | 0.1730 |
+| first_half_away | 176 | 18 | 19.38% | 21.59% | 2.21 pp | 0.1511 |
+| second_half_total | 214 | 22 | 31.70% | 53.74% | 22.04 pp | 0.2623 |
+| second_half_home | 209 | 22 | 17.02% | 37.80% | 20.77 pp | 0.2747 |
+| second_half_away | 209 | 22 | 17.67% | 28.23% | 10.56 pp | 0.1873 |
+| remaining_match | 369 | 27 | 55.60% | 58.27% | 2.67 pp | 0.2218 |
+
+Important limitations and interpretation:
+
+- These are repeated in-match snapshots across only 18–27 distinct matches per market. Minute buckets from the same match are correlated; the table is diagnostic only and must not be described as independent-sample accuracy.
+- This calculation does not establish causal performance or a clean chronological holdout. The strict walk-forward evaluator remains the required next step.
+- The second-half markets show a substantial descriptive underprediction in this archive, especially second_half_total and second_half_home. This is a red flag to investigate, not permission to apply a blanket multiplier or change the live weights.
+- The archive contains 1,886 total snapshot rows; 1,530 have both an outcome and resolution timestamp. Of those outcome-bearing rows, 538 still have `resolved=false` despite a non-null outcome and resolution timestamp. The research branch's legacy-resolution handling must remain explicit and tested.
+- `actual_goal_after` is null on all audited outcome-bearing rows, so the boolean `outcome` is the only populated resolution label in this archive. Validate its market-specific semantics against halftime/final scores and events before treating these metrics as authoritative.
+- `p_final` is null on the audited rows; the populated stored forecast field is `probability`.
+
+Next research step: verify the outcome resolver against final/halftime score and event timelines, then run the strict chronological walk-forward evaluator using the normalized snapshot adapter. Do not change production weights, thresholds, or prediction output until this audit is explained and a match-disjoint test supports a correction.
