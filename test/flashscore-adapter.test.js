@@ -576,3 +576,34 @@ test('refetches live matches after cache expiry and advances fetchedAt', async (
     global.fetch = originalFetch;
   }
 });
+
+
+test('rejects blank or non-text team names and preserves zero-valued source IDs', () => {
+  assert.equal(normalizeMatch({
+    id: 'blank-home', home: { name: '   ' }, away: { name: 'Away' }
+  }), null);
+  assert.equal(normalizeMatch({
+    id: 'blank-away', home: { name: 'Home' }, away: { name: '' }
+  }), null);
+  assert.equal(normalizeMatch({
+    id: 'object-home', home: { name: { value: 'Home' } }, away: { name: 'Away' }
+  }), null);
+  const zeroId = normalizeMatch({
+    id: 0, home: { name: ' Home ' }, away: { name: ' Away ' }
+  });
+  assert.equal(zeroId.sourceId, '0');
+  assert.equal(zeroId.home, 'Home');
+  assert.equal(zeroId.away, 'Away');
+});
+
+test('does not expose negative match scores as valid score data', () => {
+  const match = normalizeMatch({
+    id: 'negative-score',
+    home: { name: 'Home' },
+    away: { name: 'Away' },
+    home_score: '-1',
+    away_score: '2'
+  });
+  assert.equal(match.homeScore, null);
+  assert.equal(match.awayScore, 2);
+});
