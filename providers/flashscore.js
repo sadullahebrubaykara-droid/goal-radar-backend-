@@ -11,6 +11,11 @@ function asNumber(value) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function nonNegativeNumber(value) {
+  const parsed = asNumber(value);
+  return parsed !== null && parsed >= 0 ? parsed : null;
+}
+
 function parseMinute(value) {
   if (value === null || value === undefined || value === '') return null;
   if (typeof value === 'object') {
@@ -70,7 +75,9 @@ function normalizeMatch(raw, fetchedAt = new Date().toISOString()) {
   const home = raw?.home?.name || raw?.home_team?.name;
   const away = raw?.away?.name || raw?.away_team?.name;
   const id = raw?.id;
-  if (!id || !home || !away) return null;
+  const validText = value => typeof value === 'string' && value.trim().length > 0;
+  if (id === null || id === undefined || String(id).trim() === '' ||
+      !validText(home) || !validText(away)) return null;
 
   const kickoffRaw = raw.start_time || raw.kickoff || raw.date;
   const kickoffDate = kickoffRaw ? new Date(kickoffRaw) : null;
@@ -85,16 +92,16 @@ function normalizeMatch(raw, fetchedAt = new Date().toISOString()) {
     id: `flashscore:${String(id)}`,
     sourceId: String(id),
     source: 'flashscore',
-    home: String(home),
-    away: String(away),
+    home: home.trim(),
+    away: away.trim(),
     league: raw.competition?.name || raw.tournament?.name || 'Bilinmeyen Lig',
     country: raw.competition?.country?.name || raw.country?.name || '',
     kickoff,
     status,
     minute,
     minuteLabel: formatMinuteLabel(rawMinute),
-    homeScore: asNumber(raw.home_score),
-    awayScore: asNumber(raw.away_score),
+    homeScore: nonNegativeNumber(raw.home_score),
+    awayScore: nonNegativeNumber(raw.away_score),
     stats: null,
     live: status === 'live',
     stale: true,
