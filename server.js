@@ -5,6 +5,7 @@ const cors = require('cors');
 const crypto = require('crypto');
 const { resolveClockTimestamp, applyEstimatedClock, unwrapLiveSnapshot, extractClock } = require('./live-clock');
 const { buildFeatureProvenance, buildFeatureObservation } = require('./research/feature-observation');
+const { createLiveObservationWriter } = require('./research/live-observation-store');
 const { createResultWriteQueue } = require('./result-write-queue');
 const { createDurableResultQueue } = require('./durable-result-queue');
 
@@ -23,6 +24,10 @@ const SUPABASE_URL = String(
 const SUPABASE_SERVICE_ROLE_KEY = String(
   env.SUPABASE_SERVICE_ROLE_KEY || ''
 ).trim();
+// Opt-in only after the append-only observation migration is applied and verified.
+const liveObservationArchiveEnabled = String(
+  env.SUPABASE_LIVE_OBSERVATION_ARCHIVE_ENABLED || ''
+).toLowerCase() === 'true';
 
 
 const FIXTURE_MS = 180000;
@@ -278,6 +283,13 @@ async function retrySnapshotWrite(operation, options = {}) {
     }
   }
 }
+
+const liveObservationWriter = createLiveObservationWriter({
+  rpc: (name, args) => retrySnapshotWrite(() => supabaseRequest(
+    'rpc/' + name,
+    { method: 'POST', body: args }
+  ))
+});
 
 async function persistSnapshotBatch(rows) {
   if (!supabaseConfigured() || !rows.length) return;
@@ -3788,6 +3800,18 @@ async function analyze(m, live) {
         ...featureObservationResult.observation
       }
     : null;
+
+  // Persistence is explicitly opt-in and isolated from forecast calculation.
+  // A failed archive write is logged but never blocks or changes live analysis.
+  if (liveObservationArchiveEnabled && supabaseConfigured() && featureObservation) {
+    const { observationKey, ...observationPayload } = featureObservation;
+    liveObservationWriter.persist({
+      observationKey,
+      observation: observationPayload
+    }).catch(error => {
+      console.warn('Canlı özellik gözlemi arşiv kaydı başarısız:', error.message);
+    });
+  }
 
   const goals = totalGoals(m);
   const previousGoals = lastScore.get(m.id);
