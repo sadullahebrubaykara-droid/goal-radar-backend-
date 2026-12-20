@@ -2,6 +2,7 @@
 
 const {
   estimateHistoricalGoalProbability,
+  buildExcludedMatchIds,
   minuteBucket,
   parseScoreDiff
 } = require('./historical-baseline');
@@ -107,13 +108,13 @@ function walkForwardHistoricalBacktest({
   observations,
   minDistinctMatches,
   priorStrength,
-  excludedMatchIds
+  results
 } = {}) {
   if (!Array.isArray(observations) || minDistinctMatches == null || priorStrength == null ||
-      !(excludedMatchIds instanceof Set)) {
-    return { available: false, reason: 'Gözlem listesi, doğrulama parametreleri ve excludedMatchIds kümesi gerekli.', markets: [] };
+      !Array.isArray(results)) {
+    return { available: false, reason: 'Gözlem listesi, sonuç durumları ve doğrulama parametreleri gerekli.', markets: [] };
   }
-  const excluded = new Set([...excludedMatchIds].map(String));
+  const excluded = buildExcludedMatchIds(results);
 
   const targets = dedupeEvaluationTargets(observations.filter(row =>
     row && !excluded.has(String(row.matchId)) && typeof row.outcome === 'boolean' &&
@@ -131,7 +132,7 @@ function walkForwardHistoricalBacktest({
   for (const target of targets) {
     const estimate = estimateHistoricalGoalProbability({
       observations,
-      excludedMatchIds: excluded,
+      results,
       query: {
         matchId: target.matchId,
         predictionType: target.predictionType,
