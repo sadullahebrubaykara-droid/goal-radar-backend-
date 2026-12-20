@@ -17,6 +17,26 @@ const {
 } = require('../server');
 
 
+test('geri yüklenen bitmiş maç sonuçları çözümlenmemiş kalan maç tahminlerini tamamlar', () => {
+  const { reconcilePredictionsWithResults } = require('../server');
+  const id = 'restore-result-reconcile-test';
+  saveSnapshot(match(id, 0, 0, 35), 'remaining_match', { available: true, olur: 62 }, 0);
+
+  const resolved = reconcilePredictionsWithResults([{
+    matchId: id,
+    homeScore: 1,
+    awayScore: 0,
+    status: 'FT'
+  }]);
+
+  const row = predictionHistory.find(item =>
+    item.matchId === id && item.predictionType === 'remaining_match'
+  );
+  assert.ok(resolved >= 1);
+  assert.equal(row?.resolved, true);
+  assert.equal(row?.outcome, true);
+});
+
 test('eksik toplam gol metrikleri kalan ağırlıkları yeniden ölçeklemez', () => {
   const { predictHalfMarkets } = require('../server');
   const stats = {
