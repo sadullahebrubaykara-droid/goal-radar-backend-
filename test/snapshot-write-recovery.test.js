@@ -45,3 +45,18 @@ test('retry queue requires a stable non-empty key', () => {
   const queue = createBoundedRetryQueue();
   assert.throws(() => queue.enqueue('', 1), /key is required/);
 });
+
+test('failed older batch does not replace a newer pending snapshot state', () => {
+  const queue = createBoundedRetryQueue({ maxItems: 2 });
+  queue.enqueue('match-a', { resolved: false });
+  const failedBatch = queue.takeBatch(1);
+
+  assert.equal(queue.enqueue('match-a', { resolved: true }), 'queued');
+  assert.equal(
+    queue.enqueueIfAbsent(failedBatch[0].key, failedBatch[0].value),
+    'existing'
+  );
+  assert.deepEqual(queue.takeBatch(1), [
+    { key: 'match-a', value: { resolved: true } }
+  ]);
+});
