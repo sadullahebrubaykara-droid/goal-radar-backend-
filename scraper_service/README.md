@@ -8,7 +8,7 @@ enables it.
 
 - `SCRAPER_API_KEY` is required at startup and must be at least 32 characters.
 - Every data endpoint requires `Authorization: Bearer <SCRAPER_API_KEY>`.
-- Only `/` and `/health` health probes are unauthenticated.
+- Only `/`, `/health`, `/flashscore`, and `/flashscore/health` health probes are unauthenticated.
 - The Render Blueprint generates the secret; do not commit it or paste it into Git.
 - Keep this service separate from the public Node API. Restrict access further
   to Render private networking before production use.
