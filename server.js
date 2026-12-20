@@ -2756,11 +2756,30 @@ function restoreHalfTimeState(row) {
     const total = Number(state.total);
     if (![home, away, total].every(Number.isFinite) ||
         home < 0 || away < 0 || total !== home + away) return false;
+
+    // Validate the complete halftime payload before mutating any in-memory
+    // state. A corrupt stats object must not restore a score without its
+    // matching baseline (or poison later second-half subtraction).
+    const restoredStats = {};
+    if (state.stats != null) {
+      if (typeof state.stats !== 'object' || Array.isArray(state.stats)) return false;
+      for (const [key, value] of Object.entries(state.stats)) {
+        if (value == null || value === '') {
+          restoredStats[key] = null;
+          continue;
+        }
+        const number = Number(value);
+        if (!Number.isFinite(number) || number < 0 ||
+            (key.toLowerCase().includes('possession') && number > 100)) {
+          return false;
+        }
+        restoredStats[key] = number;
+      }
+    }
+
     halfTimeScores.set(row.matchId, { home, away, total });
     halfTimeGoals.set(row.matchId, total);
-    if (state.stats && typeof state.stats === 'object') {
-      halfTimeStats.set(row.matchId, state.stats);
-    }
+    if (state.stats != null) halfTimeStats.set(row.matchId, restoredStats);
     return true;
   } catch {
     return false;
