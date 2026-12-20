@@ -4659,11 +4659,13 @@ async function refreshFixtures() {
       continue;
     }
     if (!old) {
-      const duplicate = [...matches.values()].find(candidate => {
-        if (!candidate.backupOnly || !sameFixtureTeams(candidate, match)) return false;
-        const a = startOf(candidate), b = startOf(match);
-        return sameFixtureKickoffWindow(candidate, match);
-      });
+      // Reuse the same uniqueness rule as backup-provider reconciliation.
+      // If more than one backup fixture fits the team/kickoff window, keep
+      // them separate rather than attaching the primary ID to an arbitrary row.
+      const duplicate = findBackupFixtureMatch(
+        [...matches.values()].filter(candidate => candidate.backupOnly),
+        match
+      );
       if (duplicate) {
         const providerMatchIds = { ...(duplicate.providerMatchIds || {}), pitchapi: String(match.providerMatchId || match.id) };
         const providerLeagueIds = { ...(duplicate.providerLeagueIds || {}), ...(match.providerLeagueIds || {}) };
