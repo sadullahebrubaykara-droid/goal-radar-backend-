@@ -354,8 +354,11 @@ function persistSnapshot(row) {
 function reconcilePredictionsWithResults(results = resultHistory) {
   let resolvedCount = 0;
   for (const result of results) {
+    // A score alone is not proof that a match is final. Live, halftime,
+    // postponed, and otherwise non-terminal provider rows must not resolve
+    // historical predictions before a confirmed finished status is present.
     if (!result?.matchId ||
-        DEAD.some(status => squash(result.status) === squash(status))) continue;
+        !FINISHED.some(status => squash(result.status) === squash(status))) continue;
     const goals = totalGoals(result);
     if (goals == null) continue;
     const before = predictionHistory.filter(row =>
