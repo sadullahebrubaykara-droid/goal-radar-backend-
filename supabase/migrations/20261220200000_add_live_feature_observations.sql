@@ -121,10 +121,10 @@ commit;
   from public.goal_radar_live_observations o
   where o.observation_key = p_observation_key;
 
-  select nullif(source->>'provider', '')
+  select nullif(item.source->>'provider', '')
     into source_name
-  from jsonb_array_elements(coalesce(p_observation->'sources', '[]'::jsonb)) source
-  where nullif(source->>'provider', '') is not null
+  from jsonb_array_elements(coalesce(p_observation->'sources', '[]'::jsonb)) as item(source)
+  where nullif(item.source->>'provider', '') is not null
   limit 1;
 
   insert into public.goal_radar_live_observations (
