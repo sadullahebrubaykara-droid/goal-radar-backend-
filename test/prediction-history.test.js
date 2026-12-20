@@ -199,6 +199,35 @@ test('iptal edilen maçın final skoru kalan maç tahminini çözümlemez', () =
   assert.equal(row.outcome, null);
 });
 
+test('canlı maçın mevcut skoru tahmin geçmişini erken çözümlemez', () => {
+  const { reconcilePredictionsWithResults } = require('../server');
+  resetHistory();
+  const id = 'live-score-must-not-resolve';
+  predictionHistory.push({
+    id: id + ':remaining_match:live',
+    matchId: id,
+    predictionType: 'remaining_match',
+    goalsSoFar: 0,
+    probability: 62,
+    outcome: null,
+    resolved: false,
+    createdAt: '2026-12-20T10:00:00.000Z'
+  });
+
+  for (const status of ['live', 'in_progress', 'halftime', 'postponed']) {
+    const count = reconcilePredictionsWithResults([{
+      matchId: id,
+      homeScore: 1,
+      awayScore: 0,
+      status
+    }]);
+    assert.equal(count, 0);
+    const row = predictionHistory.find(item => item.matchId === id);
+    assert.equal(row.resolved, false);
+    assert.equal(row.outcome, null);
+  }
+});
+
 test('resolved=false olan eski outcome=false kayıtları gerçek maç sonucuyla çözümlenir', () => {
   const { reconcilePredictionsWithResults } = require('../server');
   resetHistory();
