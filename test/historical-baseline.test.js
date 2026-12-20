@@ -233,3 +233,30 @@ test('result status adapter identifies canceled, postponed, and abandoned matche
   ]);
   assert.deepEqual([...excluded].sort(), ['abandoned', 'canceled', 'postponed']);
 });
+
+test('historical score context distinguishes 0-0 from 1-1 despite equal goal difference', () => {
+  const rows = [
+    observation('zero-a', true, { score: '0-0' }),
+    observation('zero-b', false, { score: '0-0' }),
+    observation('one-one-a', true, { score: '1-1' }),
+    observation('one-one-b', true, { score: '1-1' })
+  ];
+  const result = estimateHistoricalGoalProbability({
+    results: [],
+    observations: rows,
+    query: {
+      matchId: 'target',
+      predictionType: 'first_half_total',
+      minute: 30,
+      score: '0-0',
+      league: 'Test League',
+      asOf: AS_OF
+    },
+    minDistinctMatches: 2,
+    priorStrength: 0
+  });
+  assert.equal(result.available, true);
+  assert.equal(result.sampleCount, 2);
+  assert.equal(result.successes, 1);
+  assert.equal(result.probability, 50);
+});
