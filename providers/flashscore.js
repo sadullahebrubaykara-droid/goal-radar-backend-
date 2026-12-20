@@ -1,0 +1,208 @@
+'use strict';
+
+// Isolated adapter for a privately hosted omkarcloud/flashscore-scraper service.
+// This module is deliberately NOT imported by server.js yet: enabling a
+// scraper-backed source requires a separate, access-controlled scraper host
+// and an explicit integration change after live-data validation.
+
+function asNumber(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const parsed = Number(String(value).replace(',', '.').replace('%', '').trim().split(' ')[0]);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function parseMinute(value) {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'object') {
+    const elapsed = asNumber(value.elapsed ?? value.minute ?? value.current);
+    const extra = asNumber(value.extra ?? value.added);
+    return elapsed === null ? null : elapsed + (extra || 0);
+  }
+  const match = String(value).match(/(\d+)\s*(?:\+\s*(\d+))?/);
+  return match ? Number(match[1]) + Number(match[2] || 0) : asNumber(value);
+}
+
+function normalizeStatus(raw) {
+  const value = String(raw || '').toLowerCase();
+  if (/finished|complete|ended|full.?time/.test(value)) return 'finished';
+  if (/half.?time|\bht\b|break/.test(value)) return 'halftime';
+  if (/live|in.?play|playing|1h|2h|extra.?time|penalt/.test(value)) return 'live';
+  if (/postpon|cancel|abandon|suspend/.test(value)) return 'postponed';
+  return 'scheduled';
+}
+
+function flattenMatches(payload) {
+  const root = payload?.data ?? payload;
+  if (Array.isArray(root)) return root;
+  if (Array.isArray(root?.matches)) return root.matches;
+  if (Array.isArray(root?.competitions)) {
+    return root.competitions.flatMap(group =>
+      (group?.matches || []).map(match => ({
+        ...match,
+        competition: match.competition || group.competition
+      }))
+    );
+  }
+  return [];
+}
+
+function normalizeMatch(raw) {
+  const home = raw?.home?.name || raw?.home_team?.name;
+  const away = raw?.away?.name || raw?.away_team?.name;
+  const id = raw?.id;
+  if (!id || !home || !away) return null;
+
+  const kickoffRaw = raw.start_time || raw.kickoff || raw.date;
+  const kickoffDate = kickoffRaw ? new Date(kickoffRaw) : null;
+  const kickoff = kickoffDate && Number.isFinite(kickoffDate.getTime())
+    ? kickoffDate.toISOString()
+    : null;
+  const status = normalizeStatus(raw.status || raw.stage);
+  const minute = parseMinute(raw.minute ?? raw.clock);
+
+  return {
+    id: `flashscore:${String(id)}`,
+    sourceId: String(id),
+    source: 'flashscore',
+    home: String(home),
+    away: String(away),
+    league: raw.competition?.name || raw.tournament?.name || 'Bilinmeyen Lig',
+    country: raw.competition?.country?.name || raw.country?.name || '',
+    kickoff,
+    status,
+    minute,
+    homeScore: asNumber(raw.home_score),
+    awayScore: asNumber(raw.away_score),
+    stats: null,
+    live: status === 'live',
+    stale: true,
+    backupOnly: true,
+    firstHalfPrediction: null,
+    remainingMatchPrediction: null,
+    updatedAt: new Date().toISOString()
+  };
+}
+
+const STAT_ALIASES = {
+  homeXg: ['xg', 'expected goals', 'expected_goals'],
+  awayXg: ['xg', 'expected goals', 'expected_goals'],
+  homeShots: ['total shots', 'shots', 'total_shots'],
+  awayShots: ['total shots', 'shots', 'total_shots'],
+  homeShotsOnTarget: ['shots on target', 'shots_on_target'],
+  awayShotsOnTarget: ['shots on target', 'shots_on_target'],
+  homeCorners: ['corner kicks', 'corners', 'corner_kicks'],
+  awayCorners: ['corner kicks', 'corners', 'corner_kicks'],
+  homePossession: ['ball possession', 'possession', 'ball_possession'],
+  awayPossession: ['ball possession', 'possession', 'ball_possession'],
+  homeDangerousAttacks: ['dangerous attacks', 'dangerous_attacks'],
+  awayDangerousAttacks: ['dangerous attacks', 'dangerous_attacks']
+};
+
+function normalizeStatistics(payload) {
+  const periods = payload?.periods || payload?.data?.periods || [];
+  const stats = {};
+  const all = [];
+
+  for (const period of periods) {
+    for (const group of period?.groups || []) {
+      for (const item of group?.statistics || []) all.push(item);
+    }
+  }
+
+  for (const [key, aliases] of Object.entries(STAT_ALIASES)) {
+    const side = key.startsWith('home') ? 'home' : 'away';
+    const match = all.find(item =>
+      aliases.includes(String(item.name || '').toLowerCase().replace(/[_-]/g, ' '))
+    );
+    stats[key] = match ? asNumber(match[side] ?? match[`${side}_value`]) : null;
+  }
+
+  return Object.values(stats).some(value => value !== null) ? stats : null;
+}
+
+function normalizeIncidents(payload) {
+  const periods = payload?.periods || payload?.data?.periods || [];
+  return periods.flatMap(period =>
+    (period?.incidents || []).map(event => ({
+      id: event.id || null,
+      team: event.team === 'home' || event.team === 'away' ? event.team : null,
+      minute: parseMinute(event.minute_number ?? event.minute),
+      type: String(event.type || '').toLowerCase(),
+      player: event.player?.name || null,
+      assist: event.assist_player?.name || null,
+      homeScore: asNumber(event.home_score),
+      awayScore: asNumber(event.away_score)
+    }))
+  );
+}
+
+function createFlashscoreAdapter(options = {}) {
+  const baseUrl = String(options.baseUrl || '').replace(/\/$/, '');
+  const apiKey = options.apiKey || '';
+  const timeoutMs = Math.max(1000, Number(options.timeoutMs || 10000));
+  const cacheMs = Math.max(0, Number(options.cacheMs ?? 20000));
+  const cache = new Map();
+
+  async function get(path, params = {}) {
+    if (!baseUrl) throw new Error('FLASHSCORE_BASE_URL is not configured');
+    const url = new URL(path, `${baseUrl}/`);
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined && value !== null && value !== '') {
+        url.searchParams.set(key, String(value));
+      }
+    }
+
+    const cacheKey = url.toString();
+    const cached = cache.get(cacheKey);
+    if (cached && Date.now() - cached.at < cacheMs) return cached.value;
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const headers = { Accept: 'application/json' };
+      if (apiKey) headers['x-flashscore-proxy-key'] = apiKey;
+      const response = await fetch(url, { headers, signal: controller.signal });
+      if (!response.ok) {
+        const error = new Error(`Flashscore scraper HTTP ${response.status}`);
+        error.status = response.status;
+        error.retryAfter = response.headers.get('retry-after');
+        throw error;
+      }
+      const value = await response.json();
+      if (cacheMs) cache.set(cacheKey, { at: Date.now(), value });
+      return value;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  return {
+    async getLiveMatches() {
+      const payload = await get('/matches/live', { sport: 'football' });
+      return flattenMatches(payload).map(normalizeMatch).filter(Boolean);
+    },
+    async getLiveUpdates() {
+      return get('/matches/live-updates', { sport: 'football' });
+    },
+    async getStatistics(matchId) {
+      if (!matchId) throw new TypeError('matchId is required');
+      const payload = await get('/matches/statistics', { match: matchId });
+      return normalizeStatistics(payload);
+    },
+    async getSummary(matchId) {
+      if (!matchId) throw new TypeError('matchId is required');
+      const payload = await get('/matches/summary', { match: matchId });
+      return normalizeIncidents(payload);
+    }
+  };
+}
+
+module.exports = {
+  createFlashscoreAdapter,
+  flattenMatches,
+  normalizeMatch,
+  normalizeStatistics,
+  normalizeIncidents,
+  parseMinute,
+  normalizeStatus
+};
