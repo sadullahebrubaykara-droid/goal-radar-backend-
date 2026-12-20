@@ -7,6 +7,7 @@ const {
   normalizeMatch,
   normalizeStatistics,
   normalizeIncidents,
+  createFlashscoreAdapter,
   parseMinute,
   normalizeStatus
 } = require('../providers/flashscore');
@@ -270,4 +271,32 @@ test('normalizes the pinned upstream statistics and incident payload shapes', ()
   assert.equal(events[0].description, 'Shot from inside the box');
   assert.equal(events[0].period, '1st Half');
   assert.equal(events[0].homeScore, 1);
+});
+
+
+test('bounds the response cache when match IDs rotate', async () => {
+  const originalFetch = global.fetch;
+  let calls = 0;
+  global.fetch = async () => {
+    calls += 1;
+    return {
+      ok: true,
+      json: async () => ({ periods: [] })
+    };
+  };
+
+  try {
+    const adapter = createFlashscoreAdapter({
+      baseUrl: 'https://scraper.example.test',
+      apiKey: 'test-key',
+      cacheMs: 60000,
+      maxCacheEntries: 1
+    });
+    await adapter.getStatistics('match-a');
+    await adapter.getStatistics('match-b');
+    await adapter.getStatistics('match-a');
+    assert.equal(calls, 3, 'oldest cache entry should be evicted at capacity');
+  } finally {
+    global.fetch = originalFetch;
+  }
 });
