@@ -74,7 +74,7 @@ function estimateHistoricalGoalProbability({
   }
 
   const targetMinute = finiteNumber(query.minute);
-  const targetBucket = minuteBucket(targetMinute, targetAdded);
+  const targetBucket = minuteBucket(targetMinute, query.addedMinute ?? 0);
   const targetScoreDiff = parseScoreDiff(query.score ?? query);
   const predictionType = String(query.predictionType || '');
   const targetMatchId = query.matchId == null ? null : String(query.matchId);
