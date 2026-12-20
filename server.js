@@ -612,6 +612,14 @@ const writeResultToDatabase = result => retrySnapshotWrite(() => supabaseRequest
   }
 ));
 
+const writeDurableResultToDatabase = (result, generation) => retrySnapshotWrite(() => supabaseRequest(
+  'rpc/write_goal_radar_result_if_newer',
+  {
+    method: 'POST',
+    body: { p_generation: generation, p_result: result }
+  }
+));
+
 const resultWriteQueue = createResultWriteQueue({
   write: writeResultToDatabase,
   onError: (error, result) => {
@@ -628,27 +636,14 @@ const durableResultQueueEnabled = String(env.SUPABASE_RESULT_QUEUE_ENABLED || ''
 const durableResultQueue = createDurableResultQueue({
   store: {
     upsert: async row => {
-      const matchPath = 'goal_radar_result_write_queue?match_id=eq.' + encodeURIComponent(row.match_id);
-      // PATCH only supplied columns: omitting lease_until preserves an active worker lease.
-      const patchExisting = () => retrySnapshotWrite(() => supabaseRequest(
-        matchPath,
-        { method: 'PATCH', body: row, prefer: 'return=representation' }
+      const rows = await retrySnapshotWrite(() => supabaseRequest(
+        'rpc/enqueue_goal_radar_result',
+        { method: 'POST', body: { p_match_id: row.match_id, p_payload: row.payload } }
       ));
-      let updated = await patchExisting();
-      if (Array.isArray(updated) && updated.length) return updated[0];
-
-      // First insert wins. Concurrent first inserts ignore the duplicate, then patch its payload.
-      const inserted = await retrySnapshotWrite(() => supabaseRequest(
-        'goal_radar_result_write_queue?on_conflict=match_id',
-        { method: 'POST', body: [row], prefer: 'resolution=ignore-duplicates,return=representation' }
-      ));
-      if (Array.isArray(inserted) && inserted.length) return inserted[0];
-
-      updated = await patchExisting();
-      return Array.isArray(updated) ? updated[0] || null : null;
+      return Array.isArray(rows) ? rows[0] || null : null;
     },
     listDue: (timestamp, limit) => retrySnapshotWrite(() => supabaseRequest(
-      'goal_radar_result_write_queue?select=match_id,payload,attempt_count,next_attempt_at,revision,lease_until&next_attempt_at=lte.' +
+      'goal_radar_result_write_queue?select=match_id,payload,attempt_count,next_attempt_at,revision,lease_until,generation&next_attempt_at=lte.' +
       encodeURIComponent(timestamp) + '&or=' + encodeURIComponent('(lease_until.is.null,lease_until.lt.' + timestamp + ')') +
       '&order=next_attempt_at.asc&limit=' + limit
     )),
@@ -684,7 +679,7 @@ const durableResultQueue = createDurableResultQueue({
       }
     ))
   },
-  writeResult: writeResultToDatabase,
+  writeResult: writeDurableResultToDatabase,
   onError: (error, result) => {
     console.warn('Kalıcı maç sonucu kuyruğu işlemi başarısız:', result.matchId, error.message);
   }
