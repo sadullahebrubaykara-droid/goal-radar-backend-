@@ -1002,6 +1002,35 @@ test('devre arası baseline ile ikinci yarı kümülatif istatistik farkı hesap
   }
 });
 
+test('devre arası baseline değerinden düşük maç toplamı sıfır değil bilinmiyor sayılır', () => {
+  const { marketStatsForHalf, halfTimeStats } = require('../server');
+  const m = match('provider-counter-reset');
+  const previous = halfTimeStats.get(m.id);
+  halfTimeStats.set(m.id, {
+    shots: 10, shotsHome: 6, shotsAway: 4,
+    xg: 1.1, xgHome: 0.7, xgAway: 0.4
+  });
+
+  try {
+    const result = marketStatsForHalf([{
+      stats: [
+        { key: 'total_shots', home: 4, away: 3 },
+        { key: 'xg', home: 0.2, away: 0.1 }
+      ]
+    }], m, 2);
+
+    assert.equal(result.shots, null);
+    assert.equal(result.shotsHome, null);
+    assert.equal(result.shotsAway, null);
+    assert.equal(result.xg, null);
+    assert.equal(result.xgHome, null);
+    assert.equal(result.xgAway, null);
+  } finally {
+    if (previous === undefined) halfTimeStats.delete(m.id);
+    else halfTimeStats.set(m.id, previous);
+  }
+});
+
 test('devre arası sınırı kaçırılırsa kümülatif toplam ikinci yarı verisi sayılmaz', () => {
   const { marketStatsForHalf, halfTimeStats } = require('../server');
   const m = match('missed-halftime-boundary');
