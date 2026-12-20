@@ -3336,16 +3336,24 @@ async function analyze(m, live) {
   // independently, then match each merged value to the first source that
   // supplied the exact same value. This adds no provider requests and does
   // not participate in the prediction calculation.
-  const currentFeatureSources = sources.map(source => ({
-    provider: source.__sourceProvider || source.provider || source.source || source.providerName || null,
-    updatedAt: typeof source.providerUpdatedAt === 'string'
+  const currentFeatureSources = sources.map(source => {
+    const rawUpdatedAt = typeof source.providerUpdatedAt === 'string'
       ? source.providerUpdatedAt
-      : null,
-    stale: source.statsStale === true || source.stale === true,
-    statsAgeMs: Number.isFinite(Number(source.statsAgeMs))
-      ? Number(source.statsAgeMs) : null,
-    features: summarizeMatchStats([source], m)
-  }));
+      : extractProviderStatsTimestamp(source);
+    const updatedAt = typeof rawUpdatedAt === 'string'
+      ? rawUpdatedAt
+      : Number.isFinite(rawUpdatedAt)
+        ? new Date(rawUpdatedAt).toISOString()
+        : null;
+    return {
+      provider: source.__sourceProvider || source.provider || source.source || source.providerName || null,
+      updatedAt,
+      stale: source.statsStale === true || source.stale === true,
+      statsAgeMs: Number.isFinite(Number(source.statsAgeMs))
+        ? Number(source.statsAgeMs) : null,
+      features: summarizeMatchStats([source], m)
+    };
+  });
   const statisticsProvenance = buildFeatureProvenance(
     currentMatchStats,
     currentFeatureSources
