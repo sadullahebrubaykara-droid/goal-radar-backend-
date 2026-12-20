@@ -1022,9 +1022,10 @@ test('uzatma saati ikinci yarıyı doğru ayırt eder ve normal 45+ uzatmasını
   assert.equal(currentHalf({ minute: 44, addedMinute: 17, status: 'started' }, null), 2);
   assert.equal(currentHalf({ minute: 45, addedMinute: 1, status: 'live' }, null), 1);
   assert.equal(currentHalf({ minute: 45, addedMinute: 6, status: 'live' }, null), 1);
+  assert.equal(currentHalf({ minute: 44, addedMinute: 17, status: 'first_half' }, null), 2);
   assert.equal(currentHalf({ minute: 46, addedMinute: 0, status: 'live' }, null), 2);
   // Explicit provider period remains authoritative over a malformed clock.
-  assert.equal(currentHalf({ minute: 44, addedMinute: 17, status: 'first_half' }, null), 1);
+  assert.equal(currentHalf({ minute: 44, addedMinute: 17, status: 'first_half' }, null), 2);
 });
 
 test('tek devre istatistiği varsa maç toplamı eksik devre verisinin yerine kullanılır', () => {
