@@ -2255,20 +2255,28 @@ function calibratePrediction(pred, predictionType, league = null, goalsAtSnapsho
     Number.isFinite(Number(row.probability)) &&
     (row.predictionPhase || (Number(row.goalsSoFar || 0) > 0 ? 'post_goal' : 'pre_goal')) === predictionPhase
   );
-  const closestByMatch = new Map();
+  // First select the latest resolved forecast for each independent match.
+  // Selecting the closest historical probability first introduces selection
+  // bias: an older snapshot can be chosen simply because it resembles today's
+  // forecast more closely than the match's actual latest forecast.
+  const latestByMatch = new Map();
   for (const row of resolved) {
-    const distance = Math.abs(Number(row.probability) - Number(pred.olur));
-    if (distance > 5) continue;
     const key = String(row.matchId || row.id || '');
     if (!key) continue;
-    const previous = closestByMatch.get(key);
-    if (!previous || distance < previous.distance ||
-        (distance === previous.distance &&
-         Number(row.minute || 0) > Number(previous.row.minute || 0))) {
-      closestByMatch.set(key, { row, distance });
+    const minute = Math.max(0, Number(row.minute || 0)) +
+      Math.max(0, Number(row.addedMinute || 0)) / 10;
+    const timestamp = Date.parse(row.resolvedAt || row.createdAt || '') || 0;
+    const previous = latestByMatch.get(key);
+    if (!previous || minute > previous.minute ||
+        (minute === previous.minute && timestamp > previous.timestamp)) {
+      latestByMatch.set(key, { row, minute, timestamp });
     }
   }
-  const nearby = [...closestByMatch.values()].map(item => item.row);
+  // Only after deduplication, retain independent matches whose latest forecast
+  // is in the same narrow probability neighborhood as the current forecast.
+  const nearby = [...latestByMatch.values()]
+    .map(item => item.row)
+    .filter(row => Math.abs(Number(row.probability) - Number(pred.olur)) <= 5);
   const leagueKey = norm(league || '');
   const leagueNearby = leagueKey
     ? nearby.filter(row => norm(row.league || '') === leagueKey)
