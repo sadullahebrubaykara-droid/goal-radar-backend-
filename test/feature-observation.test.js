@@ -103,6 +103,7 @@ test('deduplication key is stable within the same five-minute score bucket', () 
   const first = buildFeatureObservation(validInput());
   const secondInput = validInput();
   secondInput.match.minute = 64;
+  secondInput.match.addedMinute = 0;
   secondInput.capturedAt = '2026-12-20T10:01:00.000Z';
   const second = buildFeatureObservation(secondInput);
   assert.equal(first.observationKey, second.observationKey);
