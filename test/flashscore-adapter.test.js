@@ -122,6 +122,34 @@ test('normalizes the upstream summary array response', () => {
   assert.equal(events[1].team, 'home');
 });
 
+test('preserves stoppage time from the upstream minute string', () => {
+  const events = normalizeIncidents({
+    periods: [{
+      incidents: [{
+        minute: '45+2',
+        minute_number: 45,
+        type: 'goal',
+        team: 'home'
+      }]
+    }]
+  });
+  assert.equal(events[0].minute, 47);
+});
+
+test('normalizes repeated whitespace in statistic labels', () => {
+  const stats = normalizeStatistics({
+    periods: [{
+      groups: [{
+        statistics: [
+          { name: 'expected   goals', home: '0.7', away: '0.3' }
+        ]
+      }]
+    }]
+  });
+  assert.equal(stats.homeXg, 0.7);
+  assert.equal(stats.awayXg, 0.3);
+});
+
 test('parses minute and status edge cases', () => {
   assert.equal(parseMinute('90+5'), 95);
   assert.equal(parseMinute(null), null);
