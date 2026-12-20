@@ -152,7 +152,8 @@ begin
     match_id, payload, attempt_count, next_attempt_at, last_error,
     updated_at, revision, generation
   ) values (
-    p_match_id, p_payload, 0, now(), null, now(), gen_random_uuid()::text, 1
+    p_match_id, p_payload, 0, now(), null, now(), gen_random_uuid()::text,
+    coalesce((select r.write_generation from public.goal_radar_results r where r.match_id = p_match_id), 0) + 1
   )
   on conflict on constraint goal_radar_result_write_queue_pkey do update set
     payload = excluded.payload,
@@ -161,7 +162,10 @@ begin
     last_error = null,
     updated_at = now(),
     revision = gen_random_uuid()::text,
-    generation = current_queue.generation + 1
+    generation = greatest(
+      current_queue.generation,
+      coalesce((select r.write_generation from public.goal_radar_results r where r.match_id = p_match_id), 0)
+    ) + 1
   returning current_queue.match_id, current_queue.payload,
     current_queue.attempt_count, current_queue.next_attempt_at,
     current_queue.revision, current_queue.lease_until, current_queue.generation;
