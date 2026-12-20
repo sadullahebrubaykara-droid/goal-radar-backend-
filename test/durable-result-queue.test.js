@@ -10,7 +10,9 @@ function memoryStore() {
     rows,
     async upsert(row) {
       const current = rows.get(row.match_id);
-      rows.set(row.match_id, { ...current, ...row, generation: (current?.generation || 0) + 1, ...(current?.lease_until ? { lease_until: current.lease_until } : {}) });
+      const persisted = { ...current, ...row, generation: (current?.generation || 0) + 1, ...(current?.lease_until ? { lease_until: current.lease_until } : {}) };
+      rows.set(row.match_id, persisted);
+      return { ...persisted };
     },
     async listDue(timestamp, limit) {
       return [...rows.values()]
@@ -335,4 +337,29 @@ test('sonuç yazıldıktan sonra kuyruk onayı zaman aşarsa lease korunur ve g�
   assert.deepEqual(retry, { attempted: 1, succeeded: 1, failed: 0 });
   assert.equal(writes, 2, 'idempotent sonuç yazımı lease sonrası güvenle tekrar edilir');
   assert.equal(store.rows.size, 0);
+});
+
+
+test('boş veya eşleşmeyen RPC yanıtı kalıcı kabul olarak bildirilmez', async () => {
+  const store = memoryStore();
+  const queue = createDurableResultQueue({ store, writeResult: async () => {} });
+
+  store.upsert = async () => null;
+  assert.equal(await queue.persist({ matchId: 'm-empty-rpc', homeScore: 1, awayScore: 0 }), false);
+
+  store.upsert = async () => ({
+    match_id: 'different-match',
+    payload: { matchId: 'different-match' },
+    revision: 'revision-1',
+    generation: 1
+  });
+  assert.equal(await queue.persist({ matchId: 'm-wrong-rpc', homeScore: 1, awayScore: 0 }), false);
+
+  store.upsert = async row => ({
+    ...row,
+    payload: { ...row.payload },
+    revision: 'revision-2',
+    generation: 2
+  });
+  assert.equal(await queue.persist({ matchId: 'm-valid-rpc', homeScore: 1, awayScore: 0 }), true);
 });
