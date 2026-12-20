@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { persistLiveObservation } = require('../research/live-observation-store');
+const { persistLiveObservation, createLiveObservationWriter } = require('../research/live-observation-store');
 
 const observation = () => ({
   matchId: 'fixture-42',
@@ -113,5 +113,122 @@ test('rejects malformed RPC acknowledgements', async () => {
       rpc: async () => ({ observation_id: '', revision: 0, payload_hash: 'wrong' })
     }),
     /invalid live observation acknowledgement/
+  );
+});
+
+test('writer suppresses unchanged observations after a successful persistence', async () => {
+  let calls = 0;
+  const writer = createLiveObservationWriter({
+    rpc: async (_name, args) => {
+      calls += 1;
+      return {
+        observation_id: 'cached-observation',
+        revision: 1,
+        payload_hash: args.p_payload_hash,
+        inserted: true
+      };
+    }
+  });
+  const first = await writer.persist({
+    observationKey: 'same-key', observation: observation()
+  });
+  const retry = await writer.persist({
+    observationKey: 'same-key',
+    observation: { ...observation(), capturedAt: '2026-12-20T16:01:00.000Z' }
+  });
+
+  assert.equal(first.persisted, true);
+  assert.equal(retry.persisted, false);
+  assert.equal(retry.skipped, true);
+  assert.equal(retry.reason, 'unchanged_payload');
+  assert.equal(calls, 1);
+  assert.equal(writer.cachedKeyCount, 1);
+});
+
+test('writer retries failed observations and caches only after acknowledgement', async () => {
+  let calls = 0;
+  const writer = createLiveObservationWriter({
+    rpc: async (_name, args) => {
+      calls += 1;
+      if (calls === 1) throw new Error('temporary timeout');
+      return {
+        observation_id: 'retry-observation',
+        revision: 1,
+        payload_hash: args.p_payload_hash,
+        inserted: true
+      };
+    }
+  });
+  const input = { observationKey: 'retry-key', observation: observation() };
+  await assert.rejects(writer.persist(input), /temporary timeout/);
+  assert.equal(writer.cachedKeyCount, 0);
+  const result = await writer.persist(input);
+  assert.equal(result.persisted, true);
+  assert.equal(calls, 2);
+  assert.equal(writer.cachedKeyCount, 1);
+});
+
+test('writer serializes changed payloads for the same key behind an in-flight write', async () => {
+  let releaseFirst;
+  const firstGate = new Promise(resolve => { releaseFirst = resolve; });
+  const hashes = [];
+  let calls = 0;
+  const writer = createLiveObservationWriter({
+    rpc: async (_name, args) => {
+      calls += 1;
+      hashes.push(args.p_payload_hash);
+      if (calls === 1) await firstGate;
+      return {
+        observation_id: 'serialized-' + calls,
+        revision: calls,
+        payload_hash: args.p_payload_hash,
+        inserted: true
+      };
+    }
+  });
+
+  const firstInput = {
+    observationKey: 'serial-key',
+    observation: observation()
+  };
+  const secondInput = {
+    observationKey: 'serial-key',
+    observation: {
+      ...observation(),
+      features: { ...observation().features, xg: 1.4 }
+    }
+  };
+  const firstPromise = writer.persist(firstInput);
+  const secondPromise = writer.persist(secondInput);
+  await Promise.resolve();
+  assert.equal(calls, 1);
+  releaseFirst();
+  const [first, second] = await Promise.all([firstPromise, secondPromise]);
+  assert.equal(first.persisted, true);
+  assert.equal(second.persisted, true);
+  assert.equal(calls, 2);
+  assert.notEqual(hashes[0], hashes[1]);
+  assert.equal(writer.cachedKeyCount, 1);
+});
+
+test('writer bounds its successful-key cache', async () => {
+  const writer = createLiveObservationWriter({
+    maxKeys: 1,
+    rpc: async (_name, args) => ({
+      observation_id: 'bounded-' + args.p_observation_key,
+      revision: 1,
+      payload_hash: args.p_payload_hash,
+      inserted: true
+    })
+  });
+  await writer.persist({ observationKey: 'key-one', observation: observation() });
+  await writer.persist({ observationKey: 'key-two', observation: observation() });
+  assert.equal(writer.cachedKeyCount, 1);
+});
+
+test('writer rejects an invalid cache bound', () => {
+  assert.throws(
+    () => createLiveObservationWriter({ rpc: async () => [], maxKeys: 0 }),
+    /maxKeys/
   );
 });
