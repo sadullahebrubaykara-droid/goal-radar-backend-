@@ -177,16 +177,20 @@ function isSnapshotResolved(row) {
 }
 
 function reconcileSnapshotResolutionMetadata(rows = predictionHistory, results = resultHistory) {
-  const nonScorableMatchIds = new Set(
+  const scorableMatchIds = new Set(
     (Array.isArray(results) ? results : [])
       .filter(result => result?.matchId &&
-        DEAD.some(status => squash(result.status) === squash(status)))
+        FINISHED.some(status => squash(result.status) === squash(status)) &&
+        result.homeScore !== null && result.homeScore !== undefined &&
+        result.awayScore !== null && result.awayScore !== undefined &&
+        Number.isFinite(Number(result.homeScore)) &&
+        Number.isFinite(Number(result.awayScore)))
       .map(result => String(result.matchId))
   );
   let repaired = 0;
   for (const row of rows) {
     if (!row || row.resolved === true ||
-        nonScorableMatchIds.has(String(row.matchId)) ||
+        !scorableMatchIds.has(String(row.matchId)) ||
         typeof row.outcome !== 'boolean' || !row.resolvedAt) continue;
     row.resolved = true;
     persistSnapshot(row);
