@@ -122,6 +122,20 @@ test('normalizes the upstream summary array response', () => {
   assert.equal(events[1].team, 'home');
 });
 
+test('recognizes Flashscore expected goals label with xG suffix', () => {
+  const stats = normalizeStatistics({
+    periods: [{
+      groups: [{
+        statistics: [
+          { name: 'Expected Goals (xG)', home: '0.91', away: '0.44' }
+        ]
+      }]
+    }]
+  });
+  assert.equal(stats.homeXg, 0.91);
+  assert.equal(stats.awayXg, 0.44);
+});
+
 test('preserves stoppage time from the upstream minute string', () => {
   const events = normalizeIncidents({
     periods: [{
