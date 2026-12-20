@@ -41,6 +41,31 @@ test('toplu geri yükleme sırasında kuyruğa giren yeni güncellemeler de sır
   assert.equal(collector.size, 0);
 });
 
+test('outcome ve resolvedAt bulunan eski kayıtların yalnızca resolved bayrağı uzlaştırılır', () => {
+  const { reconcileSnapshotResolutionMetadata } = require('../server');
+  resetHistory();
+  const row = {
+    id: 'legacy-metadata-only-repair',
+    matchId: 'legacy-metadata-only-repair',
+    predictionType: 'first_half_total',
+    goalsSoFar: 1,
+    probability: 35,
+    outcome: false,
+    resolved: false,
+    resolvedAt: '2026-12-20T10:30:00.000Z',
+    createdAt: '2026-12-20T10:00:00.000Z'
+  };
+  predictionHistory.push(row);
+
+  const repaired = reconcileSnapshotResolutionMetadata(predictionHistory);
+
+  assert.equal(repaired, 1);
+  assert.equal(row.resolved, true);
+  assert.equal(row.outcome, false);
+  assert.equal(row.goalsSoFar, 1);
+  assert.equal(row.probability, 35);
+});
+
 test('resolved=false olan eski outcome=false kayıtları gerçek maç sonucuyla çözümlenir', () => {
   const { reconcilePredictionsWithResults } = require('../server');
   resetHistory();
