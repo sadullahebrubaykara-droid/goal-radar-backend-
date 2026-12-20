@@ -1,8 +1,8 @@
 'use strict';
 
-// Private, read-only HTTP harness for the isolated API-Football adapter.
-// Not imported by production server.js. Set TEST_GATE_KEY and APIFOOTBALL_API_KEY
-// in the dedicated Render test service before using /test/* routes.
+ // Private, read-only HTTP harness for the isolated API-Football adapter.
+ // Not imported by production server.js. Set TEST_GATE_KEY and APIFOOTBALL_API_KEY
+ // in the dedicated Render test service before using /test/* routes.
 const express = require('express');
 const crypto = require('crypto');
 const { createApiFootballAdapter } = require('../providers/apifootball');
@@ -26,6 +26,52 @@ function authorized(req) {
 
 app.get('/health', (_req, res) => {
   res.json({ ok: true, service: 'apifootball-private-test', apiKeyConfigured: Boolean(apiKey) });
+});
+
+// A small same-origin console lets the owner run read-only checks without
+// putting either secret in a URL, source code, or chat. The gate key stays
+// in page memory only and is sent as a request header.
+app.get('/', (_req, res) => {
+  res.type('html').send(`<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gol Pusula · API-Football Test</title>
+<style>
+body{font:16px system-ui,sans-serif;background:#101820;color:#f2f7f4;margin:0;padding:20px}
+main{max-width:760px;margin:auto}section{background:#1b2933;border-radius:14px;padding:16px;margin:14px 0}
+input,button{font:inherit;border-radius:9px;padding:11px;margin:5px 3px;border:1px solid #52616b}
+input{background:#0e171d;color:#fff;width:min(92%,420px)}button{background:#16c784;color:#07140f;font-weight:700}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1217;padding:12px;border-radius:9px;max-height:50vh;overflow:auto}
+small{color:#a8b4be}
+</style></head><body><main>
+<h2>API-Football · Güvenli test alanı</h2>
+<p>Bu sayfa yalnızca ayrı test servisini sorgular. Üretim Gol Pusula sistemine bağlı değildir.</p>
+<section><label>TEST_GATE_KEY<br><input id="gate" type="password" autocomplete="off" placeholder="Render'daki TEST_GATE_KEY değerini gir"></label>
+<p><small>API-Football API anahtarını buraya yazma. Güvenlik anahtarı sayfada saklanmaz; yalnızca istek başlığında kullanılır.</small></p></section>
+<section>
+<button onclick="run('/health')">Sunucu kontrolü</button>
+<button onclick="run('/test/coverage/turkey?season=2026')">Türkiye lig kapsamı</button>
+<button onclick="run('/test/live')">Canlı maçlar</button>
+<button onclick="run('/test/fixtures?date='+new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Istanbul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()))">Bugünün maçları</button>
+<p>Maç olayları / istatistikleri için fixture ID:</p>
+<input id="fixture" type="text" inputmode="numeric" placeholder="API-Football fixture ID">
+<button onclick="run('/test/events/'+encodeURIComponent(document.getElementById('fixture').value))">Olaylar</button>
+<button onclick="run('/test/statistics/'+encodeURIComponent(document.getElementById('fixture').value))">İstatistikler</button>
+</section>
+<section><b>Test sonucu</b><pre id="out">Henüz test çalıştırılmadı.</pre></section>
+<script>
+async function run(path){
+ const key=document.getElementById('gate').value;
+ const out=document.getElementById('out');
+ if(path.startsWith('/test/')&&!key){out.textContent='Önce TEST_GATE_KEY gir.';return;}
+ out.textContent='İstek gönderiliyor…';
+ try{
+  const r=await fetch(path,{headers:key?{'x-test-gate-key':key}:{}});
+  const body=await r.text();
+  let parsed;try{parsed=JSON.parse(body)}catch(_){parsed=body}
+  out.textContent='HTTP '+r.status+'\n'+(typeof parsed==='string'?parsed:JSON.stringify(parsed,null,2));
+ }catch(e){out.textContent='Bağlantı hatası: '+e.message;}
+}
+</script></main></body></html>`);
 });
 
 app.use('/test', (req, res, next) => {
@@ -97,7 +143,7 @@ app.get('/test/statistics/:fixtureId', async (req, res) => {
 
 app.listen(PORT, '0.0.0.0', () => {
   // Never print API keys or gate keys.
-  process.stdout.write('API-Football private test harness listening on port ' + PORT + '\n');
+  process.stdout.write('API-Football private test harness listening on port ' + PORT + '\\n');
 });
 
 module.exports = { app, authorized };
