@@ -28,7 +28,7 @@ test('walk-forward backtest only uses earlier resolved matches and excludes targ
   ];
 
   const result = walkForwardHistoricalBacktest({
-    excludedMatchIds: new Set(),
+    results: [],
     observations,
     minDistinctMatches: 2,
     priorStrength: 0
@@ -56,7 +56,7 @@ test('same match repeated in one minute and score context is one evaluation targ
   ];
 
   const result = walkForwardHistoricalBacktest({
-    excludedMatchIds: new Set(),
+    results: [],
     observations,
     minDistinctMatches: 5,
     priorStrength: 10
@@ -67,7 +67,7 @@ test('same match repeated in one minute and score context is one evaluation targ
 });
 
 test('backtest refuses to run without explicit validation parameters', () => {
-  const result = walkForwardHistoricalBacktest({ observations: [], excludedMatchIds: new Set() });
+  const result = walkForwardHistoricalBacktest({ observations: [], results: [] });
   assert.equal(result.available, false);
   assert.match(result.reason, /parametreleri gerekli/);
 });
@@ -85,7 +85,7 @@ test('headline metrics give each distinct match equal weight across minute bucke
   ];
 
   const result = walkForwardHistoricalBacktest({
-    excludedMatchIds: new Set(),
+    results: [],
     observations,
     minDistinctMatches: 1,
     priorStrength: 0
@@ -113,7 +113,7 @@ test('clustered proper scores average snapshot losses within each match before m
     row('target-b', false, '2026-12-01T10:00:00Z', '2026-12-01T12:00:00Z', { minute: 30 })
   ];
   const result = walkForwardHistoricalBacktest({
-    excludedMatchIds: new Set(),
+    results: [],
     observations,
     minDistinctMatches: 1,
     priorStrength: 0
@@ -142,7 +142,7 @@ test('backtest deduplication ranks observations using full stoppage-time minute'
     })
   ];
   const result = walkForwardHistoricalBacktest({
-    excludedMatchIds: new Set(),
+    results: [],
     observations,
     minDistinctMatches: 1,
     priorStrength: 0
@@ -162,7 +162,7 @@ test('walk-forward excludes canceled matches even when snapshots are marked reso
   ];
   const result = walkForwardHistoricalBacktest({
     observations,
-    excludedMatchIds: new Set(['canceled-match']),
+    results: [{ matchId: 'canceled-match', status: 'canceled' }],
     minDistinctMatches: 1,
     priorStrength: 0
   });
