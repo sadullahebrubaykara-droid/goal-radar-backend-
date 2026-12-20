@@ -36,6 +36,7 @@ test('historical baseline uses independent matches and returns a shrunken probab
   ];
 
   const result = estimateHistoricalGoalProbability({
+    excludedMatchIds: new Set(),
     observations: rows,
     query: {
       matchId: 'target',
@@ -65,6 +66,7 @@ test('future outcomes and the target match are excluded to prevent leakage', () 
   ];
 
   const result = estimateHistoricalGoalProbability({
+    excludedMatchIds: new Set(),
     observations: rows,
     query: {
       matchId: 'target',
@@ -83,13 +85,14 @@ test('future outcomes and the target match are excluded to prevent leakage', () 
   assert.equal(result.sampleCount, 1);
 });
 
-test('legacy outcome plus resolved timestamp is accepted even if the stale flag is false', () => {
+test('unreconciled stale resolution flags are excluded until verified', () => {
   const rows = [
     observation('m1', true, { resolved: false }),
     observation('m2', false, { resolved: false })
   ];
 
   const result = estimateHistoricalGoalProbability({
+    excludedMatchIds: new Set(),
     observations: rows,
     query: {
       matchId: 'target',
@@ -103,13 +106,36 @@ test('legacy outcome plus resolved timestamp is accepted even if the stale flag 
     priorStrength: 0
   });
 
+  assert.equal(result.available, false);
+  assert.equal(result.probability, null);
+});
+
+test('canceled matches are excluded even when their snapshots already say resolved', () => {
+  const result = estimateHistoricalGoalProbability({
+    observations: [
+      observation('canceled-match', true),
+      observation('finished-match', false)
+    ],
+    excludedMatchIds: new Set(['canceled-match']),
+    query: {
+      matchId: 'target',
+      predictionType: 'first_half_total',
+      minute: 30,
+      score: '1-0',
+      league: 'Test League',
+      asOf: AS_OF
+    },
+    minDistinctMatches: 1,
+    priorStrength: 0
+  });
   assert.equal(result.available, true);
-  assert.equal(result.sampleCount, 2);
-  assert.equal(result.probability, 50);
+  assert.equal(result.sampleCount, 1);
+  assert.equal(result.successes, 0);
 });
 
 test('sparse history never publishes a percentage', () => {
   const result = estimateHistoricalGoalProbability({
+    excludedMatchIds: new Set(),
     observations: [observation('m1', true), observation('m2', false)],
     query: {
       matchId: 'target',
@@ -130,6 +156,7 @@ test('sparse history never publishes a percentage', () => {
 
 test('asOf is mandatory and utility parsers preserve score and stoppage buckets', () => {
   const missingTime = estimateHistoricalGoalProbability({
+    excludedMatchIds: new Set(),
     observations: [observation('m1', true)],
     query: { predictionType: 'first_half_total', minute: 30, score: '1-0' }
   });
@@ -149,6 +176,7 @@ test('historical baseline rejects boolean and whitespace numeric coercion', () =
   assert.equal(parseScoreDiff({ homeScore: ' ', awayScore: 0 }), null);
 
   const result = estimateHistoricalGoalProbability({
+    excludedMatchIds: new Set(),
     observations: [observation('m1', true)],
     query: {
       matchId: 'target',
@@ -174,6 +202,7 @@ test('historical nearest observation selection compares full stoppage-time minut
     observation('m4', true, { minute: 44, addedMinute: 4, createdAt: '2026-12-20T10:01:00.000Z' })
   ];
   const result = estimateHistoricalGoalProbability({
+    excludedMatchIds: new Set(),
     observations: rows,
     query: {
       matchId: 'target',
