@@ -188,3 +188,28 @@ test('walk-forward excludes canceled matches even when snapshots are marked reso
   assert.equal(result.targetObservationCount, 1);
   assert.equal(result.distinctTargetMatches, 1);
 });
+
+test('backtest keeps distinct exact scores in the same minute bucket as separate targets', () => {
+  const training = Array.from({ length: 4 }, (_, index) =>
+    row(`train-score-${index}`, index < 2, '2026-12-01T08:00:00Z', '2026-12-01T09:00:00Z')
+  );
+  const observations = [
+    ...training,
+    row('target-score', false, '2026-12-01T10:00:00Z', '2026-12-01T12:00:00Z', {
+      minute: 30, score: '0-0'
+    }),
+    row('target-score', true, '2026-12-01T10:01:00Z', '2026-12-01T12:00:00Z', {
+      minute: 31, score: '1-1'
+    })
+  ];
+  const result = walkForwardHistoricalBacktest({
+    results: [],
+    observations,
+    minDistinctMatches: 1,
+    priorStrength: 0
+  });
+  assert.equal(result.targetObservationCount, 6);
+  const market = result.markets.find(item => item.predictionType === 'first_half_total');
+  assert.equal(market.forecastCount, 2);
+  assert.equal(market.distinctMatches, 1);
+});
