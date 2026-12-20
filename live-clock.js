@@ -100,23 +100,28 @@ function applyEstimatedClock(match, currentTime = Date.now()) {
   if (isLiveClockMatch(match) && clockAge <= MAX_CLOCK_EXTRAPOLATION_MS &&
       Number.isFinite(Number(match.clockAnchorMinute))) {
     const elapsedMinutes = Math.floor(clockAge / 60000);
-    if (elapsedMinutes > 0) {
-      const status = String(match.status || '').toLowerCase().trim().replace(/[\s-]+/g, '_');
-      const atHalfTime = ['ht', 'half_time', 'halftime', 'break'].includes(status);
+    const status = String(match.status || '').toLowerCase().trim().replace(/[\s-]+/g, '_');
+    const atHalfTime = ['ht', 'half_time', 'halftime', 'break'].includes(status);
+    const explicitFirstHalf = status.includes('first') || status === '1h' ||
+      status === '1sthalf';
+    const baseMinute = Math.max(0, Number(match.clockAnchorMinute));
+    const baseAdded = Math.max(0, Number(match.clockAnchorAddedMinute || 0));
+    const carriedClockBeyondFirstHalf = !atHalfTime && !explicitFirstHalf &&
+      baseMinute < 46 && baseMinute + baseAdded >= 60;
+
+    if (carriedClockBeyondFirstHalf) {
+      // A generic "started/live" status plus 44+17 is a malformed
+      // carried clock, not 17 minutes of first-half stoppage. Flatten
+      // immediately, even before another full extrapolated minute passes.
+      view.minute = Math.min(90, baseMinute + baseAdded + elapsedMinutes);
+      view.addedMinute = 0;
+      view.clockEstimated = true;
+      view.clockAgeMs = clockAge;
+    } else if (elapsedMinutes > 0) {
       if (!atHalfTime) {
-        const baseMinute = Math.max(0, Number(match.clockAnchorMinute));
-        const baseAdded = Math.max(0, Number(match.clockAnchorAddedMinute || 0));
-        const carriedClockBeyondFirstHalf = baseMinute < 46 &&
-          baseMinute + baseAdded >= 60;
         const secondHalf = status.includes('second') || status === '2h' ||
-          status === '2ndhalf' || baseMinute >= 46 || carriedClockBeyondFirstHalf;
-        if (carriedClockBeyondFirstHalf) {
-          // A generic "started/live" status plus 44+17 is a malformed
-          // carried clock, not 17 minutes of first-half stoppage. Flatten
-          // the combined elapsed value so the visible clock also advances.
-          view.minute = Math.min(90, baseMinute + baseAdded + elapsedMinutes);
-          view.addedMinute = 0;
-        } else if (secondHalf) {
+          status === '2ndhalf' || baseMinute >= 46;
+        if (secondHalf) {
           const toStoppage = Math.max(0, 90 - baseMinute);
           if (baseMinute >= 90 || elapsedMinutes >= toStoppage) {
             view.minute = 90;
