@@ -99,7 +99,9 @@ function normalizeStatistics(payload) {
     result[side + 'ShotsOnTarget'] = get('shots on goal');
     result[side + 'Corners'] = get('corner kicks');
     result[side + 'Possession'] = get('ball possession');
-    result[side + 'Xg'] = null; // API-Football's documented fixture statistics do not list xG.
+    // Some provider examples expose expected_goals although the general
+    // statistics catalogue does not guarantee it. Accept it only when returned.
+    result[side + 'Xg'] = get('expected_goals', 'expected goals', 'xg');
     result[side + 'DangerousAttacks'] = null;
   }
   return Object.values(result).some(value => value !== null) ? result : null;
