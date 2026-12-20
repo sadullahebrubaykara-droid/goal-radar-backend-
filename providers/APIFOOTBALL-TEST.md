@@ -10,9 +10,16 @@ The API documentation says fixture data can update around every 15 seconds, even
 
 ## Configuration for a controlled test
 
-Set `APIFOOTBALL_API_KEY` only in a private test environment. Never put the key in Android, source control, logs, or chat. The adapter sends it only in the `x-apisports-key` request header.
+The dedicated test-only HTTP harness is `tools/apifootball-test-server.js`; start it with `node tools/apifootball-test-server.js`. It is not imported by production `server.js`. Set both `APIFOOTBALL_API_KEY` and a separate high-entropy `TEST_GATE_KEY` only in the isolated Render test service. The public `/health` endpoint exposes only whether the provider key is configured. All `/test/*` routes require the `x-test-gate-key` header. Never put either key in Android, source control, logs, or chat. Never put the key in Android, source control, logs, or chat. The adapter sends it only in the `x-apisports-key` request header.
 
-Supported methods:
+Read-only test routes (all except `/health` require `x-test-gate-key`):
+- `GET /test/coverage/turkey?season=2026` — inspect league and season coverage before match calls
+- `GET /test/live` — current live fixtures
+- `GET /test/fixtures?date=YYYY-MM-DD` — fixtures for a date
+- `GET /test/events/:fixtureId` — exact-ID match events
+- `GET /test/statistics/:fixtureId` — exact-ID statistics
+
+Adapter methods:
 - `getLeagues('Turkey', 2026)` to inspect league and season coverage before any match calls
 - `getLiveFixtures()`
 - `getFixtures('YYYY-MM-DD', 'Europe/Istanbul')`
