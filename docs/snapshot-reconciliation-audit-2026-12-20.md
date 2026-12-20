@@ -73,3 +73,33 @@ This confirms the 32 rows represent two matches, not 32 separate matches. It als
 ## Root-cause direction
 
 The strict halftime boundary check is a likely explanation for the two missing state snapshots, but provider status-transition logs for those historical matches are unavailable in the current result table. Treat this as a code-path explanation, not a proven provider incident. A future fix should add explicit tests for a skipped halftime status and only recover the boundary from independently verified evidence.
+
+
+## Follow-up: refreshed production snapshot counts (2026-12-20 14:07 UTC)
+
+A second read-only, single-statement query was run against the live snapshot table after the initial audit. This is a newer point-in-time count; it does not overwrite or reinterpret the earlier audit.
+
+- 2,716 total market snapshot rows across the six half markets plus remaining-match.
+- 54 distinct matches represented in those markets.
+- 1,717 rows have both a boolean outcome and `resolved_at` with `resolved = true`.
+- 538 rows have both a boolean outcome and `resolved_at`, but `resolved` is not true.
+- 505 rows have no outcome and are not marked resolved.
+- Newest snapshot timestamp observed: 2026-12-20 14:07:12 UTC.
+
+Resolved-evidence coverage by market (repeated snapshots are still clustered within matches):
+
+| Market | Snapshot rows | Matches represented | Distinct matches with outcome + resolved_at | Mean predicted % | Row-weighted observed % |
+|---|---:|---:|---:|---:|---:|
+| first_half_total | 335 | 41 | 29 | 32.4 | 42.5 |
+| first_half_home | 360 | 43 | 29 | 18.4 | 28.2 |
+| first_half_away | 360 | 43 | 29 | 16.3 | 24.0 |
+| second_half_total | 337 | 38 | 29 | 33.1 | 59.6 |
+| second_half_home | 326 | 35 | 29 | 18.9 | 38.5 |
+| second_half_away | 326 | 35 | 29 | 17.3 | 35.1 |
+| remaining_match | 672 | 54 | 34 | 61.3 | 66.0 |
+
+The row-weighted observed rates above are descriptive diagnostics only. They are not calibration estimates: the same match contributes multiple correlated snapshots, and the exact live feature vector was not persisted. In particular, the second-half gap is a reason to investigate period boundaries, feature freshness, and market resolution—not a basis for applying a blanket probability multiplier or changing the six production weights.
+
+The current sample remains below the research baseline's default 100-distinct-match minimum for every market. The historical baseline must therefore abstain rather than publish a probability. The 538 stale resolution flags are candidates for a carefully checked metadata-only reconciliation, but no database repair was run. The 505 pending rows remain unresolved; no missing outcome was converted to a miss.
+
+No production rows, schema, provider calls, weights, or live prediction outputs were changed by this follow-up.
