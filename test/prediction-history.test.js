@@ -55,7 +55,15 @@ test('outcome ve resolvedAt bulunan eski kayıtların yalnızca resolved bayrağ
     resolvedAt: '2026-12-20T10:30:00.000Z',
     createdAt: '2026-12-20T10:00:00.000Z'
   };
-  predictionHistory.push(row);
+  const incomplete = {
+    id: 'legacy-outcome-without-resolution-time',
+    matchId: 'legacy-outcome-without-resolution-time',
+    predictionType: 'first_half_total',
+    outcome: false,
+    resolved: false,
+    resolvedAt: null
+  };
+  predictionHistory.push(row, incomplete);
 
   const repaired = reconcileSnapshotResolutionMetadata(predictionHistory);
 
@@ -64,6 +72,8 @@ test('outcome ve resolvedAt bulunan eski kayıtların yalnızca resolved bayrağ
   assert.equal(row.outcome, false);
   assert.equal(row.goalsSoFar, 1);
   assert.equal(row.probability, 35);
+  assert.equal(incomplete.resolved, false);
+  assert.equal(reconcileSnapshotResolutionMetadata(predictionHistory), 0);
 });
 
 test('resolved=false olan eski outcome=false kayıtları gerçek maç sonucuyla çözümlenir', () => {
