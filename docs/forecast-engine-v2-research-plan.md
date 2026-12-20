@@ -248,3 +248,25 @@ Regression scenarios for future tests:
 4. Restored halftime state after process restart: verify that score and stats restore together and that second-half deltas match the uninterrupted process.
 
 No production code or database changes were made by this verification.
+
+
+## Durable result write queue (opt-in)
+
+The backend includes a database-backed queue for final match-result writes. It is deliberately
+disabled by default so existing production behavior is unchanged until the SQL is applied.
+
+1. Apply the `goal_radar_result_write_queue` table definition at the end of this file in the
+   Supabase SQL Editor. It enables RLS, revokes access from `PUBLIC`, `anon`, and
+   `authenticated`, and grants table access only to the server-side `service_role`.
+2. Verify the table exists and RLS is enabled. Do not add public client policies.
+3. Only then set Render environment variable `SUPABASE_RESULT_QUEUE_ENABLED=true`.
+4. Deploy the reviewed backend change. The server will persist a result payload before trying
+   the final-results upsert, then retry due rows after refresh cycles and process restarts.
+
+The queue uses a per-write random revision token. A late completion for an older result cannot
+delete or reschedule a newer queued result for the same match. Failed writes remain in Postgres
+with exponential retry scheduling (30s, 60s, 120s ... capped at 5m). The result upsert remains
+idempotent on `match_id`.
+
+Do not enable the Render flag before the table exists: result persistence intentionally reports
+an error rather than silently falling back to a non-durable queue.
