@@ -15,6 +15,27 @@ Read-only inspection of the current backend and Supabase data found:
 - This means calibration metrics calculated directly from the current records would be unreliable until resolution-state consistency and missing halftime/final-result reconciliation are understood.
 - Preliminary probability-bin checks show instability, but repeated snapshots from the same matches are not independent observations. These figures must not be presented as model accuracy or used to tune thresholds.
 
+## Historical data coverage check (2026-12-20)
+
+A fresh read-only check after the initial audit found:
+
+- 199 completed-result rows spanning 2026-12-18 through 2026-12-20.
+- The results table has no dedicated league column.
+- Only 79 of 199 result rows contain a non-empty statistics object.
+- Only 103 of 199 result rows contain at least one stored event.
+- 39 distinct matches have prediction snapshots.
+- The snapshot archive contains 617 first-half market rows, 714 second-half market rows, 448 remaining-match rows, and 33 halftime-state rows.
+
+Interpretation:
+
+- The archive is too small and too incomplete to train or validate a robust league/team-specific live model today.
+- A simple minute/score baseline can be prototyped from eligible snapshots joined to final results, but it must expose sample counts and abstain for sparse contexts.
+- Do not treat repeated snapshots from one match as independent samples. Group train/test splits by match.
+- Missing league metadata must remain unknown; do not infer league labels from team names.
+- The 79 result rows with statistics are not historical in-play features. They must never be joined to earlier snapshots as though those final statistics were available at forecast time.
+
+Immediate consequence: build the baseline in research mode with strict sample gating, but do not expect it to publish signals from the current archive. Begin capturing real-time feature vectors for future forecasts using already-fetched provider responses. Reassess the minimum capture window only after coverage has grown.
+
 ## Target architecture
 
 ### 1. Historical baseline model
