@@ -136,6 +136,8 @@ test('asOf is mandatory and utility parsers preserve score and stoppage buckets'
   assert.equal(missingTime.available, false);
   assert.match(missingTime.reason, /asOf/);
   assert.equal(minuteBucket(45, 2), 9);
+  assert.equal(minuteBucket(45, 5), 10);
+  assert.equal(minuteBucket(44, 17), 12);
   assert.equal(parseScoreDiff('2-1'), 1);
   assert.equal(parseScoreDiff({ homeScore: 0, awayScore: 2 }), -2);
 });
@@ -160,4 +162,33 @@ test('historical baseline rejects boolean and whitespace numeric coercion', () =
   });
   assert.equal(result.available, false);
   assert.equal(result.probability, null);
+});
+
+
+test('historical nearest observation selection compares full stoppage-time minute', () => {
+  const rows = [
+    observation('m1', true, { minute: 30 }),
+    observation('m2', true, { minute: 30 }),
+    observation('m3', true, { minute: 30 }),
+    observation('m4', false, { minute: 45, addedMinute: 0 }),
+    observation('m4', true, { minute: 44, addedMinute: 4, createdAt: '2026-12-20T10:01:00.000Z' })
+  ];
+  const result = estimateHistoricalGoalProbability({
+    observations: rows,
+    query: {
+      matchId: 'target',
+      predictionType: 'first_half_total',
+      minute: 45,
+      addedMinute: 4,
+      score: '1-0',
+      league: 'Test League',
+      asOf: AS_OF
+    },
+    minDistinctMatches: 4,
+    priorStrength: 0
+  });
+  assert.equal(result.available, true);
+  assert.equal(result.sampleCount, 4);
+  assert.equal(result.successes, 4);
+  assert.equal(result.probability, 100);
 });
