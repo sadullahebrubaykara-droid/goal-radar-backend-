@@ -211,6 +211,16 @@ test('eski sonuç metadatası uzlaştırılır, iptal edilen maçlar puanlamaya 
   assert.equal(missingHalftime.resolved, false);
   assert.equal(mismatchedHalfOutcome.resolved, false);
   assert.equal(mismatchedRemainingOutcome.resolved, false);
+  // The normal reconciliation pass must recompute mismatched legacy labels.
+  const { reconcilePredictionsWithResults } = require('../server');
+  reconcilePredictionsWithResults([
+    { matchId: mismatchedHalfOutcome.matchId, home: 'Ev Sahibi', away: 'Deplasman', status: 'finished', homeScore: 1, awayScore: 0 },
+    { matchId: mismatchedRemainingOutcome.matchId, status: 'finished', homeScore: 0, awayScore: 0 }
+  ]);
+  assert.equal(mismatchedHalfOutcome.outcome, false);
+  assert.equal(mismatchedHalfOutcome.resolved, true);
+  assert.equal(mismatchedRemainingOutcome.outcome, false);
+  assert.equal(mismatchedRemainingOutcome.resolved, true);
   assert.equal(canceled.resolved, false);
   assert.equal(orphan.resolved, false);
   assert.equal(incomplete.resolved, false);
