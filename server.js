@@ -3368,7 +3368,7 @@ async function analyze(m, live) {
     );
 
     if (hasCurrentStats) {
-      analyses.set(m.id, createStatsOnlyAnalysis(m.id, currentMatchStats));
+      analyses.set(m.id, createStatsOnlyAnalysis(m.id, currentMatchStats, now(), false, statisticsProvenance));
     } else {
       // Keep the last genuinely received statistics visible for a limited
       // retention window. Do not refresh its timestamp when no new data arrived.
@@ -3381,8 +3381,8 @@ async function analyze(m, live) {
         previousAgeMs <= 30 * 60 * 1000;
 
       analyses.set(m.id, canRetainPrevious
-        ? createStatsOnlyAnalysis(m.id, previousStats, previousAnalysis.updatedAt, true)
-        : createStatsOnlyAnalysis(m.id, currentMatchStats));
+        ? createStatsOnlyAnalysis(m.id, previousStats, previousAnalysis.updatedAt, true, previousAnalysis.statisticsProvenance || {})
+        : createStatsOnlyAnalysis(m.id, currentMatchStats, now(), false, statisticsProvenance));
     }
     return;
   }
@@ -4836,7 +4836,7 @@ app.use((req, res, next) => {
   next();
 });
 
-function createStatsOnlyAnalysis(matchId, statistics, updatedAt = now(), statisticsStale = false) {
+function createStatsOnlyAnalysis(matchId, statistics, updatedAt = now(), statisticsStale = false, statisticsProvenance = {}) {
   const unavailable = {
     available: false,
     reason: 'Bu maçın dakikası PitchAPI ile doğrulanmadı; OLUR/OLMAZ tahmini üretilmiyor.'
@@ -4853,6 +4853,7 @@ function createStatsOnlyAnalysis(matchId, statistics, updatedAt = now(), statist
     secondHalf: closedMarkets,
     remainingMatch: unavailable,
     statistics: statistics || {},
+    statisticsProvenance: statisticsProvenance || {},
     statisticsStale,
     dataFreshness: statisticsStale ? 'backup_statistics_stale' : 'backup_statistics_only',
     updatedAt,
@@ -6328,6 +6329,7 @@ module.exports = {
   combineMatchStats,
   saveSnapshot,
   createHalfTimeStateSnapshot,
+  createStatsOnlyAnalysis,
   restoreHalfTimeState,
   halfTimeScores,
   halfTimeStats,
