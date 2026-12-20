@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   MAX_CLOCK_EXTRAPOLATION_MS,
+  unwrapLiveSnapshot,
   resolveClockTimestamp,
   applyEstimatedClock
 } = require('../live-clock');
@@ -67,4 +68,27 @@ test('does not extrapolate a halftime clock', () => {
     clockUpdatedAt: '2026-12-20T12:00:00.000Z'
   };
   assert.equal(applyEstimatedClock(match, currentTime).minute, 45);
+});
+
+test('preserves freshness metadata stored outside the live data envelope', () => {
+  const receivedAt = Date.parse('2026-12-20T12:00:00.000Z');
+  const snapshot = unwrapLiveSnapshot({
+    fetched_at: '2026-12-20T11:58:00.000Z',
+    age_seconds: 120,
+    data: { minute: 63, status: '2h', live: true }
+  });
+  assert.equal(snapshot.minute, 63);
+  assert.equal(snapshot.fetched_at, '2026-12-20T11:58:00.000Z');
+  assert.equal(snapshot.age_seconds, 120);
+  assert.equal(resolveClockTimestamp(snapshot, receivedAt), receivedAt - 120000);
+});
+
+test('preserves metadata nested in the response meta object', () => {
+  const snapshot = unwrapLiveSnapshot({
+    meta: { fetched_at: '2026-12-20T11:59:00.000Z', age_seconds: 60 },
+    data: { minute: 64, status: '2h' }
+  });
+  assert.equal(snapshot.minute, 64);
+  assert.equal(snapshot.fetched_at, '2026-12-20T11:59:00.000Z');
+  assert.equal(snapshot.age_seconds, 60);
 });
