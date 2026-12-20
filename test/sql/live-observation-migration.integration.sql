@@ -1,3 +1,5 @@
+set role service_role;
+
 do $$
 declare
   first_result record;
