@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: gol-pusula-flashscore-test
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./scraper_service/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: false
+    envVars:
+      - key: SCRAPER_API_KEY
+        generateValue: true
+      - key: PORT
+        value: "8000"
