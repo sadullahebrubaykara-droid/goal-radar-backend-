@@ -99,16 +99,17 @@ function applyEstimatedClock(match, currentTime = Date.now()) {
     : Infinity;
   const status = String(match.status || '').toLowerCase().trim().replace(/[\s-]+/g, '_');
   const atHalfTime = ['ht', 'half_time', 'halftime', 'break'].includes(status);
-  const explicitFirstHalf = status.includes('first') || status === '1h' ||
-    status === '1sthalf';
   const anchorMinute = Number(match.clockAnchorMinute ?? match.minute);
   const anchorAdded = Number(match.clockAnchorAddedMinute ?? match.addedMinute ?? 0);
   const hasClockAnchor = Number.isFinite(Number(match.clockAnchorMinute));
   const canUseClock = !Number.isFinite(clockAt) || clockAge <= MAX_CLOCK_EXTRAPOLATION_MS;
+  const carriedPastHalf = anchorMinute < 46 &&
+    anchorMinute + Math.max(0, anchorAdded) >= 60;
+  const explicitFirstHalf = (status.includes('first') || status === '1h' ||
+    status === '1sthalf') && !carriedPastHalf;
   const carriedClockBeyondFirstHalf = isLiveClockMatch(match) && canUseClock &&
     !atHalfTime && !explicitFirstHalf && !status.includes('extra') &&
-    !status.includes('penalt') && anchorMinute < 46 &&
-    anchorMinute + Math.max(0, anchorAdded) >= 60;
+    !status.includes('penalt') && carriedPastHalf;
 
   if (carriedClockBeyondFirstHalf) {
     const elapsedMinutes = Number.isFinite(clockAge) ? Math.floor(clockAge / 60000) : 0;
