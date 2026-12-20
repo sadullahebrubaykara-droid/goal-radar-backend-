@@ -82,3 +82,23 @@ create index if not exists goal_radar_support_tickets_created_idx
   on public.goal_radar_support_tickets (created_at desc);
 
 alter table public.goal_radar_support_tickets enable row level security;
+
+-- Kalıcı maç sonucu yazma kuyruğu.
+-- Yalnızca Render backend'i SUPABASE_SERVICE_ROLE_KEY ile erişir.
+-- Public istemcilere erişim politikası/grant verilmez.
+create table if not exists public.goal_radar_result_write_queue (
+  match_id text primary key,
+  payload jsonb not null,
+  attempt_count integer not null default 0 check (attempt_count >= 0),
+  next_attempt_at timestamptz not null default now(),
+  last_error text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists goal_radar_result_write_queue_due_idx
+  on public.goal_radar_result_write_queue (next_attempt_at asc);
+
+alter table public.goal_radar_result_write_queue enable row level security;
+revoke all on table public.goal_radar_result_write_queue from anon, authenticated;
+grant select, insert, update, delete on table public.goal_radar_result_write_queue to service_role;
