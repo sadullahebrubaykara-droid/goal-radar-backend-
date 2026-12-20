@@ -36,15 +36,23 @@ function summarize(items) {
   const byMatch = new Map();
   for (const item of forecasts) {
     const key = String(item.matchId);
-    const group = byMatch.get(key) || { probability: 0, outcome: 0, count: 0 };
-    group.probability += item.probability / 100;
-    group.outcome += item.outcome ? 1 : 0;
+    const group = byMatch.get(key) || {
+      probability: 0, outcome: 0, brier: 0, logLoss: 0, count: 0
+    };
+    const p = Math.max(1e-6, Math.min(1 - 1e-6, item.probability / 100));
+    const outcome = item.outcome ? 1 : 0;
+    group.probability += p;
+    group.outcome += outcome;
+    group.brier += (p - outcome) ** 2;
+    group.logLoss -= outcome * Math.log(p) + (1 - outcome) * Math.log(1 - p);
     group.count += 1;
     byMatch.set(key, group);
   }
   const matchAverages = [...byMatch.values()].map(group => ({
     probability: group.probability / group.count,
-    outcome: group.outcome / group.count
+    outcome: group.outcome / group.count,
+    brier: group.brier / group.count,
+    logLoss: group.logLoss / group.count
   }));
   const distinctMatches = matchAverages.length;
   if (!count) {
@@ -61,20 +69,18 @@ function summarize(items) {
     };
   }
 
-  // Each match contributes exactly one equal-weighted evaluation unit.
-  // Repeated snapshots can improve within-match averaging, but cannot
-  // increase that match's weight in the headline metrics.
+  // Average each metric within a match first, then across matches.
+  // This preserves proper per-snapshot Brier/log-loss while ensuring that
+  // a match with many snapshots cannot dominate the headline score.
   let brier = 0;
   let logLoss = 0;
   let successes = 0;
   let predicted = 0;
   for (const item of matchAverages) {
-    const p = Math.max(1e-6, Math.min(1 - 1e-6, item.probability));
-    const outcome = item.outcome;
-    brier += (p - outcome) ** 2;
-    logLoss -= outcome * Math.log(p) + (1 - outcome) * Math.log(1 - p);
-    successes += outcome;
-    predicted += p;
+    brier += item.brier;
+    logLoss += item.logLoss;
+    successes += item.outcome;
+    predicted += item.probability;
   }
   const observedRate = successes / distinctMatches;
   const meanPredictedProbability = predicted / distinctMatches;
