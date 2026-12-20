@@ -60,3 +60,60 @@ test('sonuç kuyruğu sınır aşımını sessiz bırakmaz ve düşen kaydı rap
   assert.equal(queue.getDroppedCount(), 1);
   assert.deepEqual(dropped.map(item => item.id), ['a']);
 });
+
+
+test('sonuç yazımı başarısız olunca bekleme süresi dolmadan yeniden denenmez', async () => {
+  let clock = 1000;
+  let attempts = 0;
+  const queue = createResultWriteQueue({
+    now: () => clock,
+    baseDelayMs: 30000,
+    maxDelayMs: 300000,
+    write: async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error('temporary outage');
+    }
+  });
+  await queue.persist({ matchId: 'cooldown-match', homeScore: 1, awayScore: 0 });
+  assert.equal(attempts, 1);
+  assert.deepEqual(queue.getRetryState('cooldown-match'), {
+    failures: 1,
+    retryAt: 31000
+  });
+
+  const early = await queue.flush();
+  assert.equal(early.attempted, 0);
+  assert.equal(attempts, 1);
+
+  clock = 31000;
+  const due = await queue.flush();
+  assert.equal(due.attempted, 1);
+  assert.equal(due.succeeded, 1);
+  assert.equal(queue.getPendingCount(), 0);
+  assert.equal(queue.getRetryState('cooldown-match'), null);
+});
+
+test('başarısız sonuç yazımlarında bekleme 30, 60, 120 saniye olarak artar', async () => {
+  let clock = 0;
+  let attempts = 0;
+  const queue = createResultWriteQueue({
+    now: () => clock,
+    baseDelayMs: 30000,
+    maxDelayMs: 300000,
+    write: async () => {
+      attempts += 1;
+      throw new Error('offline');
+    }
+  });
+  await queue.persist({ matchId: 'backoff-match' });
+  assert.equal(queue.getRetryState('backoff-match').retryAt, 30000);
+
+  clock = 30000;
+  await queue.flush();
+  assert.equal(queue.getRetryState('backoff-match').retryAt, 90000);
+
+  clock = 90000;
+  await queue.flush();
+  assert.equal(queue.getRetryState('backoff-match').retryAt, 210000);
+  assert.equal(attempts, 3);
+});
