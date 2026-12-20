@@ -174,6 +174,11 @@ test('parses minute and status edge cases', () => {
   assert.equal(parseMinute(null), null);
   assert.equal(normalizeStatus('finished'), 'finished');
   assert.equal(normalizeStatus('postponed'), 'postponed');
+  assert.equal(normalizeStatus(1), 'scheduled');
+  assert.equal(normalizeStatus(2), 'live');
+  assert.equal(normalizeStatus(3), 'finished');
+  assert.equal(normalizeStatus('1st Half'), 'live');
+  assert.equal(normalizeStatus('2nd Half'), 'live');
 });
 
 
