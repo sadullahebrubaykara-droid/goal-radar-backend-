@@ -2529,6 +2529,7 @@ test('gecikmiş geçerli FT skoru yeni sağlayıcı kimliğiyle yalnızca tekil 
   };
   const pending = {
     id: 'pitch-old-ft-id',
+    matchId: 'pitch-old-ft-id',
     home: 'Amedspor FC',
     away: 'Sakaryaspor',
     kickoff: '2026-12-19T12:20:00.000Z',
@@ -2537,7 +2538,8 @@ test('gecikmiş geçerli FT skoru yeni sağlayıcı kimliğiyle yalnızca tekil 
     awayScore: null,
     backupOnly: false
   };
-  const other = { ...pending, id: 'pitch-other-ft-id', kickoff: '2026-12-19T12:25:00.000Z' };
+  const other = { ...pending, id: 'pitch-other-ft-id',
+    matchId: 'pitch-other-ft-id', kickoff: '2026-12-19T12:25:00.000Z' };
 
   assert.equal(findPendingFinalScoreAliasMatch([pending], incoming), pending);
   assert.equal(findPendingFinalScoreAliasMatch([pending, other], incoming), null);
