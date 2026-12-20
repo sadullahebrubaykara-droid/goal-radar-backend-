@@ -1,0 +1,386 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  estimateHistoricalGoalProbability,
+  estimateHistoricalIntervalGoalProbability,
+  buildExcludedMatchIds,
+  minuteBucket,
+  parseScoreDiff
+} = require('../historical-baseline');
+
+const AS_OF = '2026-12-20T15:00:00.000Z';
+
+function observation(matchId, outcome, overrides = {}) {
+  return {
+    matchId,
+    predictionType: 'first_half_total',
+    minute: 30,
+    addedMinute: 0,
+    score: '1-0',
+    goalsSoFar: 0,
+    league: 'Test League',
+    outcome,
+    resolved: true,
+    createdAt: '2026-12-20T10:00:00.000Z',
+    resolvedAt: '2026-12-20T12:00:00.000Z',
+    ...overrides
+  };
+}
+
+test('historical baseline uses independent matches and returns a shrunken probability', () => {
+  const rows = [
+    observation('m1', true),
+    observation('m2', true),
+    observation('m3', false),
+    observation('m4', true),
+    observation('m4', false, { minute: 31, createdAt: '2026-12-20T10:01:00.000Z' })
+  ];
+
+  const result = estimateHistoricalGoalProbability({
+    results: [],
+    observations: rows,
+    query: {
+      matchId: 'target',
+      predictionType: 'first_half_total',
+      minute: 32,
+      score: '1-0',
+      league: 'Test League',
+      asOf: AS_OF
+    },
+    minDistinctMatches: 4,
+    priorStrength: 0
+  });
+
+  assert.equal(result.available, true);
+  assert.equal(result.sampleCount, 4);
+  assert.equal(result.distinctMatchCount, 4);
+  assert.equal(result.successes, 2);
+  assert.equal(result.probability, 50);
+  assert.equal(result.specificity, 'league_minute_score');
+});
+
+test('future outcomes and the target match are excluded to prevent leakage', () => {
+  const rows = [
+    observation('m1', true),
+    observation('m2', true, { resolvedAt: '2026-12-20T16:00:00.000Z' }),
+    observation('target', false)
+  ];
+
+  const result = estimateHistoricalGoalProbability({
+    results: [],
+    observations: rows,
+    query: {
+      matchId: 'target',
+      predictionType: 'first_half_total',
+      minute: 30,
+      score: '1-0',
+      league: 'Test League',
+      asOf: AS_OF
+    },
+    minDistinctMatches: 2,
+    priorStrength: 20
+  });
+
+  assert.equal(result.available, false);
+  assert.equal(result.probability, null);
+  assert.equal(result.sampleCount, 1);
+});
+
+test('unreconciled stale resolution flags are excluded until verified', () => {
+  const rows = [
+    observation('m1', true, { resolved: false }),
+    observation('m2', false, { resolved: false })
+  ];
+
+  const result = estimateHistoricalGoalProbability({
+    results: [],
+    observations: rows,
+    query: {
+      matchId: 'target',
+      predictionType: 'first_half_total',
+      minute: 30,
+      score: '1-0',
+      league: 'Test League',
+      asOf: AS_OF
+    },
+    minDistinctMatches: 2,
+    priorStrength: 0
+  });
+
+  assert.equal(result.available, false);
+  assert.equal(result.probability, null);
+});
+
+test('canceled matches are excluded even when their snapshots already say resolved', () => {
+  const result = estimateHistoricalGoalProbability({
+    observations: [
+      observation('canceled-match', true),
+      observation('finished-match', false)
+    ],
+    results: [{ matchId: 'canceled-match', status: 'canceled' }],
+    query: {
+      matchId: 'target',
+      predictionType: 'first_half_total',
+      minute: 30,
+      score: '1-0',
+      league: 'Test League',
+      asOf: AS_OF
+    },
+    minDistinctMatches: 1,
+    priorStrength: 0
+  });
+  assert.equal(result.available, true);
+  assert.equal(result.sampleCount, 1);
+  assert.equal(result.successes, 0);
+});
+
+test('sparse history never publishes a percentage', () => {
+  const result = estimateHistoricalGoalProbability({
+    results: [],
+    observations: [observation('m1', true), observation('m2', false)],
+    query: {
+      matchId: 'target',
+      predictionType: 'first_half_total',
+      minute: 30,
+      score: '1-0',
+      league: 'Test League',
+      asOf: AS_OF
+    },
+    minDistinctMatches: 25,
+    priorStrength: 20
+  });
+
+  assert.equal(result.available, false);
+  assert.equal(result.probability, null);
+  assert.match(result.reason, /örneklemi yetersiz/);
+});
+
+test('asOf is mandatory and utility parsers preserve score and stoppage buckets', () => {
+  const missingTime = estimateHistoricalGoalProbability({
+    results: [],
+    observations: [observation('m1', true)],
+    query: { predictionType: 'first_half_total', minute: 30, score: '1-0' }
+  });
+  assert.equal(missingTime.available, false);
+  assert.match(missingTime.reason, /asOf/);
+  assert.equal(minuteBucket(45, 2), 9);
+  assert.equal(minuteBucket(45, 5), 10);
+  assert.equal(minuteBucket(44, 17), 12);
+  assert.equal(parseScoreDiff('2-1'), 1);
+  assert.equal(parseScoreDiff({ homeScore: 0, awayScore: 2 }), -2);
+});
+
+test('historical score parser rejects integers outside the safe range', () => {
+  assert.equal(parseScoreDiff('9007199254740992-0'), null);
+  assert.equal(parseScoreDiff({ homeScore: Number.MAX_SAFE_INTEGER + 1, awayScore: 0 }), null);
+  assert.equal(parseScoreDiff('9007199254740991-0'), 9007199254740991);
+});
+
+test('historical baseline rejects boolean and whitespace numeric coercion', () => {
+  assert.equal(minuteBucket(true, 0), null);
+  assert.equal(minuteBucket('   ', 0), null);
+  assert.equal(parseScoreDiff({ homeScore: true, awayScore: 0 }), null);
+  assert.equal(parseScoreDiff({ homeScore: ' ', awayScore: 0 }), null);
+
+  const result = estimateHistoricalGoalProbability({
+    results: [],
+    observations: [observation('m1', true)],
+    query: {
+      matchId: 'target',
+      predictionType: 'first_half_total',
+      minute: true,
+      score: '1-0',
+      asOf: AS_OF
+    },
+    minDistinctMatches: 1,
+    priorStrength: 0
+  });
+  assert.equal(result.available, false);
+  assert.equal(result.probability, null);
+});
+
+
+test('historical nearest observation selection compares full stoppage-time minute', () => {
+  const rows = [
+    observation('m1', true, { minute: 30 }),
+    observation('m2', true, { minute: 30 }),
+    observation('m3', true, { minute: 30 }),
+    observation('m4', false, { minute: 45, addedMinute: 0 }),
+    observation('m4', true, { minute: 44, addedMinute: 4, createdAt: '2026-12-20T10:01:00.000Z' })
+  ];
+  const result = estimateHistoricalGoalProbability({
+    results: [],
+    observations: rows,
+    query: {
+      matchId: 'target',
+      predictionType: 'first_half_total',
+      minute: 45,
+      addedMinute: 4,
+      score: '1-0',
+      league: 'Test League',
+      asOf: AS_OF
+    },
+    minDistinctMatches: 4,
+    priorStrength: 0
+  });
+  assert.equal(result.available, true);
+  assert.equal(result.sampleCount, 4);
+  assert.equal(result.successes, 4);
+  assert.equal(result.probability, 100);
+});
+
+
+test('result status adapter identifies canceled, postponed, and abandoned matches', () => {
+  const excluded = buildExcludedMatchIds([
+    { matchId: 'canceled', status: 'canceled' },
+    { matchId: 'postponed', status: 'postponed' },
+    { matchId: 'abandoned', status: 'abandoned' },
+    { matchId: 'finished', status: 'finished' }
+  ]);
+  assert.deepEqual([...excluded].sort(), ['abandoned', 'canceled', 'postponed']);
+});
+
+test('minute-level fallback preserves exact score before using mixed-score samples', () => {
+  const rows = [
+    observation('exact-a', true, { league: 'Other League', score: '0-0' }),
+    observation('exact-b', false, { league: 'Other League', score: '0-0' }),
+    observation('mixed-a', true, { league: 'Other League', score: '1-1' }),
+    observation('mixed-b', true, { league: 'Other League', score: '2-1' }),
+    observation('mixed-c', false, { league: 'Other League', score: '1-0' })
+  ];
+
+  const result = estimateHistoricalGoalProbability({
+    results: [],
+    observations: rows,
+    query: {
+      matchId: 'target',
+      predictionType: 'first_half_total',
+      minute: 30,
+      score: '0-0',
+      league: 'Target League',
+      asOf: AS_OF
+    },
+    minDistinctMatches: 2,
+    priorStrength: 0
+  });
+
+  assert.equal(result.available, true);
+  assert.equal(result.specificity, 'minute_score');
+  assert.equal(result.sampleCount, 2);
+  assert.equal(result.successes, 1);
+  assert.equal(result.probability, 50);
+});
+
+test('historical score context distinguishes 0-0 from 1-1 despite equal goal difference', () => {
+  const rows = [
+    observation('zero-a', true, { score: '0-0' }),
+    observation('zero-b', false, { score: '0-0' }),
+    observation('one-one-a', true, { score: '1-1' }),
+    observation('one-one-b', true, { score: '1-1' })
+  ];
+  const result = estimateHistoricalGoalProbability({
+    results: [],
+    observations: rows,
+    query: {
+      matchId: 'target',
+      predictionType: 'first_half_total',
+      minute: 30,
+      score: '0-0',
+      league: 'Test League',
+      asOf: AS_OF
+    },
+    minDistinctMatches: 2,
+    priorStrength: 0
+  });
+  assert.equal(result.available, true);
+  assert.equal(result.sampleCount, 2);
+  assert.equal(result.successes, 1);
+  assert.equal(result.probability, 50);
+});
+
+
+test('interval NextGoal baseline measures goals only between paired time snapshots', () => {
+  const rows = [];
+  const results = [];
+  for (let index = 1; index <= 4; index += 1) {
+    const matchId = 'interval-' + index;
+    const scored = index <= 2;
+    results.push({ matchId, status: 'finished' });
+    rows.push(
+      observation(matchId, true, {
+        predictionType: 'remaining_match',
+        minute: 30, addedMinute: 0, score: '0-0', goalsSoFar: 0
+      }),
+      observation(matchId, true, {
+        predictionType: 'remaining_match',
+        minute: 40, addedMinute: 0, score: scored ? '1-0' : '0-0',
+        goalsSoFar: scored ? 1 : 0,
+        createdAt: '2026-12-20T10:05:00.000Z'
+      })
+    );
+  }
+
+  const result = estimateHistoricalIntervalGoalProbability({
+    observations: rows,
+    results,
+    query: {
+      matchId: 'target',
+      predictionType: 'remaining_match',
+      minute: 30,
+      addedMinute: 0,
+      score: '0-0',
+      league: 'Test League',
+      asOf: AS_OF
+    },
+    intervalMinutes: 10,
+    minDistinctMatches: 4,
+    priorStrength: 0
+  });
+
+  assert.equal(result.available, true);
+  assert.equal(result.intervalMinutes, 10);
+  assert.equal(result.sampleCount, 4);
+  assert.equal(result.successes, 2);
+  assert.equal(result.probability, 50);
+});
+
+test('interval NextGoal baseline excludes target, canceled, future, and unpaired samples', () => {
+  const rows = [
+    observation('target', true, { minute: 30, score: '0-0', goalsSoFar: 0 }),
+    observation('target', true, { minute: 40, score: '1-0', goalsSoFar: 1 }),
+    observation('canceled', true, { minute: 30, score: '0-0', goalsSoFar: 0 }),
+    observation('canceled', true, { minute: 40, score: '1-0', goalsSoFar: 1 }),
+    observation('future', true, { minute: 30, score: '0-0', goalsSoFar: 0 }),
+    observation('future', true, {
+      minute: 40, score: '1-0', goalsSoFar: 1,
+      resolvedAt: '2026-12-20T16:00:00.000Z'
+    }),
+    observation('unpaired', true, { minute: 30, score: '0-0', goalsSoFar: 0 })
+  ];
+
+  const result = estimateHistoricalIntervalGoalProbability({
+    observations: rows,
+    results: [
+      { matchId: 'target', status: 'finished' },
+      { matchId: 'canceled', status: 'canceled' },
+      { matchId: 'future', status: 'finished' },
+      { matchId: 'unpaired', status: 'finished' }
+    ],
+    query: {
+      matchId: 'target',
+      predictionType: 'first_half_total',
+      minute: 30,
+      score: '0-0',
+      league: 'Test League',
+      asOf: AS_OF
+    },
+    intervalMinutes: 10,
+    minDistinctMatches: 1,
+    priorStrength: 0
+  });
+
+  assert.equal(result.available, false);
+  assert.equal(result.sampleCount, 0);
+});

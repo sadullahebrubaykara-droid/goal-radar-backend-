@@ -3,7 +3,17 @@
 const express = require('express');
 const cors = require('cors');
 const crypto = require('crypto');
+const { estimateHistoricalGoalProbability, estimateHistoricalIntervalGoalProbability } = require('./historical-baseline');
 const { resolveClockTimestamp, applyEstimatedClock, unwrapLiveSnapshot, extractClock } = require('./live-clock');
+const { buildFeatureProvenance, buildFeatureObservation, latestValidProviderTimestamp } = require('./research/feature-observation');
+const { createLiveObservationWriter } = require('./research/live-observation-store');
+const { createResultWriteQueue } = require('./result-write-queue');
+const { createDurableResultQueue } = require('./durable-result-queue');
+const { createConcurrencyLimiter } = require('./snapshot-write-limiter');
+const { createBoundedRetryQueue } = require('./snapshot-write-recovery');
+const { runSerializedBatch } = require('./snapshot-write-serialization');
+const { createGracefulShutdown } = require('./graceful-shutdown');
+const { createTrackedTaskSet } = require('./tracked-tasks');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
@@ -20,6 +30,10 @@ const SUPABASE_URL = String(
 const SUPABASE_SERVICE_ROLE_KEY = String(
   env.SUPABASE_SERVICE_ROLE_KEY || ''
 ).trim();
+// Opt-in only after the append-only observation migration is applied and verified.
+const liveObservationArchiveEnabled = String(
+  env.SUPABASE_LIVE_OBSERVATION_ARCHIVE_ENABLED || ''
+).toLowerCase() === 'true';
 
 
 const FIXTURE_MS = 180000;
@@ -71,6 +85,7 @@ const lastSnapshot = new Map();
 const halfTimeGoals = new Map();
 const halfTimeScores = new Map();
 const halfTimeStats = new Map();
+const halfTimeIdentity = new Map();
 const lastPeriod = new Map();
 const sportApiStatsCache = new Map();
 const pitchApiStatsCache = new Map();
@@ -110,7 +125,7 @@ function backupProviderKey(label) {
   return null;
 }
 
-const providerStatus = { goal: 'not_checked', sportapi: 'not_checked', bigballsdata: 'not_checked', pitchStats: 'not_checked', pitchStatsOk: 0, pitchLiveStatsOk: 0, pitchStatsErrors: 0, pitchStatsEmpty: 0, goalStats: 'not_checked', sportapiStats: 'not_checked', pitchFixtures: { status: 'not_checked', lastAttemptAt: null, successfulDates: 0, emptyDates: 0, matchCount: 0, error: null }, snapshotWrites: 0, snapshotWriteErrors: 0 };
+const providerStatus = { goal: 'not_checked', sportapi: 'not_checked', bigballsdata: 'not_checked', pitchStats: 'not_checked', pitchStatsOk: 0, pitchLiveStatsOk: 0, pitchStatsErrors: 0, pitchStatsEmpty: 0, goalStats: 'not_checked', sportapiStats: 'not_checked', pitchFixtures: { status: 'not_checked', lastAttemptAt: null, successfulDates: 0, emptyDates: 0, matchCount: 0, error: null }, snapshotWrites: 0, snapshotWriteErrors: 0, snapshotWriteQueueOverflows: 0, snapshotRecoveryQueueRejected: 0 };
 
 const state = {
   fixtureAt: null,
@@ -175,6 +190,67 @@ function isSnapshotResolved(row) {
   return typeof row?.outcome === 'boolean';
 }
 
+function reconcileSnapshotResolutionMetadata(rows = predictionHistory, results = resultHistory) {
+  const scorableResults = new Map(
+    (Array.isArray(results) ? results : [])
+      .filter(result => result?.matchId &&
+        FINISHED.some(status => squash(result.status) === squash(status)) &&
+        totalGoals(result) !== null)
+      .map(result => [String(result.matchId), result])
+  );
+  let repaired = 0;
+  for (const row of rows) {
+    if (!row || row.resolved === true ||
+        typeof row.outcome !== 'boolean' || !row.resolvedAt) continue;
+    const result = scorableResults.get(String(row.matchId));
+    if (!result) continue;
+
+    const finalTotal = totalGoals(result);
+    let marketGoals = null;
+    if (row.predictionType === 'remaining_match') {
+      marketGoals = finalTotal;
+    } else {
+      // Half markets require an independently persisted, identity-validated
+      // halftime boundary. Final score alone cannot establish either half.
+      const ht = getValidatedHalfTimeState({ ...result, id: row.matchId })?.score;
+      if (!ht) continue;
+      const home = Number(result.homeScore);
+      const away = Number(result.awayScore);
+      const htHome = Number(ht.home);
+      const htAway = Number(ht.away);
+      const htTotal = Number(ht.total);
+      const values = [home, away, htHome, htAway, htTotal];
+      if (!values.every(Number.isSafeInteger) ||
+          values.some(value => value < 0) ||
+          htTotal !== htHome + htAway || home < htHome || away < htAway) continue;
+
+      switch (row.predictionType) {
+        case 'first_half_total': marketGoals = htTotal; break;
+        case 'first_half_home': marketGoals = htHome; break;
+        case 'first_half_away': marketGoals = htAway; break;
+        case 'second_half_total': marketGoals = finalTotal - htTotal; break;
+        case 'second_half_home': marketGoals = home - htHome; break;
+        case 'second_half_away': marketGoals = away - htAway; break;
+        default: continue;
+      }
+    }
+
+    const baseline = Number(row.goalsSoFar);
+    if (!Number.isSafeInteger(marketGoals) || marketGoals < 0 ||
+        !Number.isSafeInteger(baseline) || baseline < 0) continue;
+
+    // Repair only the missing resolved flag when the stored outcome already
+    // agrees with the independently reconstructed market result. If it does
+    // not agree, leave it unresolved so normal reconciliation can recompute it.
+    if (row.outcome !== (marketGoals > baseline)) continue;
+
+    row.resolved = true;
+    persistSnapshot(row);
+    repaired += 1;
+  }
+  return repaired;
+}
+
 function snapshotToDatabase(row) {
   return {
     id: row.id,
@@ -233,21 +309,99 @@ function snapshotChunks(rows, size = 50) {
   return chunks;
 }
 
+function isRetryableSnapshotWriteError(error) {
+  const message = String(error?.message || error || '').toLowerCase();
+  if (/supabase http 429|supabase http 4\d\d/.test(message)) return false;
+  return error?.name === 'AbortError' ||
+    error?.name === 'TimeoutError' ||
+    /timeout|aborted|econnreset|eai_again|fetch failed|socket hang up|supabase http 5\d\d/.test(message);
+}
+
+const snapshotWriteLimiter = createConcurrencyLimiter(4);
+const snapshotRecoveryQueue = createBoundedRetryQueue({ maxItems: 1000 });
+let snapshotRecoveryFlushBusy = false;
+
+function enqueueSnapshotRecovery(rows, options = {}) {
+  const enqueue = options.preserveExisting
+    ? snapshotRecoveryQueue.enqueueIfAbsent
+    : snapshotRecoveryQueue.enqueue;
+  for (const row of rows) {
+    if (!row?.id) continue;
+    if (enqueue(row.id, row) === 'full') {
+      providerStatus.snapshotRecoveryQueueRejected += 1;
+    }
+  }
+}
+
+async function flushPendingSnapshotRecovery() {
+  if (snapshotRecoveryFlushBusy || !supabaseConfigured()) return;
+  snapshotRecoveryFlushBusy = true;
+  try {
+    const batch = snapshotRecoveryQueue.takeBatch(50);
+    if (batch.length) await persistSnapshotBatch(batch.map(item => item.value));
+  } finally {
+    snapshotRecoveryFlushBusy = false;
+  }
+}
+
+async function retrySnapshotWrite(operation, options = {}) {
+  const maxAttempts = Math.max(1, Number(options.maxAttempts) || 3);
+  const baseDelayMs = Math.max(0, Number(options.baseDelayMs ?? 300));
+  const sleep = options.sleep || (ms => new Promise(resolve => setTimeout(resolve, ms)));
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      // Limit active network writes globally; the slot is released before retry backoff.
+      return await snapshotWriteLimiter(operation);
+    } catch (error) {
+      if (error?.code === 'SNAPSHOT_WRITE_QUEUE_FULL') {
+        providerStatus.snapshotWriteQueueOverflows += 1;
+      }
+      if (attempt >= maxAttempts || !isRetryableSnapshotWriteError(error)) throw error;
+      await sleep(baseDelayMs * (2 ** (attempt - 1)));
+    }
+  }
+}
+
+const liveObservationWriter = createLiveObservationWriter({
+  rpc: (name, args) => retrySnapshotWrite(() => supabaseRequest(
+    'rpc/' + name,
+    { method: 'POST', body: args }
+  ))
+});
+
 async function persistSnapshotBatch(rows) {
   if (!supabaseConfigured() || !rows.length) return;
   for (const chunk of snapshotChunks(rows, 50)) {
     try {
-      await supabaseRequest(
-        'goal_radar_prediction_snapshots?on_conflict=id',
-        {
-          method: 'POST',
-          body: chunk.map(snapshotToDatabase),
-          prefer: 'resolution=merge-duplicates,return=minimal'
-        }
-      );
-      providerStatus.snapshotWrites += chunk.length;
+      // Batch recovery writes share the same per-row ordering chain as single
+      // writes. A stale retry must never finish after and overwrite a newer
+      // resolved snapshot for the same ID.
+      let rowsToWrite = chunk;
+      await runSerializedBatch(chunk, snapshotWriteChains, () => {
+        // Recovery entries may have waited behind a newer single-row write.
+        // Re-read the latest in-memory snapshot by ID immediately before the
+        // upsert so an old queued payload cannot overwrite a resolved state.
+        const latestById = new Map(
+          predictionHistory.map(row => [String(row.id), row])
+        );
+        rowsToWrite = chunk.map(row =>
+          latestById.get(String(row.id)) || row
+        );
+        return retrySnapshotWrite(() => supabaseRequest(
+          'goal_radar_prediction_snapshots?on_conflict=id',
+          {
+            method: 'POST',
+            body: rowsToWrite.map(snapshotToDatabase),
+            prefer: 'resolution=merge-duplicates,return=minimal'
+          }
+        ));
+      });
+      providerStatus.snapshotWrites += rowsToWrite.length;
     } catch (error) {
-      providerStatus.snapshotWriteErrors += chunk.length;
+      providerStatus.snapshotWriteErrors += rowsToWrite.length;
+      // Preserve the freshest in-memory row when retrying this failed batch.
+      enqueueSnapshotRecovery(rowsToWrite, { preserveExisting: true });
       console.warn('Toplu tahmin Supabase kaydı başarısız:', error.message);
     }
   }
@@ -278,19 +432,20 @@ function persistSnapshot(row) {
   const previous = snapshotWriteChains.get(row.id) || Promise.resolve();
   const write = previous
     .catch(() => {})
-    .then(() => supabaseRequest(
+    .then(() => retrySnapshotWrite(() => supabaseRequest(
       'goal_radar_prediction_snapshots?on_conflict=id',
       {
         method: 'POST',
         body: [snapshotToDatabase(row)],
         prefer: 'resolution=merge-duplicates,return=minimal'
       }
-    ))
+    )))
     .then(() => {
       providerStatus.snapshotWrites += 1;
     })
     .catch(error => {
       providerStatus.snapshotWriteErrors += 1;
+      enqueueSnapshotRecovery([row]);
       console.warn('Tahmin Supabase kaydı başarısız:', error.message);
     });
 
@@ -302,10 +457,31 @@ function persistSnapshot(row) {
   });
 }
 
+function isConfirmedFinishedResult(result) {
+  return Boolean(result?.matchId) &&
+    FINISHED.some(status => squash(result.status) === squash(status));
+}
+
+function dedupeResultsByMatchId(results = []) {
+  const latestByMatchId = new Map();
+  for (const result of (Array.isArray(results) ? results : [])) {
+    const matchId = result?.matchId == null ? '' : String(result.matchId);
+    if (!matchId) continue;
+    // Input is ordered oldest-to-newest during restore; later records replace
+    // earlier duplicates while distinct fixtures remain separate.
+    latestByMatchId.set(matchId, { ...result, matchId });
+  }
+  return [...latestByMatchId.values()];
+}
+
 function reconcilePredictionsWithResults(results = resultHistory) {
   let resolvedCount = 0;
   for (const result of results) {
-    if (!result?.matchId) continue;
+    // A score alone is not proof that a match is final. Live, halftime,
+    // postponed, and otherwise non-terminal provider rows must not resolve
+    // historical predictions before a confirmed finished status is present.
+    if (!result?.matchId ||
+        !FINISHED.some(status => squash(result.status) === squash(status))) continue;
     const goals = totalGoals(result);
     if (goals == null) continue;
     const before = predictionHistory.filter(row =>
@@ -315,7 +491,7 @@ function reconcilePredictionsWithResults(results = resultHistory) {
     ).length;
     resolvePredictions(result.matchId, 'remaining_match', goals);
     resolvedCount += before;
-    const ht = halfTimeScores.get(result.matchId);
+    const ht = getValidatedHalfTimeState({ ...result, id: result.matchId })?.score;
     if (ht) {
       const beforeHalf = predictionHistory.filter(row =>
         row.matchId === result.matchId &&
@@ -331,31 +507,43 @@ function reconcilePredictionsWithResults(results = resultHistory) {
   return resolvedCount;
 }
 
+function restorePersistentSnapshotRows(predictions = [], halftimeStates = []) {
+  let restoredHalftimeCount = 0;
+  for (const row of (Array.isArray(halftimeStates) ? [...halftimeStates].reverse() : [])) {
+    if (restoreHalfTimeState(snapshotFromDatabase(row))) restoredHalftimeCount += 1;
+  }
+
+  const forecastRows = Array.isArray(predictions) ? predictions : [];
+  for (const row of forecastRows.map(snapshotFromDatabase).reverse()) {
+    // Defensive guard for callers using an unfiltered legacy result set.
+    if (row.predictionType === 'halftime_state') {
+      if (restoreHalfTimeState(row)) restoredHalftimeCount += 1;
+    } else {
+      predictionHistory.push(row);
+    }
+  }
+  return { restoredForecastCount: forecastRows.length, restoredHalftimeCount };
+}
+
 async function restorePersistentState() {
   if (!supabaseConfigured()) return false;
 
   try {
-    const [predictions, results, devices] = await Promise.all([
-      supabaseRequest('goal_radar_prediction_snapshots?select=*&order=created_at.desc&limit=5000'),
+    // Halftime boundaries are queried independently: the newest 5,000
+    // forecast rows must never crowd older halftime baselines out of restore.
+    const [predictions, halftimeStates, results, devices] = await Promise.all([
+      supabaseRequest('goal_radar_prediction_snapshots?select=*&prediction_type=neq.halftime_state&order=created_at.desc&limit=5000'),
+      supabaseRequest('goal_radar_prediction_snapshots?select=*&prediction_type=eq.halftime_state&order=created_at.desc&limit=10000'),
       supabaseRequest('goal_radar_results?select=*&order=finished_at.desc&limit=1000'),
       supabaseRequest('goal_radar_notification_devices?select=token,enabled&limit=1000')
     ]);
 
-    const restoredSnapshots = Array.isArray(predictions)
-      ? predictions.map(snapshotFromDatabase).reverse()
-      : [];
-    for (const row of restoredSnapshots) {
-      if (row.predictionType === 'halftime_state') {
-        restoreHalfTimeState(row);
-      } else {
-        predictionHistory.push(row);
-      }
-    }
+    restorePersistentSnapshotRows(predictions, halftimeStates);
 
     for (const row of predictionHistory) {
       const minute = Math.max(0, Number(row.minute || 0));
       const added = Math.max(0, Number(row.addedMinute || 0));
-      const minuteBucket = Math.floor((minute + added / 10) / 5);
+      const minuteBucket = Math.floor((minute + added) / 5);
       const key = `${row.matchId}:${row.predictionType}:${minuteBucket}:${row.score}`;
       const timestamp = Date.parse(row.createdAt || '');
       if (Number.isFinite(timestamp)) {
@@ -364,19 +552,22 @@ async function restorePersistentState() {
     }
 
     if (Array.isArray(results)) {
-      for (const row of [...results].reverse()) {
-        const result = {
-          matchId: row.match_id,
-          home: row.home,
-          away: row.away,
-          league: row.league || row.statistics?._modelMeta?.league || '',
-          homeScore: row.home_score,
-          awayScore: row.away_score,
-          status: row.status,
-          statistics: row.statistics || null,
-          events: Array.isArray(row.events) ? row.events : [],
-          finishedAt: row.finished_at
-        };
+      const restoredResults = [...results].reverse().map(row => ({
+        matchId: row.match_id,
+        home: row.home,
+        away: row.away,
+        league: row.league || row.statistics?._modelMeta?.league || '',
+        homeScore: row.home_score,
+        awayScore: row.away_score,
+        status: row.status,
+        statistics: row.statistics || null,
+        events: Array.isArray(row.events) ? row.events : [],
+        finishedAt: row.finished_at
+      }));
+      // Older deployments could persist canceled/postponed rows as results.
+      // Keep them out of the completed UI and reconciliation after restore.
+      const confirmedResults = restoredResults.filter(isConfirmedFinishedResult);
+      for (const result of dedupeResultsByMatchId(confirmedResults)) {
         resultHistory.push(result);
         completed.set(result.matchId, result);
       }
@@ -388,6 +579,9 @@ async function restorePersistentState() {
     const reconciliationWrites = new Map();
     snapshotBatchCollector = reconciliationWrites;
     try {
+      // Normalize legacy metadata-only inconsistencies before result reconciliation.
+      // Outcome values and timestamps are preserved; only the stale boolean flag changes.
+      reconcileSnapshotResolutionMetadata(predictionHistory, resultHistory);
       reconcilePredictionsWithResults(resultHistory);
       await flushSnapshotBatchCollector(reconciliationWrites);
     } finally {
@@ -419,27 +613,124 @@ async function restorePersistentState() {
   }
 }
 
-async function persistResult(result) {
-  if (!supabaseConfigured()) return;
-  try {
-    await supabaseRequest('goal_radar_results?on_conflict=match_id', {
-      method: 'POST',
-      body: [{
-        match_id: result.matchId,
-        home: result.home,
-        away: result.away,
-        home_score: result.homeScore,
-        away_score: result.awayScore,
-        status: result.status,
-        statistics: result.statistics || null,
-        events: Array.isArray(result.events) ? result.events : [],
-        finished_at: result.finishedAt
-      }],
-      prefer: 'resolution=merge-duplicates,return=minimal'
-    });
-  } catch (error) {
-    console.warn('Maç sonucu Supabase kaydı başarısız:', error.message);
+const writeResultToDatabase = result => retrySnapshotWrite(() => supabaseRequest(
+  'goal_radar_results?on_conflict=match_id',
+  {
+    method: 'POST',
+    body: [{
+      match_id: result.matchId,
+      home: result.home,
+      away: result.away,
+      home_score: result.homeScore,
+      away_score: result.awayScore,
+      status: result.status,
+      statistics: result.statistics || null,
+      events: Array.isArray(result.events) ? result.events : [],
+      finished_at: result.finishedAt
+    }],
+    prefer: 'resolution=merge-duplicates,return=minimal'
   }
+));
+
+const writeDurableResultToDatabase = (result, generation) => retrySnapshotWrite(() => supabaseRequest(
+  'rpc/write_goal_radar_result_if_newer',
+  {
+    method: 'POST',
+    body: { p_generation: generation, p_result: result }
+  }
+));
+
+const resultWriteQueue = createResultWriteQueue({
+  write: writeResultToDatabase,
+  onError: (error, result) => {
+    console.warn('Maç sonucu Supabase kaydı başarısız; tekrar kuyruğunda:', result.matchId, error.message);
+  },
+  onDrop: (result, matchId, droppedCount) => {
+    console.error('KRİTİK: Sonuç yazma kuyruğu sınırı aşıldı; bekleyen kayıt çıkarıldı:', matchId, droppedCount);
+  }
+});
+
+// Enable only after the queue table in supabase/schema.sql has been applied.
+// This keeps existing production behavior unchanged until the schema is ready.
+const durableResultQueueEnabled = String(env.SUPABASE_RESULT_QUEUE_ENABLED || '').toLowerCase() === 'true';
+const durableResultQueue = createDurableResultQueue({
+  store: {
+    upsert: async row => {
+      const rows = await retrySnapshotWrite(() => supabaseRequest(
+        'rpc/enqueue_goal_radar_result',
+        { method: 'POST', body: { p_match_id: row.match_id, p_payload: row.payload } }
+      ));
+      return Array.isArray(rows) ? rows[0] || null : null;
+    },
+    listDue: (timestamp, limit) => retrySnapshotWrite(() => supabaseRequest(
+      'goal_radar_result_write_queue?select=match_id,payload,attempt_count,next_attempt_at,revision,lease_until,generation&next_attempt_at=lte.' +
+      encodeURIComponent(timestamp) + '&or=' + encodeURIComponent('(lease_until.is.null,lease_until.lt.' + timestamp + ')') +
+      '&order=next_attempt_at.asc&limit=' + limit
+    )),
+    claimIfUnchanged: async claim => {
+      const rows = await retrySnapshotWrite(() => supabaseRequest(
+        'goal_radar_result_write_queue?match_id=eq.' + encodeURIComponent(claim.match_id) +
+        '&revision=eq.' + encodeURIComponent(claim.revision) +
+        '&next_attempt_at=lte.' + encodeURIComponent(claim.due_at) +
+        '&or=' + encodeURIComponent('(lease_until.is.null,lease_until.lt.' + claim.due_at + ')'),
+        { method: 'PATCH', body: { revision: claim.new_revision, lease_until: claim.lease_until }, prefer: 'return=representation' }
+      ));
+      return Array.isArray(rows) ? rows[0] || null : null;
+    },
+    removeIfUnchanged: (matchId, revision) => retrySnapshotWrite(() => supabaseRequest(
+      'goal_radar_result_write_queue?match_id=eq.' + encodeURIComponent(matchId) +
+      '&revision=eq.' + encodeURIComponent(revision),
+      { method: 'DELETE', prefer: 'return=minimal' }
+    )),
+    rescheduleIfUnchanged: patch => retrySnapshotWrite(() => supabaseRequest(
+      'goal_radar_result_write_queue?match_id=eq.' + encodeURIComponent(patch.match_id) +
+      '&revision=eq.' + encodeURIComponent(patch.revision),
+      {
+        method: 'PATCH',
+        body: {
+          attempt_count: patch.attempt_count,
+          next_attempt_at: patch.next_attempt_at,
+          last_error: patch.last_error,
+          updated_at: patch.new_updated_at,
+          revision: patch.new_revision,
+          lease_until: null
+        },
+        prefer: 'return=minimal'
+      }
+    ))
+  },
+  writeResult: writeDurableResultToDatabase,
+  onError: (error, result) => {
+    console.warn('Kalıcı maç sonucu kuyruğu işlemi başarısız:', result.matchId, error.message);
+  }
+});
+
+const resultPersistenceTasks = createTrackedTaskSet();
+
+function persistResult(result) {
+  return resultPersistenceTasks.track((async () => {
+    if (!supabaseConfigured()) return false;
+    if (durableResultQueueEnabled) {
+      return durableResultQueue.persist(result);
+    }
+    return resultWriteQueue.persist(result);
+  })());
+}
+
+async function retryPendingResultWrites() {
+  if (!supabaseConfigured()) return;
+  if (durableResultQueueEnabled) {
+    try {
+      const result = await durableResultQueue.flush();
+      if (result.failed > 0) console.warn('Kalıcı kuyrukta bekleyen maç sonucu:', result.failed);
+    } catch (error) {
+      console.warn('Kalıcı maç sonucu kuyruğu okunamadı:', error.message);
+    }
+    return;
+  }
+  if (resultWriteQueue.getPendingCount() === 0) return;
+  const result = await resultWriteQueue.flush();
+  if (result.pending > 0) console.warn('Bellek kuyruğunda bekleyen maç sonucu yazımları:', result.pending);
 }
 
 
@@ -1167,14 +1458,33 @@ function currentHalf(m, live) {
     p === 'period2'
   ) return 2;
 
+  const minute = Number(m.minute);
+  const addedMinute = Number(m.addedMinute || 0);
+  const elapsedMinute = Number.isFinite(minute) && Number.isFinite(addedMinute)
+    ? minute + Math.max(0, addedMinute)
+    : minute;
+  // applyEstimatedClock may already flatten a malformed 44+17 clock to
+  // minute 61. A stale first-half period must not override that normalized
+  // minute on the analysis path.
+  const clearlyCarriedPastHalf =
+    (minute >= 46 && m.clockEstimated === true) ||
+    (minute < 46 && elapsedMinute >= 60);
+
   if (
     p.includes('first') ||
     p === '1h' ||
     p === '1sthalf' ||
     p === 'period1'
-  ) return 1;
+  ) {
+    // A provider can leave period=1 stale while its clock has already
+    // accumulated an impossible 60+ minutes (e.g. 44+17). In that
+    // contradictory case, trust the clock; ordinary 45+ stoppage stays 1H.
+    if (!clearlyCarriedPastHalf) return 1;
+  }
 
-  if (m.minute >= 46) return 2;
+  // 45+ stoppage belongs to the first half. A carried clock at 60+ with no
+  // valid period transition is strong evidence that the match has moved on.
+  if (minute >= 46 || clearlyCarriedPastHalf) return 2;
 
   return 1;
 }
@@ -1504,7 +1814,7 @@ function marketStatsForHalf(sources, match, half) {
   // Devre arasında kaydedilen kümülatif değer çıkarılarak yalnızca
   // ikinci yarıda üretilen istatistik elde edilir.
   if (half === 2) {
-    const atHalfTime = halfTimeStats.get(match.id);
+    const atHalfTime = getValidatedHalfTimeState(match)?.stats || null;
     // Possession is a percentage, not a cumulative counter. Never subtract
     // first-half possession from full-match possession; if no explicit
     // second-half value exists, leave it unavailable.
@@ -1521,7 +1831,10 @@ function marketStatsForHalf(sources, match, half) {
         if (result[key] == null &&
             overall[key] != null &&
             atHalfTime[key] != null) {
-          result[key] = Math.max(0, overall[key] - atHalfTime[key]);
+          const delta = overall[key] - atHalfTime[key];
+          // A cumulative counter below its HT baseline is inconsistent (or
+          // reset by the provider). Do not mislabel it as a real zero.
+          if (delta >= 0) result[key] = delta;
         }
       }
     }
@@ -1845,6 +2158,7 @@ function predictHalfMarkets(stats, m, half) {
           olur,
           olmaz: Math.round((100 - olur) * 10) / 10,
           raw: totalProbability,
+          rawProbability: olur,
           remainingMinutes: remaining,
           method: 'Altı ağırlıklı canlı istatistik modeli' +
             (momentum.adjustment !== 0 ? ' + son dakika tempo' : ''),
@@ -1931,6 +2245,7 @@ function predictHalfMarkets(stats, m, half) {
         half,
         olur,
         olmaz: Math.round((100 - olur) * 10) / 10,
+        rawProbability: olur,
         remainingMinutes: remaining,
         method: sideLabel + ' • ' + method +
           (eventAdjustment !== 0 ? ' + canlı olay düzeltmesi' : '') +
@@ -2694,11 +3009,79 @@ function pushBounded(list, item, limit = HISTORY_LIMIT) {
   }
 }
 
+function mergeHalfTimeStats(existing, incoming) {
+  const merged = existing && typeof existing === 'object' && !Array.isArray(existing)
+    ? { ...existing }
+    : {};
+  let changed = false;
+  if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
+    return { stats: merged, changed };
+  }
+  for (const [key, value] of Object.entries(incoming)) {
+    // HT feeds may publish score/status before complete statistics.
+    // Missing values in later payloads must not erase an earlier observation.
+    if (value == null || value === '') continue;
+    const number = Number(value);
+    if (!Number.isFinite(number) || number < 0 ||
+        (key.toLowerCase().includes('possession') && number > 100)) continue;
+    if (merged[key] !== number) {
+      merged[key] = number;
+      changed = true;
+    }
+  }
+  return { stats: merged, changed };
+}
+
+function bindHalfTimeIdentity(fixture) {
+  if (!fixture || fixture.id == null) return false;
+  const key = String(fixture.id);
+  const home = teamMatchKey(fixture.home), away = teamMatchKey(fixture.away);
+  if (!home || !away) {
+    halfTimeIdentity.delete(key);
+    return false;
+  }
+  const previous = halfTimeIdentity.get(key);
+  const hasUnboundBaseline = !previous && (
+    halfTimeScores.has(fixture.id) ||
+    halfTimeGoals.has(fixture.id) ||
+    halfTimeStats.has(fixture.id)
+  );
+  if (hasUnboundBaseline || (previous && (previous.home !== home || previous.away !== away))) {
+    halfTimeScores.delete(fixture.id);
+    halfTimeGoals.delete(fixture.id);
+    halfTimeStats.delete(fixture.id);
+  }
+  halfTimeIdentity.set(key, { home, away });
+  return true;
+}
+
+function captureHalfTimeScore(matchId, homeScore, awayScore, half, fixture = null) {
+  // The score is a valid halftime baseline only while the provider explicitly
+  // reports the halftime break. Never infer it from the first 2H score.
+  if (half !== 0 || !matchId) return false;
+  const home = Number(homeScore);
+  const away = Number(awayScore);
+  if (!Number.isInteger(home) || !Number.isInteger(away) ||
+      home < 0 || away < 0) return false;
+
+  if (fixture) bindHalfTimeIdentity({ ...fixture, id: matchId });
+  else halfTimeIdentity.delete(String(matchId));
+  const previous = halfTimeScores.get(matchId);
+  if (previous && previous.home === home && previous.away === away) return false;
+
+  const total = home + away;
+  halfTimeScores.set(matchId, { home, away, total });
+  halfTimeGoals.set(matchId, total);
+  return true;
+}
+
 function createHalfTimeStateSnapshot(m, stats, homeScore, awayScore) {
+  if (!m || !m.id || !teamMatchKey(m.home) || !teamMatchKey(m.away)) return null;
   const home = Number(homeScore);
   const away = Number(awayScore);
   if (!Number.isFinite(home) || !Number.isFinite(away) ||
-      home < 0 || away < 0) return null;
+      home < 0 || away < 0 ||
+      !Number.isInteger(home) || !Number.isInteger(away)) return null;
   const safeStats = {};
   if (stats && typeof stats === 'object') {
     for (const [key, value] of Object.entries(stats)) {
@@ -2707,7 +3090,11 @@ function createHalfTimeStateSnapshot(m, stats, homeScore, awayScore) {
         continue;
       }
       const number = Number(value);
-      safeStats[key] = Number.isFinite(number) ? number : null;
+      if (!Number.isFinite(number) || number < 0 ||
+          (key.toLowerCase().includes('possession') && number > 100)) {
+        return null;
+      }
+      safeStats[key] = number;
     }
   }
   const total = home + away;
@@ -2730,19 +3117,42 @@ function createHalfTimeStateSnapshot(m, stats, homeScore, awayScore) {
 }
 
 function restoreHalfTimeState(row) {
-  if (!row || row.predictionType !== 'halftime_state' || !row.matchId) return false;
+  if (!row || row.predictionType !== 'halftime_state' || !row.matchId || !teamMatchKey(row.home) || !teamMatchKey(row.away)) return false;
   try {
     const state = JSON.parse(row.score || '');
     const home = Number(state.home);
     const away = Number(state.away);
     const total = Number(state.total);
     if (![home, away, total].every(Number.isFinite) ||
-        home < 0 || away < 0 || total !== home + away) return false;
+        home < 0 || away < 0 ||
+        !Number.isInteger(home) || !Number.isInteger(away) ||
+        !Number.isInteger(total) || total !== home + away) return false;
+
+    // Validate the complete halftime payload before mutating any in-memory
+    // state. A corrupt stats object must not restore a score without its
+    // matching baseline (or poison later second-half subtraction).
+    const restoredStats = {};
+    if (state.stats != null) {
+      if (typeof state.stats !== 'object' || Array.isArray(state.stats)) return false;
+      for (const [key, value] of Object.entries(state.stats)) {
+        if (value == null || value === '') {
+          restoredStats[key] = null;
+          continue;
+        }
+        const number = Number(value);
+        if (!Number.isFinite(number) || number < 0 ||
+            (key.toLowerCase().includes('possession') && number > 100)) {
+          return false;
+        }
+        restoredStats[key] = number;
+      }
+    }
+
+    halfTimeIdentity.set(String(row.matchId), { home: teamMatchKey(row.home), away: teamMatchKey(row.away) });
     halfTimeScores.set(row.matchId, { home, away, total });
     halfTimeGoals.set(row.matchId, total);
-    if (state.stats && typeof state.stats === 'object') {
-      halfTimeStats.set(row.matchId, state.stats);
-    }
+    if (state.stats != null) halfTimeStats.set(row.matchId, restoredStats);
+    else halfTimeStats.delete(row.matchId);
     return true;
   } catch {
     return false;
@@ -2761,7 +3171,7 @@ function saveSnapshot(m, predictionType, pred, baseline = null) {
   // rather than permanently retaining only the first forecast per half.
   const minute = Math.max(0, Number(m.minute || 0));
   const added = Math.max(0, Number(m.addedMinute || 0));
-  const minuteBucket = Math.floor((minute + added / 10) / 5);
+  const minuteBucket = Math.floor((minute + added) / 5);
   const score = `${m.homeScore}-${m.awayScore}`;
   const key = `${m.id}:${predictionType}:${minuteBucket}:${score}`;
   if (lastSnapshot.has(key)) return;
@@ -2790,7 +3200,7 @@ function saveSnapshot(m, predictionType, pred, baseline = null) {
   persistSnapshot(row);
 }
 
-function resolvePredictions(matchId, predictionType, finalTotalGoals) {
+function resolvePredictions(matchId, predictionType, finalTotalGoals, correctExisting = false) {
   // Eksik/bozuk bir bitiş skoru "gol olmadı" diye kalibrasyona yazılamaz.
   if (finalTotalGoals == null || finalTotalGoals === '') return;
   const finalGoals = Number(finalTotalGoals);
@@ -2801,7 +3211,7 @@ function resolvePredictions(matchId, predictionType, finalTotalGoals) {
     if (
       row.matchId !== matchId ||
       row.predictionType !== predictionType ||
-      isSnapshotResolved(row)
+      (isSnapshotResolved(row) && !correctExisting)
     ) continue;
 
     const baseline = Number(row.goalsSoFar);
@@ -2862,6 +3272,19 @@ function totalGoals(m) {
   if (home == null || away == null ||
       !Number.isInteger(home) || !Number.isInteger(away)) return null;
   return home + away;
+}
+
+function isConfirmedFinishedFixture(match) {
+  // Normalized provider fixtures use id; persisted result rows use matchId.
+  // Accept either identity shape, but still require an explicit FINISHED status.
+  return Boolean(match?.matchId || match?.id) &&
+    FINISHED.some(status => squash(match.status) === squash(status));
+}
+
+function isRecoverableUnscorableFinishedMatch(match) {
+  // Keep only explicitly finished fixtures whose final score is not yet valid.
+  // Canceled/postponed fixtures must never be retained as pending results.
+  return isConfirmedFinishedFixture(match) && totalGoals(match) === null;
 }
 
 
@@ -3002,12 +3425,39 @@ function buildSpecialMarketModels(match, history = resultHistory) {
 
 function finishMatch(m) {
   stopPitchLiveStream(m.id);
-  // Skor daha önce doğrulanmışsa tekrarlanan FT yanıtını yok say.
-  // Eksik skorla gelen ilk FT kaydı ise sağlayıcı düzeltmesini kabul et.
-  const previousCompleted = completed.get(m.id);
-  if (previousCompleted && totalGoals(previousCompleted) != null) return;
-
+  const confirmedFinished = FINISHED.some(status => squash(m.status) === squash(status));
+  if (!confirmedFinished) {
+    // Canceled/abandoned/postponed fixtures are terminal for the live list,
+    // but they are not completed results and must never enter result history.
+    matches.delete(m.id);
+    analyses.delete(m.id);
+    matchDetailsCache.delete(m.id);
+    matchSquadCache.delete(m.id);
+    lastScore.delete(m.id);
+    lastPeriod.delete(m.id);
+    halfTimeGoals.delete(m.id);
+    halfTimeScores.delete(m.id);
+    halfTimeStats.delete(m.id);
+    halfTimeIdentity.delete(String(m.id));
+    for (const key of lastSnapshot.keys()) {
+      if (key.startsWith(m.id + ':')) lastSnapshot.delete(key);
+    }
+    return false;
+  }
   const goals = totalGoals(m);
+  if (goals == null) {
+    // FT status alone is not a scorable result. Keep the fixture eligible for
+    // a later fixture refresh so a delayed, valid integer score can recover it.
+    // Do not publish it as completed or persist a null/invalid score.
+    return false;
+  }
+
+  // A previously confirmed score is immutable on this ingestion path. A
+  // provider correction needs a separate audited reconciliation flow; silently
+  // replacing an outcome could rewrite already-resolved prediction history.
+  const previousCompleted = completed.get(m.id);
+  if (previousCompleted && totalGoals(previousCompleted) != null) return false;
+
   const finalAnalysis = analyses.get(m.id) || null;
   const finalStatistics = finalAnalysis?.statistics
     ? { ...finalAnalysis.statistics }
@@ -3020,8 +3470,10 @@ function finishMatch(m) {
   });
 
   if (goals != null) {
+    // DEAD statuses (canceled/abandoned/postponed) may carry a score, but it
+    // is not a valid final outcome for prediction resolution.
     resolvePredictions(m.id, 'remaining_match', goals);
-    const ht = halfTimeScores.get(m.id);
+    const ht = getValidatedHalfTimeState(m)?.score;
     if (ht) resolveHalfTimePredictions(m.id, m.homeScore, m.awayScore, ht);
   }
 
@@ -3062,6 +3514,7 @@ function finishMatch(m) {
   if (goals != null) {
     halfTimeScores.delete(m.id);
     halfTimeStats.delete(m.id);
+    halfTimeIdentity.delete(String(m.id));
   }
   for (const key of lastSnapshot.keys()) {
     if (key.startsWith(m.id + ':')) lastSnapshot.delete(key);
@@ -3273,18 +3726,23 @@ async function analyze(m, live) {
   // even if PitchAPI already supplied xG/shots. This lets later sources fill
   // individual missing fields such as possession, corners, attacks or cards.
   // Per-provider caches and daily request caps prevent excessive API usage.
-  let sources = freshStatsSources([live, stats]);
+  let sources = freshStatsSources(
+    [live, stats].filter(Boolean).map(source => ({
+      ...source,
+      __sourceProvider: 'pitchapi'
+    }))
+  );
 
   if (SPORTAPI_KEY &&
       (provider === 'sportapi' || m.providerMatchIds?.sportapi)) {
     sportStats = await fetchSportApiStats(m);
-    if (sportStats) sources = [...sources, sportStats];
+    if (sportStats) sources = [...sources, { ...sportStats, __sourceProvider: 'sportapi' }];
   }
 
   if (GOAL_API_KEY &&
       (provider === 'goal' || m.providerMatchIds?.goal)) {
     goalStats = await fetchGoalApiStats(m);
-    if (goalStats) sources = [...sources, goalStats];
+    if (goalStats) sources = [...sources, { ...goalStats, __sourceProvider: 'goal' }];
   }
 
   // Cached backup-provider statistics are never treated as current live data.
@@ -3309,6 +3767,33 @@ async function analyze(m, live) {
     total: unavailable(reason), home: unavailable(reason), away: unavailable(reason)
   });
   const currentMatchStats = summarizeMatchStats(sources, m);
+  // Shadow-only attribution: normalize the already-fetched source payloads
+  // independently, then match each merged value to the first source that
+  // supplied the exact same value. This adds no provider requests and does
+  // not participate in the prediction calculation.
+  const currentFeatureSources = sources.map(source => {
+    const rawUpdatedAt = typeof source.providerUpdatedAt === 'string'
+      ? source.providerUpdatedAt
+      : extractProviderStatsTimestamp(source);
+    const updatedAt = typeof rawUpdatedAt === 'string'
+      ? rawUpdatedAt
+      : Number.isFinite(rawUpdatedAt)
+        ? new Date(rawUpdatedAt).toISOString()
+        : null;
+    return {
+      provider: source.__sourceProvider || source.provider || source.source || source.providerName || null,
+      updatedAt,
+      stale: source.statsStale === true || source.stale === true,
+      statsAgeMs: source.statsAgeMs != null &&
+        Number.isFinite(Number(source.statsAgeMs)) && Number(source.statsAgeMs) >= 0
+        ? Number(source.statsAgeMs) : null,
+      features: summarizeMatchStats([source], m)
+    };
+  });
+  const statisticsProvenance = buildFeatureProvenance(
+    currentMatchStats,
+    currentFeatureSources
+  );
   // Backup-only fixtures have no verified PitchAPI clock. Publish their
   // real statistics for the match card, then exit before any prediction,
   // notification, calibration, halftime, or snapshot side effects.
@@ -3319,7 +3804,7 @@ async function analyze(m, live) {
     );
 
     if (hasCurrentStats) {
-      analyses.set(m.id, createStatsOnlyAnalysis(m.id, currentMatchStats));
+      analyses.set(m.id, createStatsOnlyAnalysis(m.id, currentMatchStats, now(), false, statisticsProvenance));
     } else {
       // Keep the last genuinely received statistics visible for a limited
       // retention window. Do not refresh its timestamp when no new data arrived.
@@ -3332,8 +3817,8 @@ async function analyze(m, live) {
         previousAgeMs <= 30 * 60 * 1000;
 
       analyses.set(m.id, canRetainPrevious
-        ? createStatsOnlyAnalysis(m.id, previousStats, previousAnalysis.updatedAt, true)
-        : createStatsOnlyAnalysis(m.id, currentMatchStats));
+        ? createStatsOnlyAnalysis(m.id, previousStats, previousAnalysis.updatedAt, true, previousAnalysis.statisticsProvenance || {})
+        : createStatsOnlyAnalysis(m.id, currentMatchStats, now(), false, statisticsProvenance));
     }
     return;
   }
@@ -3356,16 +3841,115 @@ async function analyze(m, live) {
     ? predictHalfMarkets(secondHalfStats, m, 2)
     : closedMarket(half === 0 ? 'İkinci yarı başlamadı.' : 'İkinci yarı verisi bekleniyor.');
 
-  const calibratedFirstHalf = enforceMarketCoherence({
+  const calibratedFirstHalfBeforeCoherence = {
     total: calibratePrediction(firstMarkets.total, 'first_half_total', m.league, totalGoals(m) ?? 0),
     home: calibratePrediction(firstMarkets.home, 'first_half_home', m.league, totalGoals(m) ?? 0),
     away: calibratePrediction(firstMarkets.away, 'first_half_away', m.league, totalGoals(m) ?? 0)
+  };
+  const calibratedFirstHalf = enforceMarketCoherence({
+    ...calibratedFirstHalfBeforeCoherence
   });
+  const validatedHalfTime = getValidatedHalfTimeState(m)?.score || null;
+  const secondHalfGoalBaseline = validatedHalfTime?.total ?? (totalGoals(m) ?? 0);
+  const calibratedSecondHalfBeforeCoherence = {
+    total: calibratePrediction(secondMarkets.total, 'second_half_total', m.league, Math.max(0, (totalGoals(m) ?? 0) - secondHalfGoalBaseline)),
+    home: calibratePrediction(secondMarkets.home, 'second_half_home', m.league, Math.max(0, Number(m.homeScore || 0) - (validatedHalfTime?.home ?? Number(m.homeScore || 0)))),
+    away: calibratePrediction(secondMarkets.away, 'second_half_away', m.league, Math.max(0, Number(m.awayScore || 0) - (validatedHalfTime?.away ?? Number(m.awayScore || 0))))
+  };
   const calibratedSecondHalf = enforceMarketCoherence({
-    total: calibratePrediction(secondMarkets.total, 'second_half_total', m.league, Math.max(0, (totalGoals(m) ?? 0) - (halfTimeScores.get(m.id)?.total ?? (totalGoals(m) ?? 0)))),
-    home: calibratePrediction(secondMarkets.home, 'second_half_home', m.league, Math.max(0, Number(m.homeScore || 0) - (halfTimeScores.get(m.id)?.home ?? Number(m.homeScore || 0)))),
-    away: calibratePrediction(secondMarkets.away, 'second_half_away', m.league, Math.max(0, Number(m.awayScore || 0) - (halfTimeScores.get(m.id)?.away ?? Number(m.awayScore || 0))))
+    ...calibratedSecondHalfBeforeCoherence
   });
+  const buildMarketTrace = (rawMarkets, calibratedMarkets, displayedMarkets) => {
+    const trace = {};
+    for (const side of ['total', 'home', 'away']) {
+      const rawProbability = rawMarkets?.[side]?.rawProbability;
+      const calibratedProbability = calibratedMarkets?.[side]?.olur;
+      const displayedProbability = displayedMarkets?.[side]?.olur;
+      trace[side] = {
+        rawProbability: rawProbability != null && Number.isFinite(Number(rawProbability)) ? Number(rawProbability) : null,
+        calibratedProbability: calibratedMarkets?.[side]?.available && Number.isFinite(Number(calibratedProbability))
+          ? Number(calibratedProbability) : null,
+        displayedProbability: displayedMarkets?.[side]?.available && Number.isFinite(Number(displayedProbability))
+          ? Number(displayedProbability) : null
+      };
+    }
+    return trace;
+  };
+  const forecastTrace = {
+    firstHalf: buildMarketTrace(firstMarkets, calibratedFirstHalfBeforeCoherence, calibratedFirstHalf),
+    secondHalf: buildMarketTrace(secondMarkets, calibratedSecondHalfBeforeCoherence, calibratedSecondHalf)
+  };
+
+  // Shadow-only live observation: capture the exact merged feature vector and
+  // the forecast stages already computed above. This is in-memory only; it
+  // does not write to Supabase or influence any prediction.
+  const featureObservationResult = buildFeatureObservation({
+    match: {
+      id: m.id,
+      minute: m.minute,
+      addedMinute: m.addedMinute,
+      homeScore: m.homeScore,
+      awayScore: m.awayScore,
+      league: m.league
+    },
+    period: half,
+    capturedAt: now(),
+    providerUpdatedAt: latestValidProviderTimestamp(currentFeatureSources),
+    isStale: live?.stale === true,
+    features: currentMatchStats,
+    // Preserve the exact period-specific vectors consumed by predictHalfMarkets.
+    // The top-level features remain match-cumulative context only.
+    forecastInputs: {
+      firstHalf: firstHalfStats,
+      secondHalf: secondHalfStats
+    },
+    // Preserve the exact bounded context adjustments applied by the live
+    // markets, including recent momentum and red-card/team-share context.
+    forecastContext: {
+      firstHalf: {
+        total: firstMarkets.total,
+        home: firstMarkets.home,
+        away: firstMarkets.away
+      },
+      secondHalf: {
+        total: secondMarkets.total,
+        home: secondMarkets.home,
+        away: secondMarkets.away
+      }
+    },
+    featureSources: currentFeatureSources,
+    forecastTrace: {
+      first_half_total: forecastTrace.firstHalf.total,
+      first_half_home: forecastTrace.firstHalf.home,
+      first_half_away: forecastTrace.firstHalf.away,
+      second_half_total: forecastTrace.secondHalf.total,
+      second_half_home: forecastTrace.secondHalf.home,
+      second_half_away: forecastTrace.secondHalf.away
+    },
+    sources: currentFeatureSources.map(source => ({
+      provider: source.provider,
+      updatedAt: source.updatedAt,
+      stale: source.stale
+    }))
+  });
+  const featureObservation = featureObservationResult.available
+    ? {
+        observationKey: featureObservationResult.observationKey,
+        ...featureObservationResult.observation
+      }
+    : null;
+
+  // Persistence is explicitly opt-in and isolated from forecast calculation.
+  // A failed archive write is logged but never blocks or changes live analysis.
+  if (liveObservationArchiveEnabled && supabaseConfigured() && featureObservation) {
+    const { observationKey, ...observationPayload } = featureObservation;
+    liveObservationWriter.persist({
+      observationKey,
+      observation: observationPayload
+    }).catch(error => {
+      console.warn('Canlı özellik gözlemi arşiv kaydı başarısız:', error.message);
+    });
+  }
 
   const goals = totalGoals(m);
   const previousGoals = lastScore.get(m.id);
@@ -3392,40 +3976,116 @@ async function analyze(m, live) {
 
   const halftimeBoundaryObserved =
     hasReliableHalfTimeBoundary(half, previousHalf);
+  let halftimeStatsChanged = false;
 
-  if (halftimeBoundaryObserved && !halfTimeStats.has(m.id)) {
-    halfTimeStats.set(m.id, summarizeMatchStats(sources, m));
+  // Refresh the baseline only while halftime is explicitly observed.
+  // Cumulative second-half values must never be mistaken for HT statistics.
+  if (half === 0 && teamMatchKey(m.home) && teamMatchKey(m.away)) {
+    bindHalfTimeIdentity(m);
+    const merged = mergeHalfTimeStats(
+      getValidatedHalfTimeState(m)?.stats || null,
+      summarizeMatchStats(sources, m)
+    );
+    if (Object.keys(merged.stats).length > 0) {
+      halfTimeStats.set(m.id, merged.stats);
+      halftimeStatsChanged = merged.changed;
+    }
   }
 
-  if (goals != null && halftimeBoundaryObserved) {
-    if (!halfTimeGoals.has(m.id)) {
-      halfTimeGoals.set(m.id, goals);
-      halfTimeScores.set(m.id, {
-        total: goals,
-        home: Number(m.homeScore || 0),
-        away: Number(m.awayScore || 0)
-      });
+  const halftimeScoreChanged = goals != null &&
+    halftimeBoundaryObserved && half === 0 &&
+    captureHalfTimeScore(m.id, m.homeScore, m.awayScore, half, m);
+  if (goals != null && halftimeBoundaryObserved && half === 0) {
+    const ht = getValidatedHalfTimeState(m)?.score;
+    // Stable snapshot ID + upsert lets a delayed/corrected HT score or richer
+    // statistics replace the earlier halftime record without duplicates.
+    if (ht && (halftimeScoreChanged || halftimeStatsChanged)) {
       const stateSnapshot = createHalfTimeStateSnapshot(
         m,
-        halfTimeStats.get(m.id) || summarizeMatchStats(sources, m),
-        m.homeScore,
-        m.awayScore
+        getValidatedHalfTimeState(m)?.stats || {}, 
+        ht.home,
+        ht.away
       );
       if (stateSnapshot) persistSnapshot(stateSnapshot);
     }
-    const ht = halfTimeScores.get(m.id);
-    resolvePredictions(m.id, 'first_half_total', ht.total);
-    resolvePredictions(m.id, 'first_half_home', ht.home);
-    resolvePredictions(m.id, 'first_half_away', ht.away);
+    // If the provider corrected the score after its first HT response, revise
+    // outcomes that were resolved against that stale first observation.
+    resolvePredictions(m.id, 'first_half_total', ht.total, halftimeScoreChanged);
+    resolvePredictions(m.id, 'first_half_home', ht.home, halftimeScoreChanged);
+    resolvePredictions(m.id, 'first_half_away', ht.away, halftimeScoreChanged);
   }
+
+  // Betpractice-inspired NextGoal reference: compare the current minute and exact score
+  // with independently resolved snapshots from prior matches. This is deliberately
+  // a shadow benchmark until a chronological backtest proves it improves the live model.
+  const historicalBaselineFor = predictionType => estimateHistoricalGoalProbability({
+    observations: predictionHistory,
+    results: resultHistory,
+    query: {
+      matchId: m.id,
+      predictionType,
+      minute: m.minute,
+      addedMinute: m.addedMinute || 0,
+      score: `${m.homeScore}-${m.awayScore}`,
+      league: m.league,
+      asOf: now()
+    },
+    minDistinctMatches: 100,
+    priorStrength: 20
+  });
+  const activeHistoricalPredictionType = half === 1
+    ? 'first_half_total'
+    : half === 2
+      ? 'second_half_total'
+      : 'remaining_match';
+  const historicalIntervalFor = intervalMinutes => estimateHistoricalIntervalGoalProbability({
+    observations: predictionHistory,
+    results: resultHistory,
+    query: {
+      matchId: m.id,
+      predictionType: activeHistoricalPredictionType,
+      minute: m.minute,
+      addedMinute: m.addedMinute || 0,
+      score: `${m.homeScore}-${m.awayScore}`,
+      league: m.league,
+      asOf: now()
+    },
+    intervalMinutes,
+    minDistinctMatches: 100,
+    priorStrength: 20
+  });
+  const historicalBaseline = {
+    model: 'Betpractice-inspired NextGoal historical minute/score baseline',
+    minuteBucketWidth: 5,
+    predictionHorizon: 'current period end',
+    minimumDistinctMatches: 100,
+    remainingMatch: historicalBaselineFor('remaining_match'),
+    firstHalf: half === 1
+      ? historicalBaselineFor('first_half_total')
+      : { available: false, probability: null, reason: 'İlk yarı tahmin dönemi etkin değil.' },
+    secondHalf: half === 2
+      ? historicalBaselineFor('second_half_total')
+      : { available: false, probability: null, reason: 'İkinci yarı tahmin dönemi etkin değil.' },
+    nextGoalIntervals: [10, 20, 30].map(intervalMinutes => ({
+      ...historicalIntervalFor(intervalMinutes),
+      intervalMinutes
+    }))
+  };
+  remainingMatch.historicalBaseline = historicalBaseline.remainingMatch;
+  calibratedFirstHalf.total.historicalBaseline = historicalBaseline.firstHalf;
+  calibratedSecondHalf.total.historicalBaseline = historicalBaseline.secondHalf;
 
   const analysis = {
     matchId: m.id,
     currentHalf: half,
+    historicalBaseline,
     firstHalf: calibratedFirstHalf,
     secondHalf: calibratedSecondHalf,
     remainingMatch,
     statistics: currentMatchStats,
+    statisticsProvenance,
+    forecastTrace,
+    featureObservation,
     specialMarkets: buildSpecialMarketModels(m),
     updatedAt: now(),
     dataFreshness: live?.stale === true
@@ -3445,7 +4105,7 @@ async function analyze(m, live) {
 
   lastPeriod.set(m.id, half);
 
-  const ht = halfTimeScores.get(m.id);
+  const ht = getValidatedHalfTimeState(m)?.score;
   saveSnapshot(m, 'remaining_match', remainingMatch, totalGoals(m));
   if (half === 1) {
     saveSnapshot(m, 'first_half_total', calibratedFirstHalf.total, totalGoals(m));
@@ -4027,6 +4687,25 @@ function teamMatchKey(value) {
   return key.endsWith('sport') ? key.slice(0, -5) + 'spor' : key;
 }
 
+function getValidatedHalfTimeState(fixture) {
+  if (!fixture || fixture.id == null) return null;
+  const identity = halfTimeIdentity.get(String(fixture.id));
+  const home = teamMatchKey(fixture.home), away = teamMatchKey(fixture.away);
+  if (!identity || !home || !away || identity.home !== home || identity.away !== away) return null;
+  const rawScore = halfTimeScores.get(fixture.id);
+  const score = rawScore &&
+    [rawScore.home, rawScore.away, rawScore.total].every(Number.isInteger) &&
+    rawScore.home >= 0 && rawScore.away >= 0 &&
+    rawScore.total === rawScore.home + rawScore.away
+      ? rawScore
+      : null;
+  const stats = halfTimeStats.get(fixture.id) || null;
+  // A remembered team identity alone is not a halftime boundary. Treat an
+  // empty score/stats entry as absent so callers cannot mistake it for state.
+  if (!score && !stats) return null;
+  return { score, stats };
+}
+
 function sameFixtureTeams(a, b) {
   const ah = teamMatchKey(a.home), aa = teamMatchKey(a.away);
   const bh = teamMatchKey(b.home), ba = teamMatchKey(b.away);
@@ -4034,18 +4713,43 @@ function sameFixtureTeams(a, b) {
   return ah === bh && aa === ba;
 }
 
+function sameFixtureKickoffWindow(a, b) {
+  const aStart = startOf(a);
+  const bStart = startOf(b);
+  // Never infer cross-provider identity from team names when either kickoff
+  // is missing: the same clubs can meet again in another competition/date.
+  return aStart != null && bStart != null &&
+    Math.abs(aStart - bStart) <= 6 * 60 * 60 * 1000;
+}
+
 function findBackupFixtureMatch(candidates, normalized, currentTime = Date.now()) {
-  const start = startOf(normalized);
-  const eligible = candidates.filter(candidate => {
-    if (!sameFixtureTeams(candidate, normalized)) return false;
-    const oldStart = startOf(candidate);
-    // Cross-provider identity requires two known kickoff times. Team names
-    // alone are insufficient: the same clubs can meet more than once.
-    if (start == null || oldStart == null) return false;
-    return Math.abs(start - oldStart) <= 6 * 60 * 60 * 1000;
-  });
+  const eligible = candidates.filter(candidate =>
+    sameFixtureTeams(candidate, normalized) &&
+    sameFixtureKickoffWindow(candidate, normalized)
+  );
 
   return eligible.length === 1 ? eligible[0] : null;
+}
+
+function findLivePrimaryAliasMatch(candidates, normalized) {
+  return findBackupFixtureMatch(
+    candidates.filter(candidate =>
+      !candidate.backupOnly && isLive(candidate) && candidate.id !== normalized.id
+    ),
+    normalized
+  );
+}
+
+function findPendingFinalScoreAliasMatch(candidates, normalized) {
+  if (!isConfirmedFinishedFixture(normalized) || totalGoals(normalized) === null) return null;
+  return findBackupFixtureMatch(
+    candidates.filter(candidate =>
+      !candidate.backupOnly &&
+      candidate.id !== normalized.id &&
+      isRecoverableUnscorableFinishedMatch(candidate)
+    ),
+    normalized
+  );
 }
 
 function mergeBackupMatch(raw, provider) {
@@ -4190,6 +4894,8 @@ async function refreshBackupProviders() {
 }
 
 async function refreshFixtures() {
+  await flushPendingSnapshotRecovery();
+  await retryPendingResultWrites();
   const found = new Map();
   const dates = [-1, 0, 1].map(offset =>
     new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10)
@@ -4258,6 +4964,17 @@ async function refreshFixtures() {
 
   for (const match of found.values()) {
     let old = matches.get(match.id);
+    if (!old) {
+      // PitchAPI can rotate IDs during live matches. Preserve the canonical
+      // ID only for one exact teams+kickoff candidate.
+      old = findLivePrimaryAliasMatch([...matches.values()], match);
+    }
+    if (!old) {
+      // A delayed valid FT score may arrive under a rotated provider ID.
+      // Reuse the old canonical ID only for one finished, unscorable fixture
+      // with the same ordered teams and a kickoff within the strict window.
+      old = findPendingFinalScoreAliasMatch([...matches.values()], match);
+    }
 
     // A fixture refresh can briefly report a false terminal status for a
     // match that the live feed has already confirmed as in progress.
@@ -4268,15 +4985,27 @@ async function refreshFixtures() {
         console.warn('Canlı maç için fikstür bitiş bilgisi ertelendi:', match.id, match.status);
         continue;
       }
-      finishMatch(match);
+      const finishedMatch = old && old.id !== match.id
+        ? {
+            ...match,
+            id: old.id,
+            providerMatchIds: {
+              ...(old.providerMatchIds || {}),
+              pitchapi: String(match.providerMatchId || match.id)
+            }
+          }
+        : match;
+      finishMatch(finishedMatch);
       continue;
     }
     if (!old) {
-      const duplicate = [...matches.values()].find(candidate => {
-        if (!candidate.backupOnly || !sameFixtureTeams(candidate, match)) return false;
-        const a = startOf(candidate), b = startOf(match);
-        return a == null || b == null || Math.abs(a - b) <= 6 * 60 * 60 * 1000;
-      });
+      // Reuse the same uniqueness rule as backup-provider reconciliation.
+      // If more than one backup fixture fits the team/kickoff window, keep
+      // them separate rather than attaching the primary ID to an arbitrary row.
+      const duplicate = findBackupFixtureMatch(
+        [...matches.values()].filter(candidate => candidate.backupOnly),
+        match
+      );
       if (duplicate) {
         const providerMatchIds = { ...(duplicate.providerMatchIds || {}), pitchapi: String(match.providerMatchId || match.id) };
         const providerLeagueIds = { ...(duplicate.providerLeagueIds || {}), ...(match.providerLeagueIds || {}) };
@@ -4288,13 +5017,14 @@ async function refreshFixtures() {
         matches.delete(duplicate.id);
       }
     }
+    const canonicalId = old?.id || match.id;
     const primary = {
-      ...(old && isLive(old) ? old : match), id: match.id, provider: 'pitchapi',
+      ...(old && isLive(old) ? old : match), id: canonicalId, provider: 'pitchapi',
       providerMatchId: String(match.providerMatchId || match.id),
       providerMatchIds: { ...(old?.providerMatchIds || {}), pitchapi: String(match.providerMatchId || match.id) },
       sources: [...new Set([...(old?.sources || []), 'pitchapi'])], backupOnly: false
     };
-    matches.set(match.id, primary);
+    matches.set(canonicalId, primary);
   }
 
   // Match backup providers against the now-loaded PitchAPI fixtures.
@@ -4312,8 +5042,12 @@ async function refreshFixtures() {
         !isLive(match) &&
         start != null &&
         Date.now() - start > 5 * 60 * 60 * 1000;
+      const awaitingValidFinalScore = isRecoverableUnscorableFinishedMatch(match);
 
-      if (expired || (!found.has(id) && !isLive(match) && !match.backupOnly)) {
+      // A finished fixture with a missing/invalid score must survive normal
+      // fixture pruning so a later provider correction can resolve its markets.
+      if (!awaitingValidFinalScore &&
+          (expired || (!found.has(id) && !isLive(match) && !match.backupOnly))) {
         matches.delete(id);
         analyses.delete(id);
       }
@@ -4403,6 +5137,8 @@ async function refreshLive() {
   let hadError = false;
 
   try {
+    await flushPendingSnapshotRecovery();
+    await retryPendingResultWrites();
     // PitchAPI is the sole live-state source of truth. Backup fixture discovery
     // runs from refreshFixtures; do not block or delay the primary live poll here.
     const checkStartedAt = Date.now();
@@ -4714,7 +5450,13 @@ app.use((req, res, next) => {
   next();
 });
 
-function createStatsOnlyAnalysis(matchId, statistics, updatedAt = now(), statisticsStale = false) {
+function createStatsOnlyAnalysis(matchId, statistics, updatedAt = now(), statisticsStale = false, statisticsProvenance = {}) {
+  const retainedProvenance = Object.fromEntries(
+    Object.entries(statisticsProvenance || {}).map(([feature, source]) => [
+      feature,
+      source && statisticsStale ? { ...source, stale: true } : source
+    ])
+  );
   const unavailable = {
     available: false,
     reason: 'Bu maçın dakikası PitchAPI ile doğrulanmadı; OLUR/OLMAZ tahmini üretilmiyor.'
@@ -4731,6 +5473,7 @@ function createStatsOnlyAnalysis(matchId, statistics, updatedAt = now(), statist
     secondHalf: closedMarkets,
     remainingMatch: unavailable,
     statistics: statistics || {},
+    statisticsProvenance: retainedProvenance,
     statisticsStale,
     dataFreshness: statisticsStale ? 'backup_statistics_stale' : 'backup_statistics_only',
     updatedAt,
@@ -4889,6 +5632,24 @@ app.get('/health', (req, res) => {
       goal_api_stats_calls_today: goalApiStatsCalls
     },
     persistence: persistenceMode(),
+    live_observation_persistence: {
+      pending: liveObservationWriter.pendingCount,
+      capacity: liveObservationWriter.pendingCapacity,
+      rejected: liveObservationWriter.rejectedPendingCount,
+      recovered: liveObservationWriter.recoveredCount,
+      scope: 'process_memory_only_not_durable_across_restart'
+    },
+    snapshot_persistence: {
+      successful_writes: providerStatus.snapshotWrites,
+      failed_writes: providerStatus.snapshotWriteErrors,
+      queue_overflow_events: providerStatus.snapshotWriteQueueOverflows,
+      recovery_queue_pending: snapshotRecoveryQueue.stats().pending,
+      recovery_queue_capacity: snapshotRecoveryQueue.stats().capacity,
+      recovery_queue_rejected: providerStatus.snapshotRecoveryQueueRejected,
+      recovery_queue_scope: 'process_memory_only_not_durable_across_restart',
+      active_write_limit: 4,
+      pending_write_limit: 1000
+    },
     notifications: env.FIREBASE_SERVICE_ACCOUNT_JSON
       ? 'FCM_HTTP_V1_configured'
       : 'FCM_tokens_registered_but_sending_not_configured',
@@ -6120,9 +6881,18 @@ app.get(['/', '/dashboard'], (req, res) => {
   res.type('html').send(PAGE);
 });
 
+let shutdownRequested = false;
+let httpServer = null;
+const refreshTimers = new Set();
+const activeRefreshTasks = new Set();
+
 async function runLoop(task, interval, label) {
+  if (shutdownRequested) return;
+
+  const activeTask = Promise.resolve().then(task);
+  activeRefreshTasks.add(activeTask);
   try {
-    await task();
+    await activeTask;
   } catch (error) {
     state.apiError = error.message;
 
@@ -6136,15 +6906,78 @@ async function runLoop(task, interval, label) {
 
     console.error(`${label}:`, error.message);
   } finally {
-    setTimeout(
-      () => runLoop(task, interval, label),
-      interval
-    ).unref();
+    activeRefreshTasks.delete(activeTask);
+    if (label === 'live' && !shutdownRequested && liveObservationWriter.pendingCount > 0) {
+      // Retry a small bounded batch after each live refresh without blocking
+      // the forecast calculation or delaying the next refresh cycle.
+      void liveObservationWriter.flushPending(20).then(result => {
+        if (result.failed > 0) {
+          console.warn('Canlı gözlem arşiv kuyruğunda bekleyen kayıt:', result.pending);
+        }
+      }).catch(error => {
+        console.warn('Canlı gözlem arşiv kuyruğu boşaltılamadı:', error.message);
+      });
+    }
+    if (!shutdownRequested) {
+      const timer = setTimeout(() => {
+        refreshTimers.delete(timer);
+        void runLoop(task, interval, label);
+      }, interval);
+      refreshTimers.add(timer);
+      timer.unref();
+    }
+  }
+}
+
+const gracefulShutdown = createGracefulShutdown({
+  timeoutMs: 10000,
+  stopScheduling: () => {
+    shutdownRequested = true;
+    for (const timer of refreshTimers) clearTimeout(timer);
+    refreshTimers.clear();
+  },
+  closeServer: () => new Promise((resolve, reject) => {
+    if (!httpServer || !httpServer.listening) return resolve();
+    httpServer.close(error => error ? reject(error) : resolve());
+  }),
+  waitForActiveTasks: async () => {
+    while (activeRefreshTasks.size) {
+      await Promise.allSettled([...activeRefreshTasks]);
+    }
+    await Promise.allSettled([...snapshotWriteChains.values()]);
+    await liveObservationWriter.waitForIdle();
+    // finishMatch intentionally does not block the live refresh loop on result
+    // persistence. Track those fire-and-forget writes so shutdown cannot exit
+    // before their queue acceptance/write attempt has settled.
+    await resultPersistenceTasks.waitForIdle();
+    await retryPendingResultWrites();
+  },
+  flushPendingWrites: async () => {
+    await liveObservationWriter.flushPending(50);
+    await flushPendingSnapshotRecovery();
+    await Promise.allSettled([...snapshotWriteChains.values()]);
+    await resultPersistenceTasks.waitForIdle();
+    await retryPendingResultWrites();
+  },
+  getPendingCount: () =>
+    snapshotRecoveryQueue.stats().pending + snapshotWriteChains.size +
+    liveObservationWriter.inFlightCount + liveObservationWriter.pendingCount +
+    resultPersistenceTasks.size + resultWriteQueue.getPendingCount()
+});
+
+async function handleShutdown(signal) {
+  console.log(`${signal} alındı; yeni yenilemeler durduruluyor ve bekleyen snapshot/canlı gözlem yazıları boşaltılıyor.`);
+  const result = await gracefulShutdown.shutdown();
+  if (result.completed) {
+    console.log('Kontrollü kapanış tamamlandı; bekleyen snapshot veya canlı gözlem yazısı yok.');
+  } else {
+    console.warn('Kontrollü kapanış süresi doldu veya kuyruk boşaltılamadı:', JSON.stringify(result));
+    process.exit(1);
   }
 }
 
 async function start() {
-  app.listen(PORT, () => {
+  httpServer = app.listen(PORT, () => {
     console.log(`Goal Radar listening on ${PORT}`);
   });
 
@@ -6159,6 +6992,11 @@ async function start() {
 }
 
 if (require.main === module) {
+  process.once('SIGTERM', () => { void handleShutdown('SIGTERM'); });
+  process.once('SIGINT', () => { void handleShutdown('SIGINT'); });
+}
+
+if (require.main === module) {
   start();
 }
 
@@ -6167,13 +7005,16 @@ module.exports = {
   parsePitchSseFrame,
   teamMatchKey,
   sameFixtureTeams,
+  sameFixtureKickoffWindow,
   findBackupFixtureMatch,
+  findLivePrimaryAliasMatch,
   parseClock,
   dateInTimeZone,
   normalizeGoalApiStats,
   normalizeSportApiStats,
   normalizeMatchEvents,
   buildCompletedMatchDetails,
+  finishMatch,
   buildPitchApiTable,
   localAiReply,
   predictHalfMarkets,
@@ -6201,21 +7042,39 @@ module.exports = {
   currentHalf,
   hasReliableHalfTimeBoundary,
   halfStats,
+  marketStatsForHalf,
   predict,
   predictRemainingMatch,
   combineMatchStats,
   saveSnapshot,
   createHalfTimeStateSnapshot,
+  captureHalfTimeScore,
+  mergeHalfTimeStats,
+  createStatsOnlyAnalysis,
   restoreHalfTimeState,
+  restorePersistentSnapshotRows,
   halfTimeScores,
+  halfTimeGoals,
   halfTimeStats,
+  halfTimeIdentity,
+  bindHalfTimeIdentity,
+  getValidatedHalfTimeState,
   resolvePredictions,
+  isConfirmedFinishedResult,
+  isRecoverableUnscorableFinishedMatch,
+  findPendingFinalScoreAliasMatch,
+  dedupeResultsByMatchId,
   reconcilePredictionsWithResults,
+  reconcileSnapshotResolutionMetadata,
   snapshotChunks,
+  isRetryableSnapshotWriteError,
+  retrySnapshotWrite,
   flushSnapshotBatchCollector,
   resolveHalfTimePredictions,
   totalGoals,
   finishMatch,
+  retryPendingResultWrites,
+  resultWriteQueue,
   buildSpecialMarketModel,
   buildSpecialMarketModels,
   resultHistory,

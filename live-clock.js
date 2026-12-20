@@ -97,33 +97,54 @@ function applyEstimatedClock(match, currentTime = Date.now()) {
   const clockAge = Number.isFinite(clockAt)
     ? Math.max(0, currentTime - clockAt)
     : Infinity;
+  const status = String(match.status || '').toLowerCase().trim().replace(/[\s-]+/g, '_');
+  const atHalfTime = ['ht', 'half_time', 'halftime', 'break'].includes(status);
+  const anchorMinute = Number(match.clockAnchorMinute ?? match.minute);
+  const anchorAdded = Number(match.clockAnchorAddedMinute ?? match.addedMinute ?? 0);
+  const hasClockAnchor = Number.isFinite(Number(match.clockAnchorMinute));
+  const canUseClock = !Number.isFinite(clockAt) || clockAge <= MAX_CLOCK_EXTRAPOLATION_MS;
+  const carriedPastHalf = anchorMinute < 46 &&
+    anchorMinute + Math.max(0, anchorAdded) >= 60;
+  const explicitFirstHalf = (status.includes('first') || status === '1h' ||
+    status === '1sthalf') && !carriedPastHalf;
+  const carriedClockBeyondFirstHalf = isLiveClockMatch(match) && canUseClock &&
+    !atHalfTime && !explicitFirstHalf && !status.includes('extra') &&
+    !status.includes('penalt') && carriedPastHalf;
+
+  if (carriedClockBeyondFirstHalf) {
+    const elapsedMinutes = Number.isFinite(clockAge) ? Math.floor(clockAge / 60000) : 0;
+    // A generic "started/live" status plus 44+17 is a malformed
+    // carried clock, not 17 minutes of first-half stoppage. Flatten
+    // immediately, even when no clock anchor was supplied.
+    view.minute = Math.min(90, anchorMinute + Math.max(0, anchorAdded) + elapsedMinutes);
+    view.addedMinute = 0;
+    view.clockEstimated = true;
+    if (Number.isFinite(clockAge)) view.clockAgeMs = clockAge;
+  }
+
   if (isLiveClockMatch(match) && clockAge <= MAX_CLOCK_EXTRAPOLATION_MS &&
-      Number.isFinite(Number(match.clockAnchorMinute))) {
+      hasClockAnchor && !carriedClockBeyondFirstHalf) {
     const elapsedMinutes = Math.floor(clockAge / 60000);
     if (elapsedMinutes > 0) {
-      const status = String(match.status || '').toLowerCase().trim().replace(/[\s-]+/g, '_');
-      const atHalfTime = ['ht', 'half_time', 'halftime', 'break'].includes(status);
       if (!atHalfTime) {
-        const baseMinute = Math.max(0, Number(match.clockAnchorMinute));
-        const baseAdded = Math.max(0, Number(match.clockAnchorAddedMinute || 0));
         const secondHalf = status.includes('second') || status === '2h' ||
-          status === '2ndhalf' || baseMinute >= 46;
+          status === '2ndhalf' || anchorMinute >= 46;
         if (secondHalf) {
-          const toStoppage = Math.max(0, 90 - baseMinute);
-          if (baseMinute >= 90 || elapsedMinutes >= toStoppage) {
+          const toStoppage = Math.max(0, 90 - anchorMinute);
+          if (anchorMinute >= 90 || elapsedMinutes >= toStoppage) {
             view.minute = 90;
-            view.addedMinute = baseAdded + Math.max(0, elapsedMinutes - toStoppage);
+            view.addedMinute = anchorAdded + Math.max(0, elapsedMinutes - toStoppage);
           } else {
-            view.minute = baseMinute + elapsedMinutes;
+            view.minute = anchorMinute + elapsedMinutes;
             view.addedMinute = 0;
           }
         } else {
-          const toStoppage = Math.max(0, 45 - baseMinute);
-          if (baseMinute >= 45 || elapsedMinutes >= toStoppage) {
+          const toStoppage = Math.max(0, 45 - anchorMinute);
+          if (anchorMinute >= 45 || elapsedMinutes >= toStoppage) {
             view.minute = 45;
-            view.addedMinute = baseAdded + Math.max(0, elapsedMinutes - toStoppage);
+            view.addedMinute = anchorAdded + Math.max(0, elapsedMinutes - toStoppage);
           } else {
-            view.minute = baseMinute + elapsedMinutes;
+            view.minute = anchorMinute + elapsedMinutes;
             view.addedMinute = 0;
           }
         }
