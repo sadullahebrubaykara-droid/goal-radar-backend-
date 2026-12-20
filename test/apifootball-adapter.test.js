@@ -50,7 +50,7 @@ test('normalizes documented fixture stats and leaves xG unavailable', () => {
       { type: 'Total Shots', value: 6 }, { type: 'Shots on Goal', value: 2 },
       { type: 'Corner Kicks', value: 1 }, { type: 'Ball Possession', value: '45%' }
     ] }
-  ] });
+  ] }, { home: 1, away: 2 });
   assert.equal(stats.homeShots, 10);
   assert.equal(stats.awayShotsOnTarget, 2);
   assert.equal(stats.homePossession, 55);
@@ -117,7 +117,7 @@ test('does not invent xG when provider omits expected_goals', () => {
   const stats = normalizeStatistics({ response: [
     { team: { id: 1 }, statistics: [{ type: 'Total Shots', value: 5 }] },
     { team: { id: 2 }, statistics: [{ type: 'Total Shots', value: 4 }] }
-  ] });
+  ] }, { home: 1, away: 2 });
   assert.equal(stats.homeXg, null);
   assert.equal(stats.awayXg, null);
 });
@@ -136,4 +136,42 @@ test('enforces a conservative per-minute free-plan request ceiling', async () =>
   } finally {
     global.fetch = originalFetch;
   }
+});
+
+test('maps statistics by fixture team IDs even when provider response order is reversed', async () => {
+  const originalFetch = global.fetch;
+  const requests = [];
+  global.fetch = async url => {
+    const parsed = new URL(String(url));
+    requests.push(parsed.pathname + parsed.search);
+    if (parsed.pathname === '/fixtures') {
+      return { ok: true, json: async () => ({ response: [{
+        fixture: { id: 500 },
+        teams: { home: { id: 10, name: 'Home FC' }, away: { id: 20, name: 'Away FC' } }
+      }] }) };
+    }
+    return { ok: true, json: async () => ({ response: [
+      { team: { id: 20 }, statistics: [{ type: 'Total Shots', value: 3 }] },
+      { team: { id: 10 }, statistics: [{ type: 'Total Shots', value: 9 }] }
+    ] }) };
+  };
+  try {
+    const adapter = createApiFootballAdapter({ apiKey: 'test-secret', cacheMs: 0 });
+    const stats = await adapter.getStatistics(500);
+    assert.equal(stats.homeShots, 9);
+    assert.equal(stats.awayShots, 3);
+    assert.equal(requests.length, 2);
+    assert.match(requests[0], /fixtures\?id=500/);
+    assert.match(requests[1], /fixtures\/statistics\?fixture=500/);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('does not map statistics by array order when fixture team IDs are missing', () => {
+  const stats = normalizeStatistics({ response: [
+    { team: { id: 1 }, statistics: [{ type: 'Total Shots', value: 5 }] },
+    { team: { id: 2 }, statistics: [{ type: 'Total Shots', value: 4 }] }
+  ] });
+  assert.equal(stats, null);
 });
