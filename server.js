@@ -3775,6 +3775,20 @@ async function analyze(m, live) {
       firstHalf: firstHalfStats,
       secondHalf: secondHalfStats
     },
+    // Preserve the exact bounded context adjustments applied by the live
+    // markets, including recent momentum and red-card/team-share context.
+    forecastContext: {
+      firstHalf: {
+        total: firstMarkets.total,
+        home: firstMarkets.home,
+        away: firstMarkets.away
+      },
+      secondHalf: {
+        total: secondMarkets.total,
+        home: secondMarkets.home,
+        away: secondMarkets.away
+      }
+    },
     featureSources: currentFeatureSources,
     forecastTrace: {
       first_half_total: forecastTrace.firstHalf.total,
