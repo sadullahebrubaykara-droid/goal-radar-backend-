@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const {
   MAX_CLOCK_EXTRAPOLATION_MS,
   unwrapLiveSnapshot,
+  extractClock,
   resolveClockTimestamp,
   applyEstimatedClock
 } = require('../live-clock');
@@ -91,4 +92,31 @@ test('preserves metadata nested in the response meta object', () => {
   assert.equal(snapshot.minute, 64);
   assert.equal(snapshot.fetched_at, '2026-12-20T11:59:00.000Z');
   assert.equal(snapshot.age_seconds, 60);
+});
+
+test('extracts live minutes from nested PitchAPI clock shapes', () => {
+  assert.deepEqual(extractClock({
+    clock: { elapsed: { minute: 63 }, injury_time: 4 }
+  }), { minute: { minute: 63 }, added: 4 });
+  assert.deepEqual(extractClock({
+    time: { elapsed: 72, added: 3 }
+  }), { minute: 72, added: 3 });
+  assert.deepEqual(extractClock({
+    match_time: { minute: 81 },
+    status: { elapsed: 81, added_minute: 5 }
+  }), { minute: 81, added: 5 });
+});
+
+test('falls back to fixture-summary clock when live snapshot omits it', () => {
+  assert.deepEqual(extractClock(
+    { status: '2h' },
+    { clock: { elapsed: 67, added: 2 } }
+  ), { minute: 67, added: 2 });
+});
+
+test('does not treat a plain kickoff time string as an elapsed match clock', () => {
+  assert.deepEqual(extractClock({ time: '20:45', status: '2h' }), {
+    minute: null,
+    added: null
+  });
 });
