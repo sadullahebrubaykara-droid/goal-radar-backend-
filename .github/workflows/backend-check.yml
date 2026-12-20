@@ -31,7 +31,7 @@ jobs:
     steps:
       - name: Wait for Render deployment and initial fixture refresh
         env:
-          EXPECTED_BUILD_ID: gp-2026-12-19-confidence-gate-v1
+          EXPECTED_BUILD_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           BASE_URL="https://goal-radar-backend.onrender.com"
@@ -39,11 +39,11 @@ jobs:
           for attempt in $(seq 1 16); do
             echo "Waiting for expected build and first fixture refresh ($attempt/16)"
             if curl --max-time 20 -fsS "$BASE_URL/health" -o /tmp/health.json; then
-              if EXPECTED_BUILD_ID="$EXPECTED_BUILD_ID" node -e "
+              if EXPECTED_BUILD_SHA="$EXPECTED_BUILD_SHA" node -e "
                 const h=require('/tmp/health.json');
                 process.exit(
                   h.success===true &&
-                  h.build_id===process.env.EXPECTED_BUILD_ID &&
+                  h.build_sha===process.env.EXPECTED_BUILD_SHA &&
                   Boolean(h.last_fixture_refresh) &&
                   Number(h.match_count)>0 ? 0 : 1
                 );
