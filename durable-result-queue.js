@@ -78,8 +78,6 @@ function createDurableResultQueue({
         attempted += 1;
         try {
           await writeResult(claimed.payload);
-          await store.removeIfUnchanged(claimed.match_id, claimed.revision);
-          succeeded += 1;
         } catch (error) {
           const attempts = Math.max(0, Number(claimed.attempt_count) || 0) + 1;
           const delay = Math.min(maxDelay, baseDelay * (2 ** Math.min(attempts - 1, 20)));
@@ -98,6 +96,17 @@ function createDurableResultQueue({
           } catch (storeError) {
             try { onError(storeError, claimed.payload); } catch (_) {}
           }
+          try { onError(error, claimed.payload); } catch (_) {}
+          continue;
+        }
+
+        // The result is already persisted. If queue acknowledgement fails, keep
+        // the lease and let it expire; retrying the idempotent result write later
+        // is safer than treating an acknowledgement timeout as a failed write.
+        succeeded += 1;
+        try {
+          await store.removeIfUnchanged(claimed.match_id, claimed.revision);
+        } catch (error) {
           try { onError(error, claimed.payload); } catch (_) {}
         }
       }
