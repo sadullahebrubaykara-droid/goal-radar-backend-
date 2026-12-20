@@ -77,7 +77,7 @@ test('toplu geri yükleme sırasında kuyruğa giren yeni güncellemeler de sır
   assert.equal(collector.size, 0);
 });
 
-test('outcome ve resolvedAt bulunan eski kayıtların yalnızca resolved bayrağı uzlaştırılır', () => {
+test('eski sonuç metadatası uzlaştırılır, iptal edilen maçlar puanlamaya alınmaz', () => {
   const { reconcileSnapshotResolutionMetadata } = require('../server');
   resetHistory();
   const row = {
@@ -91,6 +91,12 @@ test('outcome ve resolvedAt bulunan eski kayıtların yalnızca resolved bayrağ
     resolvedAt: '2026-12-20T10:30:00.000Z',
     createdAt: '2026-12-20T10:00:00.000Z'
   };
+  const canceled = {
+    ...row,
+    id: 'canceled-match-snapshot',
+    matchId: 'canceled-match',
+    resolved: false
+  };
   const incomplete = {
     id: 'legacy-outcome-without-resolution-time',
     matchId: 'legacy-outcome-without-resolution-time',
@@ -99,17 +105,52 @@ test('outcome ve resolvedAt bulunan eski kayıtların yalnızca resolved bayrağ
     resolved: false,
     resolvedAt: null
   };
-  predictionHistory.push(row, incomplete);
+  predictionHistory.push(row, canceled, incomplete);
 
-  const repaired = reconcileSnapshotResolutionMetadata(predictionHistory);
+  const repaired = reconcileSnapshotResolutionMetadata(predictionHistory, [
+    { matchId: row.matchId, status: 'finished' },
+    { matchId: canceled.matchId, status: 'canceled' }
+  ]);
 
   assert.equal(repaired, 1);
   assert.equal(row.resolved, true);
   assert.equal(row.outcome, false);
   assert.equal(row.goalsSoFar, 1);
   assert.equal(row.probability, 35);
+  assert.equal(canceled.resolved, false);
   assert.equal(incomplete.resolved, false);
-  assert.equal(reconcileSnapshotResolutionMetadata(predictionHistory), 0);
+  assert.equal(reconcileSnapshotResolutionMetadata(predictionHistory, [
+    { matchId: row.matchId, status: 'finished' },
+    { matchId: canceled.matchId, status: 'canceled' }
+  ]), 0);
+});
+
+test('iptal edilen maçın final skoru kalan maç tahminini çözümlemez', () => {
+  const { reconcilePredictionsWithResults } = require('../server');
+  resetHistory();
+  const id = 'canceled-match';
+  predictionHistory.push({
+    id: id + ':remaining_match:legacy',
+    matchId: id,
+    predictionType: 'remaining_match',
+    goalsSoFar: 0,
+    probability: 62,
+    outcome: null,
+    resolved: false,
+    createdAt: '2026-12-20T10:00:00.000Z'
+  });
+
+  const count = reconcilePredictionsWithResults([{
+    matchId: id,
+    homeScore: 1,
+    awayScore: 0,
+    status: 'canceled'
+  }]);
+
+  const row = predictionHistory.find(item => item.matchId === id);
+  assert.equal(count, 0);
+  assert.equal(row.resolved, false);
+  assert.equal(row.outcome, null);
 });
 
 test('resolved=false olan eski outcome=false kayıtları gerçek maç sonucuyla çözümlenir', () => {
