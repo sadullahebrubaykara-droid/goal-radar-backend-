@@ -61,8 +61,8 @@ function chooseOnePerMatch(rows, targetMinute) {
 function estimateHistoricalGoalProbability({
   observations,
   query,
-  minDistinctMatches = 25,
-  priorStrength = 20
+  minDistinctMatches,
+  priorStrength
 } = {}) {
   if (!Array.isArray(observations) || !query || typeof query !== 'object') {
     return { available: false, probability: null, reason: 'Geçerli geçmiş gözlem ve sorgu gerekli.', modelVersion: MODEL_VERSION };
@@ -74,7 +74,6 @@ function estimateHistoricalGoalProbability({
   }
 
   const targetMinute = finiteNumber(query.minute);
-  const targetAdded = finiteNumber(query.addedMinute ?? 0);
   const targetBucket = minuteBucket(targetMinute, targetAdded);
   const targetScoreDiff = parseScoreDiff(query.score ?? query);
   const predictionType = String(query.predictionType || '');
@@ -83,7 +82,8 @@ function estimateHistoricalGoalProbability({
 
   if (targetMinute == null || targetMinute < 0 || targetBucket == null ||
       targetScoreDiff == null || !predictionType ||
-      !Number.isFinite(Number(minDistinctMatches)) || Number(minDistinctMatches) < 1 ||
+      minDistinctMatches == null || !Number.isFinite(Number(minDistinctMatches)) ||
+      Number(minDistinctMatches) < 1 || priorStrength == null ||
       !Number.isFinite(Number(priorStrength)) || Number(priorStrength) < 0) {
     return { available: false, probability: null, reason: 'Dakika, skor, pazar veya örneklem ayarı geçersiz.', modelVersion: MODEL_VERSION };
   }
