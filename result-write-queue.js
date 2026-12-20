@@ -56,7 +56,10 @@ function createResultWriteQueue({
         try { onError(error, result); } catch (_) {}
         return false;
       })
-      .finally(() => {\n        inFlight.delete(id);\n        enforceLimit();\n      });
+      .finally(() => {
+        inFlight.delete(id);
+        enforceLimit();
+      });
     inFlight.set(id, operation);
     enforceLimit();
     return operation;
