@@ -1030,6 +1030,25 @@ function isCandidate(m) {
     start <= Date.now() + 2 * 60 * 60 * 1000;
 }
 
+// When the provider still labels a just-kicked-off fixture as scheduled,
+// spend the limited live-discovery request budget on fixtures closest to now.
+// Already-live matches always stay first; upcoming/late-start candidates are
+// then ordered by kickoff proximity instead of provider insertion order.
+function sortLiveDiscoveryCandidates(candidates, nowMs = Date.now()) {
+  const distance = match => {
+    const kickoff = startOf(match);
+    return kickoff === null ? Number.POSITIVE_INFINITY : Math.abs(kickoff - nowMs);
+  };
+  return [...candidates].sort((a, b) => {
+    const liveOrder = Number(isLive(b)) - Number(isLive(a));
+    if (liveOrder !== 0) return liveOrder;
+    const distanceOrder = distance(a) - distance(b);
+    if (distanceOrder !== 0) return distanceOrder;
+    return (startOf(a) ?? Number.POSITIVE_INFINITY) -
+      (startOf(b) ?? Number.POSITIVE_INFINITY);
+  });
+}
+
 function hasReliableHalfTimeBoundary(half, previousHalf) {
   // İlk yarı skoru yalnızca devre arası gerçekten gözlemlendiyse
   // güvenilir kabul edilir. 1H -> 2H atlamasında 2H skoru,
@@ -4255,15 +4274,16 @@ async function refreshLive() {
     const checkStartedAt = Date.now();
     const activeLiveCount = [...matches.values()].filter(isLive).length;
     const perMatchLiveInterval = livePollInterval(activeLiveCount);
-    const candidates = [...matches.values()]
-      .filter(match => {
+    const candidates = sortLiveDiscoveryCandidates(
+      [...matches.values()].filter(match => {
         if (match.backupOnly) return false;
         if (!isCandidate(match)) return false;
         const lastCheck = Date.parse(match.lastProviderCheckAt || '');
         const interval = isLive(match) ? perMatchLiveInterval : 180000;
         return !Number.isFinite(lastCheck) || checkStartedAt - lastCheck >= interval;
-      })
-      .sort((a, b) => Number(isLive(b)) - Number(isLive(a)));
+      }),
+      checkStartedAt
+    );
 
     for (const previous of candidates) {
       const alreadyLive = isLive(previous);
@@ -6006,5 +6026,6 @@ module.exports = {
   refreshFixtures,
   refreshLive,
   livePollInterval,
+  sortLiveDiscoveryCandidates,
   refreshPreMatch
 };
