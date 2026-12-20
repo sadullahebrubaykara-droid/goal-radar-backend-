@@ -1213,7 +1213,10 @@ function currentHalf(m, live) {
     ? minute + Math.max(0, addedMinute)
     : minute;
 
-  if (elapsedMinute >= 46) return 2;
+  // 45+ stoppage belongs to the first half. Only treat a malformed,
+  // unusually long carried stoppage clock as second-half evidence when its
+  // combined elapsed value reaches 60 and no explicit period was supplied.
+  if (minute >= 46 || (minute < 46 && elapsedMinute >= 60)) return 2;
 
   return 1;
 }
