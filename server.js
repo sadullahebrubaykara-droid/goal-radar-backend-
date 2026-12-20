@@ -12,6 +12,7 @@ const { createConcurrencyLimiter } = require('./snapshot-write-limiter');
 const { createBoundedRetryQueue } = require('./snapshot-write-recovery');
 const { runSerializedBatch } = require('./snapshot-write-serialization');
 const { createGracefulShutdown } = require('./graceful-shutdown');
+const { createTrackedTaskSet } = require('./tracked-tasks');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
@@ -703,12 +704,16 @@ const durableResultQueue = createDurableResultQueue({
   }
 });
 
-async function persistResult(result) {
-  if (!supabaseConfigured()) return false;
-  if (durableResultQueueEnabled) {
-    return durableResultQueue.persist(result);
-  }
-  return resultWriteQueue.persist(result);
+const resultPersistenceTasks = createTrackedTaskSet();
+
+function persistResult(result) {
+  return resultPersistenceTasks.track((async () => {
+    if (!supabaseConfigured()) return false;
+    if (durableResultQueueEnabled) {
+      return durableResultQueue.persist(result);
+    }
+    return resultWriteQueue.persist(result);
+  })());
 }
 
 async function retryPendingResultWrites() {
@@ -6879,15 +6884,23 @@ const gracefulShutdown = createGracefulShutdown({
     }
     await Promise.allSettled([...snapshotWriteChains.values()]);
     await liveObservationWriter.waitForIdle();
+    // finishMatch intentionally does not block the live refresh loop on result
+    // persistence. Track those fire-and-forget writes so shutdown cannot exit
+    // before their queue acceptance/write attempt has settled.
+    await resultPersistenceTasks.waitForIdle();
+    await retryPendingResultWrites();
   },
   flushPendingWrites: async () => {
     await liveObservationWriter.flushPending(50);
     await flushPendingSnapshotRecovery();
     await Promise.allSettled([...snapshotWriteChains.values()]);
+    await resultPersistenceTasks.waitForIdle();
+    await retryPendingResultWrites();
   },
   getPendingCount: () =>
     snapshotRecoveryQueue.stats().pending + snapshotWriteChains.size +
-    liveObservationWriter.inFlightCount + liveObservationWriter.pendingCount
+    liveObservationWriter.inFlightCount + liveObservationWriter.pendingCount +
+    resultPersistenceTasks.size + resultWriteQueue.getPendingCount()
 });
 
 async function handleShutdown(signal) {
