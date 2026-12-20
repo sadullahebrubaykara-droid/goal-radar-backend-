@@ -6822,6 +6822,17 @@ async function runLoop(task, interval, label) {
     console.error(`${label}:`, error.message);
   } finally {
     activeRefreshTasks.delete(activeTask);
+    if (label === 'live' && !shutdownRequested && liveObservationWriter.pendingCount > 0) {
+      // Retry a small bounded batch after each live refresh without blocking
+      // the forecast calculation or delaying the next refresh cycle.
+      void liveObservationWriter.flushPending(20).then(result => {
+        if (result.failed > 0) {
+          console.warn('Canlı gözlem arşiv kuyruğunda bekleyen kayıt:', result.pending);
+        }
+      }).catch(error => {
+        console.warn('Canlı gözlem arşiv kuyruğu boşaltılamadı:', error.message);
+      });
+    }
     if (!shutdownRequested) {
       const timer = setTimeout(() => {
         refreshTimers.delete(timer);
