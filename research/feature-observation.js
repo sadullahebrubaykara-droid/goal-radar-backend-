@@ -64,6 +64,26 @@ function buildFeatureProvenance(features = {}, sources = []) {
   return provenance;
 }
 
+function probabilityPercent(value) {
+  if (value == null || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 && number <= 100
+    ? Math.round(number * 10) / 10 : null;
+}
+
+function buildForecastTrace(input = {}) {
+  const trace = {};
+  for (const [market, stages] of Object.entries(input)) {
+    if (!stages || typeof stages !== 'object' || Array.isArray(stages)) continue;
+    trace[market] = {
+      rawProbability: probabilityPercent(stages.rawProbability),
+      calibratedProbability: probabilityPercent(stages.calibratedProbability),
+      displayedProbability: probabilityPercent(stages.displayedProbability)
+    };
+  }
+  return trace;
+}
+
 function buildFeatureObservation(input) {
   const match = input?.match || {};
   const period = Number(input?.period);
@@ -83,7 +103,7 @@ function buildFeatureObservation(input) {
     return { available: false, reason: 'Unverified match clock, period, score, or capture timestamp.' };
   }
 
-  const features = cleanFeatures(input.features);\n  const provenance = buildFeatureProvenance(features, input.featureSources);
+  const features = cleanFeatures(input.features);\n  const provenance = buildFeatureProvenance(features, input.featureSources);\n  const forecastTrace = buildForecastTrace(input.forecastTrace);
   const availableBaseFeatures = BASE_FEATURES.filter(key => features[key] != null);
   const sources = Array.isArray(input.sources) ? input.sources.map(source => ({
     provider: typeof source?.provider === 'string' ? source.provider : null,
