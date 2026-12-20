@@ -227,34 +227,50 @@ test('writer bounds its successful-key cache', async () => {
 });
 
 
-test('waitForIdle drains in-flight observation writes before shutdown completes', async () => {
-  let release;
-  const gate = new Promise(resolve => { release = resolve; });
+test('waitForIdle drains changed observations queued behind an in-flight write', async () => {
+  let releaseFirst;
+  let releaseSecond;
+  const firstGate = new Promise(resolve => { releaseFirst = resolve; });
+  const secondGate = new Promise(resolve => { releaseSecond = resolve; });
+  let calls = 0;
   const writer = createLiveObservationWriter({
     rpc: async (_name, args) => {
-      await gate;
+      calls += 1;
+      if (calls === 1) await firstGate;
+      if (calls === 2) await secondGate;
       return {
-        observation_id: 'shutdown-observation',
-        revision: 1,
+        observation_id: 'shutdown-observation-' + calls,
+        revision: calls,
         payload_hash: args.p_payload_hash,
         inserted: true
       };
     }
   });
-  const pending = writer.persist({
+  const firstInput = {
     observationKey: 'shutdown-key',
     observation: observation()
-  });
-  await Promise.resolve();
+  };
+  const secondInput = {
+    observationKey: 'shutdown-key',
+    observation: {
+      ...observation(),
+      features: { ...observation().features, xg: 1.5 }
+    }
+  };
+  const first = writer.persist(firstInput);
+  const second = writer.persist(secondInput);
+  await new Promise(resolve => setImmediate(resolve));
 
   let drained = false;
   const drain = writer.waitForIdle().then(() => { drained = true; });
-  await Promise.resolve();
+  releaseFirst();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls, 2);
   assert.equal(drained, false);
   assert.equal(writer.inFlightCount, 1);
 
-  release();
-  await Promise.all([pending, drain]);
+  releaseSecond();
+  await Promise.all([first, second, drain]);
   assert.equal(drained, true);
   assert.equal(writer.inFlightCount, 0);
 });
