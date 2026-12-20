@@ -51,6 +51,20 @@ function flattenMatches(payload) {
   return [];
 }
 
+function normalizeMatches(payload) {
+  const seenIds = new Set();
+  const matches = [];
+
+  for (const raw of flattenMatches(payload)) {
+    const match = normalizeMatch(raw);
+    if (!match || seenIds.has(match.sourceId)) continue;
+    seenIds.add(match.sourceId);
+    matches.push(match);
+  }
+
+  return matches;
+}
+
 function normalizeMatch(raw) {
   const home = raw?.home?.name || raw?.home_team?.name;
   const away = raw?.away?.name || raw?.away_team?.name;
@@ -243,7 +257,7 @@ function createFlashscoreAdapter(options = {}) {
   return {
     async getLiveMatches() {
       const payload = await get('/matches/live', { sport: 'football' });
-      return flattenMatches(payload).map(normalizeMatch).filter(Boolean);
+      return normalizeMatches(payload);
     },
     async getLiveUpdates() {
       return get('/matches/live-updates', { sport: 'football' });
@@ -264,6 +278,7 @@ function createFlashscoreAdapter(options = {}) {
 module.exports = {
   createFlashscoreAdapter,
   flattenMatches,
+  normalizeMatches,
   normalizeMatch,
   normalizeStatistics,
   normalizeIncidents,
