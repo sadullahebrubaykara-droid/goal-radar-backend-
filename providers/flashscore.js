@@ -121,19 +121,31 @@ function normalizeStatistics(payload) {
 }
 
 function normalizeIncidents(payload) {
-  const periods = payload?.periods || payload?.data?.periods || [];
-  return periods.flatMap(period =>
-    (period?.incidents || []).map(event => ({
-      id: event.id || null,
-      team: event.team === 'home' || event.team === 'away' ? event.team : null,
-      minute: parseMinute(event.minute_number ?? event.minute),
-      type: String(event.type || '').toLowerCase(),
-      player: event.player?.name || null,
-      assist: event.assist_player?.name || null,
-      homeScore: asNumber(event.home_score),
-      awayScore: asNumber(event.away_score)
-    }))
+  // The upstream /matches/summary endpoint returns a top-level summary array
+  // (period -> incidents), while some compatible responses wrap it in periods.
+  const root = payload?.data ?? payload;
+  const periods = Array.isArray(root)
+    ? root
+    : (root?.summary || root?.periods || []);
+  const rows = periods.flatMap(period =>
+    Array.isArray(period?.incidents) ? period.incidents : []
   );
+
+  // Also accept a direct incident list without a period wrapper.
+  const incidents = rows.length
+    ? rows
+    : (Array.isArray(root?.incidents) ? root.incidents : []);
+
+  return incidents.map(event => ({
+    id: event.id || null,
+    team: event.team === 'home' || event.team === 'away' ? event.team : null,
+    minute: parseMinute(event.minute_number ?? event.minute),
+    type: String(event.type || '').toLowerCase(),
+    player: event.player?.name || null,
+    assist: event.assist_player?.name || null,
+    homeScore: asNumber(event.home_score),
+    awayScore: asNumber(event.away_score)
+  }));
 }
 
 function createFlashscoreAdapter(options = {}) {
