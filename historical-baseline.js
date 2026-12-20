@@ -32,7 +32,7 @@ function minuteBucket(minute, addedMinute = 0) {
   const base = finiteNumber(minute);
   const added = finiteNumber(addedMinute);
   if (base == null || added == null || base < 0 || added < 0) return null;
-  return Math.floor((base + added / 10) / 5);
+  return Math.floor((base + added) / 5);
 }
 
 function timestamp(value) {
@@ -48,8 +48,10 @@ function chooseOnePerMatch(rows, targetMinute) {
       byMatch.set(row.matchId, row);
       continue;
     }
-    const rowDistance = Math.abs(row.minute - targetMinute);
-    const previousDistance = Math.abs(previous.minute - targetMinute);
+    const rowElapsed = row.minute + finiteNumber(row.addedMinute ?? 0);
+    const previousElapsed = previous.minute + finiteNumber(previous.addedMinute ?? 0);
+    const rowDistance = Math.abs(rowElapsed - targetMinute);
+    const previousDistance = Math.abs(previousElapsed - targetMinute);
     if (rowDistance < previousDistance ||
         (rowDistance === previousDistance && row.createdAtMs > previous.createdAtMs)) {
       byMatch.set(row.matchId, row);
@@ -79,13 +81,18 @@ function estimateHistoricalGoalProbability({
   }
 
   const targetMinute = finiteNumber(query.minute);
+  const targetAddedMinute = finiteNumber(query.addedMinute ?? 0);
+  const targetElapsedMinute = targetMinute == null || targetAddedMinute == null
+    ? null
+    : targetMinute + targetAddedMinute;
   const targetBucket = minuteBucket(targetMinute, query.addedMinute ?? 0);
   const targetScoreDiff = parseScoreDiff(query.score ?? query);
   const predictionType = String(query.predictionType || '');
   const targetMatchId = query.matchId == null ? null : String(query.matchId);
   const targetLeague = String(query.league || '').trim().toLowerCase();
 
-  if (targetMinute == null || targetMinute < 0 || targetBucket == null ||
+  if (targetMinute == null || targetMinute < 0 || targetAddedMinute == null ||
+      targetAddedMinute < 0 || targetBucket == null ||
       targetScoreDiff == null || !predictionType ||
       minDistinctMatches == null || !Number.isFinite(Number(minDistinctMatches)) ||
       Number(minDistinctMatches) < 1 || priorStrength == null ||
@@ -122,7 +129,7 @@ function estimateHistoricalGoalProbability({
     });
   }
 
-  const periodRows = chooseOnePerMatch(eligible, targetMinute);
+  const periodRows = chooseOnePerMatch(eligible, targetElapsedMinute);
   if (!periodRows.length) {
     return { available: false, probability: null, sampleCount: 0, distinctMatchCount: 0, reason: 'Bu pazar için geçmişte doğrulanmış örnek yok.', modelVersion: MODEL_VERSION };
   }
@@ -150,7 +157,7 @@ function estimateHistoricalGoalProbability({
   let selected = null;
   const minimum = Math.floor(Number(minDistinctMatches));
   for (const level of levels) {
-    const unique = chooseOnePerMatch(level.rows, targetMinute);
+    const unique = chooseOnePerMatch(level.rows, targetElapsedMinute);
     if (!selected || unique.length > selected.rows.length) {
       selected = { specificity: level.specificity, rows: unique };
     }
