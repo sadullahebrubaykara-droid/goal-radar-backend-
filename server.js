@@ -6849,14 +6849,15 @@ const gracefulShutdown = createGracefulShutdown({
     await Promise.allSettled([...snapshotWriteChains.values()]);
   },
   getPendingCount: () =>
-    snapshotRecoveryQueue.stats().pending + snapshotWriteChains.size
+    snapshotRecoveryQueue.stats().pending + snapshotWriteChains.size +
+    liveObservationWriter.inFlightCount
 });
 
 async function handleShutdown(signal) {
-  console.log(`${signal} alındı; yeni yenilemeler durduruluyor ve bekleyen snapshot yazıları boşaltılıyor.`);
+  console.log(`${signal} alındı; yeni yenilemeler durduruluyor ve bekleyen snapshot/canlı gözlem yazıları boşaltılıyor.`);
   const result = await gracefulShutdown.shutdown();
   if (result.completed) {
-    console.log('Kontrollü kapanış tamamlandı; bekleyen snapshot yazısı yok.');
+    console.log('Kontrollü kapanış tamamlandı; bekleyen snapshot veya canlı gözlem yazısı yok.');
   } else {
     console.warn('Kontrollü kapanış süresi doldu veya kuyruk boşaltılamadı:', JSON.stringify(result));
     process.exit(1);
