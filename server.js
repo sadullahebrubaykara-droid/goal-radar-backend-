@@ -4489,6 +4489,18 @@ function findLivePrimaryAliasMatch(candidates, normalized) {
   );
 }
 
+function findPendingFinalScoreAliasMatch(candidates, normalized) {
+  if (!isConfirmedFinishedResult(normalized) || totalGoals(normalized) === null) return null;
+  return findBackupFixtureMatch(
+    candidates.filter(candidate =>
+      !candidate.backupOnly &&
+      candidate.id !== normalized.id &&
+      isRecoverableUnscorableFinishedMatch(candidate)
+    ),
+    normalized
+  );
+}
+
 function mergeBackupMatch(raw, provider) {
   const normalized = normalizeMatch({ ...raw, __provider: provider });
   if (!normalized || !normalized.home || !normalized.away) return null;
@@ -4701,10 +4713,15 @@ async function refreshFixtures() {
   for (const match of found.values()) {
     let old = matches.get(match.id);
     if (!old) {
-      // PitchAPI can occasionally rotate a fixture ID during a live match.
-      // Preserve the existing in-memory canonical ID only when exactly one
-      // live primary fixture matches both teams and the kickoff window.
+      // PitchAPI can rotate IDs during live matches. Preserve the canonical
+      // ID only for one exact teams+kickoff candidate.
       old = findLivePrimaryAliasMatch([...matches.values()], match);
+    }
+    if (!old) {
+      // A delayed valid FT score may arrive under a rotated provider ID.
+      // Reuse the old canonical ID only for one finished, unscorable fixture
+      // with the same ordered teams and a kickoff within the strict window.
+      old = findPendingFinalScoreAliasMatch([...matches.values()], match);
     }
 
     // A fixture refresh can briefly report a false terminal status for a
@@ -4716,7 +4733,17 @@ async function refreshFixtures() {
         console.warn('Canlı maç için fikstür bitiş bilgisi ertelendi:', match.id, match.status);
         continue;
       }
-      finishMatch(match);
+      const finishedMatch = old && old.id !== match.id
+        ? {
+            ...match,
+            id: old.id,
+            providerMatchIds: {
+              ...(old.providerMatchIds || {}),
+              pitchapi: String(match.providerMatchId || match.id)
+            }
+          }
+        : match;
+      finishMatch(finishedMatch);
       continue;
     }
     if (!old) {
@@ -6684,6 +6711,7 @@ module.exports = {
   resolvePredictions,
   isConfirmedFinishedResult,
   isRecoverableUnscorableFinishedMatch,
+  findPendingFinalScoreAliasMatch,
   dedupeResultsByMatchId,
   reconcilePredictionsWithResults,
   reconcileSnapshotResolutionMetadata,
