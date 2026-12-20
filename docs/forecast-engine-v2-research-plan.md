@@ -230,3 +230,21 @@ Code-path inspection of production server.js found:
 - Historical live calibration requires at least 100 distinct matches in a narrow probability neighborhood; the archive has only 22 distinct second-half matches per market, so this calibration gate does not correct the observed gap. No blanket probability uplift should be introduced.
 
 Next required step: capture immutable, timestamped feature inputs (including period-vs-cumulative provenance, elapsed/remaining minutes, xG, each of the six factor inputs, event/momentum adjustments, raw probability, and displayed probability) from already-fetched provider payloads. Then run a chronological, match-disjoint backtest and compare raw vs calibrated outputs. No provider calls, paid services, production code changes, or weight changes are authorized by this research note.
+
+
+## Halftime boundary verification (2026-12-20)
+
+A follow-up source inspection verified the existing halftime guard in `server.js`:
+
+- `hasReliableHalfTimeBoundary` accepts an explicit halftime observation (`half === 0`) or the transition from an observed halftime state to second half (`half === 2 && previousHalf === 0`).
+- The halftime score/stat snapshot is captured only after that boundary is observed.
+- If the feed jumps directly from first half to second half without an observed halftime state, the code does not fabricate a halftime baseline. Second-half cumulative-stat differencing therefore remains unavailable until a trustworthy halftime snapshot exists (unless the provider supplies explicit second-half period stats).
+- The initial concern that the first second-half call necessarily stores second-half cumulative stats as the halftime baseline is not supported by this guard and is withdrawn.
+
+Regression scenarios for future tests:
+1. Observed 1H -> HT -> 2H: persist the halftime score and cumulative stats at HT; second-half deltas use that immutable baseline.
+2. Missed HT (1H -> 2H): do not create a halftime baseline from the first 2H cumulative payload; abstain from cumulative-delta second-half forecasts.
+3. Explicit provider 2H period stats with missed HT: use only those explicit period values, while preserving the missing halftime boundary in provenance.
+4. Restored halftime state after process restart: verify that score and stats restore together and that second-half deltas match the uninterrupted process.
+
+No production code or database changes were made by this verification.
