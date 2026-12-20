@@ -187,18 +187,41 @@ function isSnapshotResolved(row) {
 }
 
 function reconcileSnapshotResolutionMetadata(rows = predictionHistory, results = resultHistory) {
-  const scorableMatchIds = new Set(
+  const scorableResults = new Map(
     (Array.isArray(results) ? results : [])
       .filter(result => result?.matchId &&
         FINISHED.some(status => squash(result.status) === squash(status)) &&
         totalGoals(result) !== null)
-      .map(result => String(result.matchId))
+      .map(result => [String(result.matchId), result])
   );
+  const halftimeMarkets = new Set([
+    'first_half_total', 'first_half_home', 'first_half_away',
+    'second_half_total', 'second_half_home', 'second_half_away'
+  ]);
   let repaired = 0;
   for (const row of rows) {
     if (!row || row.resolved === true ||
-        !scorableMatchIds.has(String(row.matchId)) ||
         typeof row.outcome !== 'boolean' || !row.resolvedAt) continue;
+    const result = scorableResults.get(String(row.matchId));
+    if (!result) continue;
+
+    // Half-market metadata is repairable only when its independently
+    // persisted halftime boundary is present and consistent with the FT score.
+    // A final score alone cannot establish either half's outcome.
+    if (halftimeMarkets.has(row.predictionType)) {
+      const ht = halfTimeScores.get(String(row.matchId));
+      if (!ht) continue;
+      const values = [result.homeScore, result.awayScore, ht.home, ht.away, ht.total]
+        .map(value => value == null || (typeof value === 'string' && value.trim() === '')
+          ? NaN : Number(value));
+      const [home, away, htHome, htAway, htTotal] = values;
+      if (!values.every(Number.isFinite) ||
+          values.some(value => value < 0 || !Number.isInteger(value)) ||
+          htTotal !== htHome + htAway || home < htHome || away < htAway) continue;
+    } else if (row.predictionType !== 'remaining_match') {
+      continue;
+    }
+
     row.resolved = true;
     persistSnapshot(row);
     repaired += 1;
