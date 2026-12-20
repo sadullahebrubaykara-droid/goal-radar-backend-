@@ -12,6 +12,7 @@ const {
   predictRemainingMatch,
   currentHalf,
   hasReliableHalfTimeBoundary,
+  captureHalfTimeScore,
   combineMatchStats,
   halfStats
 } = require('../server');
@@ -920,6 +921,55 @@ test('geçersiz skor toplam gol sayısı olarak kabul edilmez', () => {
 test('maçın kalanına ait tahmin istatistik yoksa kullanılamaz olarak döner', () => {
   const prediction = predictRemainingMatch({}, match('no-stats'));
   assert.equal(prediction.available, false);
+});
+
+test('devre arası skoru yalnızca HT durumunda yakalanır ve geç gelen skorla güncellenir', () => {
+  const { halfTimeScores, halfTimeGoals } = require('../server');
+  const matchId = 'late-halftime-score-correction';
+  const previousScore = halfTimeScores.get(matchId);
+  const previousGoals = halfTimeGoals.get(matchId);
+  try {
+    halfTimeScores.delete(matchId);
+    halfTimeGoals.delete(matchId);
+
+    assert.equal(captureHalfTimeScore(matchId, 0, 0, 0), true);
+    assert.deepEqual(halfTimeScores.get(matchId), { home: 0, away: 0, total: 0 });
+    assert.equal(captureHalfTimeScore(matchId, 1, 0, 0), true);
+    assert.deepEqual(halfTimeScores.get(matchId), { home: 1, away: 0, total: 1 });
+    assert.equal(halfTimeGoals.get(matchId), 1);
+
+    // First score observed after halftime is not a valid halftime baseline.
+    assert.equal(captureHalfTimeScore(matchId, 2, 0, 2), false);
+    assert.deepEqual(halfTimeScores.get(matchId), { home: 1, away: 0, total: 1 });
+  } finally {
+    if (previousScore === undefined) halfTimeScores.delete(matchId);
+    else halfTimeScores.set(matchId, previousScore);
+    if (previousGoals === undefined) halfTimeGoals.delete(matchId);
+    else halfTimeGoals.set(matchId, previousGoals);
+  }
+});
+
+test('devre arası skoru düzeltilince daha önce çözülmüş ilk yarı sonuçları yeniden hesaplanır', () => {
+  const { predictionHistory, resolvePredictions } = require('../server');
+  const matchId = 'corrected-halftime-outcome';
+  const rows = [
+    { matchId, predictionType: 'first_half_total', goalsSoFar: 0, outcome: false, resolved: true },
+    { matchId, predictionType: 'first_half_home', goalsSoFar: 0, outcome: false, resolved: true },
+    { matchId, predictionType: 'first_half_away', goalsSoFar: 0, outcome: false, resolved: true }
+  ];
+  const originalLength = predictionHistory.length;
+  try {
+    predictionHistory.push(...rows);
+    resolvePredictions(matchId, 'first_half_total', 1, true);
+    resolvePredictions(matchId, 'first_half_home', 1, true);
+    resolvePredictions(matchId, 'first_half_away', 0, true);
+    assert.deepEqual(
+      predictionHistory.slice(originalLength).map(row => row.outcome),
+      [true, true, false]
+    );
+  } finally {
+    predictionHistory.splice(originalLength);
+  }
 });
 
 test('ilk yarı skoru yalnızca gerçek devre arası gözlemlenince sonuçlandırılır', () => {
