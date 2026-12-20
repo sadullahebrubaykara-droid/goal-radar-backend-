@@ -332,22 +332,31 @@ async function persistSnapshotBatch(rows) {
       // Batch recovery writes share the same per-row ordering chain as single
       // writes. A stale retry must never finish after and overwrite a newer
       // resolved snapshot for the same ID.
-      await runSerializedBatch(chunk, snapshotWriteChains, () =>
-        retrySnapshotWrite(() => supabaseRequest(
+      let rowsToWrite = chunk;
+      await runSerializedBatch(chunk, snapshotWriteChains, () => {
+        // Recovery entries may have waited behind a newer single-row write.
+        // Re-read the latest in-memory snapshot by ID immediately before the
+        // upsert so an old queued payload cannot overwrite a resolved state.
+        const latestById = new Map(
+          predictionHistory.map(row => [String(row.id), row])
+        );
+        rowsToWrite = chunk.map(row =>
+          latestById.get(String(row.id)) || row
+        );
+        return retrySnapshotWrite(() => supabaseRequest(
           'goal_radar_prediction_snapshots?on_conflict=id',
           {
             method: 'POST',
-            body: chunk.map(snapshotToDatabase),
+            body: rowsToWrite.map(snapshotToDatabase),
             prefer: 'resolution=merge-duplicates,return=minimal'
           }
-        ))
-      );
-      providerStatus.snapshotWrites += chunk.length;
+        ));
+      });
+      providerStatus.snapshotWrites += rowsToWrite.length;
     } catch (error) {
-      providerStatus.snapshotWriteErrors += chunk.length;
-      // A newer state may have been queued while this batch was in flight.
-      // Do not let retrying the older failed payload overwrite that newer row.
-      enqueueSnapshotRecovery(chunk, { preserveExisting: true });
+      providerStatus.snapshotWriteErrors += rowsToWrite.length;
+      // Preserve the freshest in-memory row when retrying this failed batch.
+      enqueueSnapshotRecovery(rowsToWrite, { preserveExisting: true });
       console.warn('Toplu tahmin Supabase kaydı başarısız:', error.message);
     }
   }
