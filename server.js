@@ -351,6 +351,11 @@ function persistSnapshot(row) {
   });
 }
 
+function isConfirmedFinishedResult(result) {
+  return Boolean(result?.matchId) &&
+    FINISHED.some(status => squash(result.status) === squash(status));
+}
+
 function dedupeResultsByMatchId(results = []) {
   const latestByMatchId = new Map();
   for (const result of (Array.isArray(results) ? results : [])) {
@@ -453,7 +458,10 @@ async function restorePersistentState() {
         events: Array.isArray(row.events) ? row.events : [],
         finishedAt: row.finished_at
       }));
-      for (const result of dedupeResultsByMatchId(restoredResults)) {
+      // Older deployments could persist canceled/postponed rows as results.
+      // Keep them out of the completed UI and reconciliation after restore.
+      const confirmedResults = restoredResults.filter(isConfirmedFinishedResult);
+      for (const result of dedupeResultsByMatchId(confirmedResults)) {
         resultHistory.push(result);
         completed.set(result.matchId, result);
       }
@@ -6659,6 +6667,7 @@ module.exports = {
   halfTimeGoals,
   halfTimeStats,
   resolvePredictions,
+  isConfirmedFinishedResult,
   dedupeResultsByMatchId,
   reconcilePredictionsWithResults,
   reconcileSnapshotResolutionMetadata,
