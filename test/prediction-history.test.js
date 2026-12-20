@@ -53,6 +53,45 @@ test('yedek sağlayıcı analizinde istatistik kaynakları korunur ve eski veri 
   assert.equal(retained.statisticsProvenance.xg.stale, true);
 });
 
+test('zaman aşımına uğrayan Supabase tahmin yazımı sınırlı ve artan beklemeyle yeniden denenir', async () => {
+  const { retrySnapshotWrite } = require('../server');
+  let attempts = 0;
+  const waits = [];
+  const result = await retrySnapshotWrite(async () => {
+    attempts += 1;
+    if (attempts < 3) {
+      const error = new Error('The operation was aborted due to timeout');
+      error.name = 'AbortError';
+      throw error;
+    }
+    return 'saved';
+  }, {
+    maxAttempts: 3,
+    baseDelayMs: 10,
+    sleep: async ms => waits.push(ms)
+  });
+
+  assert.equal(result, 'saved');
+  assert.equal(attempts, 3);
+  assert.deepEqual(waits, [10, 20]);
+});
+
+test('Supabase 4xx hataları gereksiz yere tekrar denenmez', async () => {
+  const { retrySnapshotWrite } = require('../server');
+  let attempts = 0;
+  await assert.rejects(
+    retrySnapshotWrite(async () => {
+      attempts += 1;
+      throw new Error('Supabase HTTP 400: invalid payload');
+    }, {
+      maxAttempts: 3,
+      sleep: async () => {}
+    }),
+    /Supabase HTTP 400/
+  );
+  assert.equal(attempts, 1);
+});
+
 test('tahmin geri yükleme yazımları 50 satırlık sınırlı gruplara ayrılır', () => {
   const { snapshotChunks } = require('../server');
   const chunks = snapshotChunks(Array.from({ length: 123 }, (_, index) => index));
