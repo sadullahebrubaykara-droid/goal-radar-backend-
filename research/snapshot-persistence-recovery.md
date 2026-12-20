@@ -46,3 +46,29 @@ A database-backed outbox is durable only after the database accepts the enqueue 
 ## Decision
 
 Do not claim restart-safe snapshot recovery until an independent durable first-hop store is configured and tested. No production migration, paid storage, Render disk, or deployment is authorized by this research change.
+
+## Firestore first-hop spool evaluation (2026-12-20)
+
+Status: feasibility assessment only; no Firebase configuration, credentials, or production data changed.
+
+### Read-only production volume sample
+
+A read-only query against the existing Supabase project measured the trailing 24 hours:
+
+- New forecast snapshot rows (created_at): 3,858.
+- Rows with a resolution timestamp (resolved_at) in the same window: 3,498.
+- Distinct matches represented among newly created rows: 80.
+
+A first-hop Firestore spool that writes each new snapshot and each later resolution update before attempting the corresponding Supabase write would therefore require approximately 7,356 Firestore document writes per 24 hours (3,858 new rows + 3,498 resolution updates). If each successful transfer is acknowledged by deleting its spool document, deletes would be of a similar order. This is an estimate, not an exact billing counter: repeated corrections, retries, halftime-state records, and other Firebase workloads can increase usage; the resolved-row count records rows with a recent resolution timestamp, not every update event.
+
+### Free-tier fit and prerequisites
+
+- Firestore Standard free quota currently lists 20,000 document writes/day, 20,000 deletes/day, 50,000 reads/day, 1 GiB stored data, and 10 GiB/month outbound transfer. The free quota applies to only one database per project; TTL deletes, PITR, backups, restores, and clones are not included. See https://firebase.google.com/docs/firestore/quotas and https://firebase.google.com/docs/firestore/pricing.
+- The measured write estimate is below the free daily write quota, but does not establish headroom for peak match days or unrelated Firestore traffic. Usage must be monitored before enabling the spool.
+- The project must already have, or be provisioned with, its one free-tier-eligible Firestore database. Do not create or change Firebase resources without explicit approval.
+- The backend currently constructs OAuth JWTs for Firebase messaging and Identity Toolkit; the requested Firestore Datastore scope is not present. The service account also needs a least-privilege Firestore IAM role (for example, roles/datastore.user).
+- Historical Render logs reported a private-key PEM validation failure for the service-account credential. Do not reuse or alter that credential until its format and authorization are securely verified. Never log or expose the private key.
+
+### Decision
+
+Firestore remains a plausible $0 first-hop candidate at the observed volume, subject to confirming the free database is available, validating service-account access, and monitoring actual quota use with a safety margin. The spool must write to Firestore before acknowledging the snapshot to the in-memory path, replay idempotently to Supabase, and delete only after Supabase confirms the matching revision. If Firestore is unavailable or its quota is exhausted, the system must surface backpressure rather than silently claim durability. No implementation, Firebase console change, credential change, migration, deployment, or production row mutation is authorized by this assessment.
