@@ -84,3 +84,31 @@ test('validates fixture ID and date arguments', async () => {
   await assert.rejects(() => adapter.getEvents(''), /fixtureId/);
   await assert.rejects(() => adapter.getStatistics(null), /fixtureId/);
 });
+
+test('unknown fixture status is not mislabeled as live', () => {
+  const match = normalizeFixture({
+    fixture: { id: 99, date: 'not-a-date', status: { short: 'XYZ', elapsed: null } },
+    teams: { home: { name: 'A' }, away: { name: 'B' } }
+  });
+  assert.equal(match.status, 'unknown');
+  assert.equal(match.live, false);
+  assert.equal(match.kickoff, null);
+  assert.equal(match.minute, null);
+});
+
+test('exposes a Turkey league coverage lookup without changing production', async () => {
+  const originalFetch = global.fetch;
+  let captured;
+  global.fetch = async (url) => {
+    captured = String(url);
+    return { ok: true, json: async () => ({ response: [{ league: { id: 1, name: 'Test' }, seasons: [{ year: 2026, coverage: { fixtures: { events: true } } }] }] }) };
+  };
+  try {
+    const adapter = createApiFootballAdapter({ apiKey: 'test-secret', cacheMs: 0 });
+    const rows = await adapter.getLeagues('Turkey', 2026);
+    assert.equal(rows.length, 1);
+    assert.match(captured, /leagues\?country=Turkey&season=2026/);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
