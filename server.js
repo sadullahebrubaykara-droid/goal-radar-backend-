@@ -4,7 +4,7 @@ const express = require('express');
 const cors = require('cors');
 const crypto = require('crypto');
 const { resolveClockTimestamp, applyEstimatedClock, unwrapLiveSnapshot, extractClock } = require('./live-clock');
-const { buildFeatureProvenance, buildFeatureObservation } = require('./research/feature-observation');
+const { buildFeatureProvenance, buildFeatureObservation, latestValidProviderTimestamp } = require('./research/feature-observation');
 const { createLiveObservationWriter } = require('./research/live-observation-store');
 const { createResultWriteQueue } = require('./result-write-queue');
 const { createDurableResultQueue } = require('./durable-result-queue');
@@ -3766,11 +3766,7 @@ async function analyze(m, live) {
     },
     period: half,
     capturedAt: now(),
-    providerUpdatedAt: currentFeatureSources
-      .map(source => source.updatedAt)
-      .filter(Boolean)
-      .sort()
-      .at(-1) || null,
+    providerUpdatedAt: latestValidProviderTimestamp(currentFeatureSources),
     isStale: live?.stale === true,
     features: currentMatchStats,
     // Preserve the exact period-specific vectors consumed by predictHalfMarkets.
