@@ -176,10 +176,17 @@ function isSnapshotResolved(row) {
   return typeof row?.outcome === 'boolean';
 }
 
-function reconcileSnapshotResolutionMetadata(rows = predictionHistory) {
+function reconcileSnapshotResolutionMetadata(rows = predictionHistory, results = resultHistory) {
+  const nonScorableMatchIds = new Set(
+    (Array.isArray(results) ? results : [])
+      .filter(result => result?.matchId &&
+        DEAD.some(status => squash(result.status) === squash(status)))
+      .map(result => String(result.matchId))
+  );
   let repaired = 0;
   for (const row of rows) {
     if (!row || row.resolved === true ||
+        nonScorableMatchIds.has(String(row.matchId)) ||
         typeof row.outcome !== 'boolean' || !row.resolvedAt) continue;
     row.resolved = true;
     persistSnapshot(row);
@@ -318,7 +325,8 @@ function persistSnapshot(row) {
 function reconcilePredictionsWithResults(results = resultHistory) {
   let resolvedCount = 0;
   for (const result of results) {
-    if (!result?.matchId) continue;
+    if (!result?.matchId ||
+        DEAD.some(status => squash(result.status) === squash(status))) continue;
     const goals = totalGoals(result);
     if (goals == null) continue;
     const before = predictionHistory.filter(row =>
@@ -415,7 +423,7 @@ async function restorePersistentState() {
     try {
       // Normalize legacy metadata-only inconsistencies before result reconciliation.
       // Outcome values and timestamps are preserved; only the stale boolean flag changes.
-      reconcileSnapshotResolutionMetadata(predictionHistory);
+      reconcileSnapshotResolutionMetadata(predictionHistory, resultHistory);
       reconcilePredictionsWithResults(resultHistory);
       await flushSnapshotBatchCollector(reconciliationWrites);
     } finally {
