@@ -1549,7 +1549,10 @@ function marketStatsForHalf(sources, match, half) {
         if (result[key] == null &&
             overall[key] != null &&
             atHalfTime[key] != null) {
-          result[key] = Math.max(0, overall[key] - atHalfTime[key]);
+          const delta = overall[key] - atHalfTime[key];
+          // A cumulative counter below its HT baseline is inconsistent (or
+          // reset by the provider). Do not mislabel it as a real zero.
+          if (delta >= 0) result[key] = delta;
         }
       }
     }
