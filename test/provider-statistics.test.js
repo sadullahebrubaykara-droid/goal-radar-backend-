@@ -245,3 +245,24 @@ test('backup-only live statistics disappear after the five-minute freshness limi
   assert.equal(view.statisticsStale, true);
   assert.equal(view.dataFreshness, 'provider_stale');
 });
+
+
+test('backup-only stats analysis cannot create any prediction market', () => {
+  const { createStatsOnlyAnalysis } = require('../server');
+  const stats = { shotsHome: 12, shotsAway: 8, xg: 1.4 };
+  const analysis = createStatsOnlyAnalysis(
+    'goal:fixture-123',
+    stats,
+    '2026-12-20T12:00:00.000Z'
+  );
+
+  assert.deepEqual(analysis.statistics, stats);
+  assert.equal(analysis.dataFreshness, 'backup_statistics_only');
+  assert.equal(analysis.currentHalf, 0);
+  assert.equal(analysis.firstHalf.total.available, false);
+  assert.equal(analysis.firstHalf.home.available, false);
+  assert.equal(analysis.secondHalf.total.available, false);
+  assert.equal(analysis.secondHalf.away.available, false);
+  assert.equal(analysis.remainingMatch.available, false);
+  assert.match(analysis.modelNotice, /kalibrasyon kaydı oluşturulmaz/);
+});
