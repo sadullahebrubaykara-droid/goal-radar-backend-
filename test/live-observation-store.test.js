@@ -226,6 +226,39 @@ test('writer bounds its successful-key cache', async () => {
   assert.equal(writer.cachedKeyCount, 1);
 });
 
+
+test('waitForIdle drains in-flight observation writes before shutdown completes', async () => {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const writer = createLiveObservationWriter({
+    rpc: async (_name, args) => {
+      await gate;
+      return {
+        observation_id: 'shutdown-observation',
+        revision: 1,
+        payload_hash: args.p_payload_hash,
+        inserted: true
+      };
+    }
+  });
+  const pending = writer.persist({
+    observationKey: 'shutdown-key',
+    observation: observation()
+  });
+  await Promise.resolve();
+
+  let drained = false;
+  const drain = writer.waitForIdle().then(() => { drained = true; });
+  await Promise.resolve();
+  assert.equal(drained, false);
+  assert.equal(writer.inFlightCount, 1);
+
+  release();
+  await Promise.all([pending, drain]);
+  assert.equal(drained, true);
+  assert.equal(writer.inFlightCount, 0);
+});
+
 test('writer rejects an invalid cache bound', () => {
   assert.throws(
     () => createLiveObservationWriter({ rpc: async () => [], maxKeys: 0 }),
