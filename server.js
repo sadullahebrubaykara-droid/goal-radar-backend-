@@ -344,26 +344,38 @@ function reconcilePredictionsWithResults(results = resultHistory) {
   return resolvedCount;
 }
 
+function restorePersistentSnapshotRows(predictions = [], halftimeStates = []) {
+  let restoredHalftimeCount = 0;
+  for (const row of (Array.isArray(halftimeStates) ? [...halftimeStates].reverse() : [])) {
+    if (restoreHalfTimeState(snapshotFromDatabase(row))) restoredHalftimeCount += 1;
+  }
+
+  const forecastRows = Array.isArray(predictions) ? predictions : [];
+  for (const row of forecastRows.map(snapshotFromDatabase).reverse()) {
+    // Defensive guard for callers using an unfiltered legacy result set.
+    if (row.predictionType === 'halftime_state') {
+      if (restoreHalfTimeState(row)) restoredHalftimeCount += 1;
+    } else {
+      predictionHistory.push(row);
+    }
+  }
+  return { restoredForecastCount: forecastRows.length, restoredHalftimeCount };
+}
+
 async function restorePersistentState() {
   if (!supabaseConfigured()) return false;
 
   try {
-    const [predictions, results, devices] = await Promise.all([
-      supabaseRequest('goal_radar_prediction_snapshots?select=*&order=created_at.desc&limit=5000'),
+    // Halftime boundaries are queried independently: the newest 5,000
+    // forecast rows must never crowd older halftime baselines out of restore.
+    const [predictions, halftimeStates, results, devices] = await Promise.all([
+      supabaseRequest('goal_radar_prediction_snapshots?select=*&prediction_type=neq.halftime_state&order=created_at.desc&limit=5000'),
+      supabaseRequest('goal_radar_prediction_snapshots?select=*&prediction_type=eq.halftime_state&order=created_at.desc&limit=10000'),
       supabaseRequest('goal_radar_results?select=*&order=finished_at.desc&limit=1000'),
       supabaseRequest('goal_radar_notification_devices?select=token,enabled&limit=1000')
     ]);
 
-    const restoredSnapshots = Array.isArray(predictions)
-      ? predictions.map(snapshotFromDatabase).reverse()
-      : [];
-    for (const row of restoredSnapshots) {
-      if (row.predictionType === 'halftime_state') {
-        restoreHalfTimeState(row);
-      } else {
-        predictionHistory.push(row);
-      }
-    }
+    restorePersistentSnapshotRows(predictions, halftimeStates);
 
     for (const row of predictionHistory) {
       const minute = Math.max(0, Number(row.minute || 0));
@@ -6362,6 +6374,7 @@ module.exports = {
   createHalfTimeStateSnapshot,
   createStatsOnlyAnalysis,
   restoreHalfTimeState,
+  restorePersistentSnapshotRows,
   halfTimeScores,
   halfTimeStats,
   resolvePredictions,
