@@ -27,6 +27,53 @@ function unwrapLiveSnapshot(payload) {
   return { ...metadata, ...nested };
 }
 
+function extractClock(snapshot, fallback = null) {
+  const sources = [snapshot, fallback];
+  const minuteCandidates = [];
+  const addedCandidates = [];
+
+  for (const source of sources) {
+    if (!source || typeof source !== 'object') continue;
+    const clock = source.clock && typeof source.clock === 'object' ? source.clock : {};
+    const time = source.time && typeof source.time === 'object' ? source.time : {};
+    const matchTime = source.match_time && typeof source.match_time === 'object'
+      ? source.match_time
+      : source.matchTime && typeof source.matchTime === 'object'
+        ? source.matchTime
+        : {};
+    const status = source.status && typeof source.status === 'object' ? source.status : {};
+    const period = source.period && typeof source.period === 'object' ? source.period : {};
+
+    minuteCandidates.push(
+      clock.minute, clock.elapsed, clock.value, clock.current,
+      source.minute, source.elapsed, source.elapsed_time, source.elapsedTime,
+      source.matchElapsed,
+      time.minute, time.elapsed, time.value,
+      matchTime.minute, matchTime.elapsed, matchTime.value,
+      status.minute, status.elapsed, status.elapsed_time,
+      period.minute, period.elapsed
+    );
+    addedCandidates.push(
+      clock.added, clock.added_minute, clock.addedMinute,
+      clock.injury_time, clock.extra,
+      source.added, source.added_minute, source.addedMinute,
+      source.matchExtra,
+      time.added, time.added_minute, time.injury_time,
+      matchTime.added, matchTime.added_minute,
+      status.added, status.added_minute,
+      period.added, period.added_minute
+    );
+  }
+
+  const firstValue = values => values.find(value =>
+    value !== undefined && value !== null && value !== ''
+  );
+  return {
+    minute: firstValue(minuteCandidates) ?? null,
+    added: firstValue(addedCandidates) ?? null
+  };
+}
+
 function resolveClockTimestamp(snapshot, receivedAt = Date.now()) {
   const safeReceivedAt = Number.isFinite(Number(receivedAt))
     ? Number(receivedAt)
@@ -102,6 +149,7 @@ function isLiveClockMatch(match) {
 module.exports = {
   MAX_CLOCK_EXTRAPOLATION_MS,
   unwrapLiveSnapshot,
+  extractClock,
   resolveClockTimestamp,
   applyEstimatedClock
 };
