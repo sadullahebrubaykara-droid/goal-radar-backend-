@@ -28,7 +28,7 @@ function createDurableResultQueue({
   async function enqueue(result) {
     if (!result || result.matchId == null) return false;
     const timestamp = now();
-    await store.upsert({
+    const accepted = await store.upsert({
       match_id: String(result.matchId),
       payload: result,
       attempt_count: 0,
@@ -77,7 +77,7 @@ function createDurableResultQueue({
         if (!claimed || !claimed.revision) continue;
         attempted += 1;
         try {
-          await writeResult(claimed.payload);
+          await writeResult(claimed.payload, claimed.generation);
         } catch (error) {
           const attempts = Math.max(0, Number(claimed.attempt_count) || 0) + 1;
           const delay = Math.min(maxDelay, baseDelay * (2 ** Math.min(attempts - 1, 20)));
