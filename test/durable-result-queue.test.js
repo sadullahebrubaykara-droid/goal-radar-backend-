@@ -195,3 +195,36 @@ test('işlem sürerken gelen yeni sonuç eski worker kilidini erken kaldıramaz'
   assert.deepEqual(writes, [1, 2]);
   assert.equal(store.rows.size, 0);
 });
+
+test('kalıcı kuyruğa kabul, flush sırasında okuma hatası olsa da başarılı kalır', async () => {
+  const store = memoryStore();
+  let reportedErrors = 0;
+  const queue = createDurableResultQueue({
+    store,
+    now: () => '2026-12-20T10:00:00.000Z',
+    onError: () => { reportedErrors += 1; },
+    writeResult: async () => {}
+  });
+  const originalListDue = store.listDue;
+  store.listDue = async () => { throw new Error('temporary read timeout'); };
+
+  const accepted = await queue.persist({ matchId: 'm-persist-flush-error', homeScore: 1, awayScore: 0 });
+
+  assert.equal(accepted, true);
+  assert.equal(store.rows.size, 1);
+  assert.equal(store.rows.get('m-persist-flush-error').payload.homeScore, 1);
+  assert.equal(reportedErrors, 1);
+
+  store.listDue = originalListDue;
+  const retry = await queue.flush();
+  assert.equal(retry.succeeded, 1);
+  assert.equal(store.rows.size, 0);
+});
+
+test('kalıcı kuyruğa yazma başarısızsa persist false döner', async () => {
+  const store = memoryStore();
+  store.upsert = async () => { throw new Error('database unavailable'); };
+  const queue = createDurableResultQueue({ store, writeResult: async () => {} });
+
+  assert.equal(await queue.persist({ matchId: 'm-persist-enqueue-error', homeScore: 0, awayScore: 1 }), false);
+});
