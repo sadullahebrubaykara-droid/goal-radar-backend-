@@ -93,3 +93,31 @@ test('headline metrics give each distinct match equal weight across minute bucke
   assert.equal(market.observedRate, 0.5);
   assert.equal(market.meanPredictedProbability, 0.5);
 });
+
+test('clustered proper scores average snapshot losses within each match before matches', () => {
+  const training = [
+    ...Array.from({ length: 4 }, (_, index) =>
+      row(`win-${index}`, true, '2026-12-01T08:00:00Z', '2026-12-01T09:00:00Z')
+    ),
+    ...Array.from({ length: 4 }, (_, index) =>
+      row(`loss-${index}`, false, '2026-12-01T08:00:00Z', '2026-12-01T09:00:00Z')
+    )
+  ];
+  const observations = [
+    ...training,
+    row('target-a', true, '2026-12-01T10:00:00Z', '2026-12-01T12:00:00Z', { minute: 30 }),
+    row('target-a', true, '2026-12-01T10:01:00Z', '2026-12-01T12:00:00Z', { minute: 35 }),
+    row('target-b', false, '2026-12-01T10:00:00Z', '2026-12-01T12:00:00Z', { minute: 30 })
+  ];
+  const result = walkForwardHistoricalBacktest({
+    observations,
+    minDistinctMatches: 1,
+    priorStrength: 0
+  });
+  const market = result.markets.find(item => item.predictionType === 'first_half_total');
+  assert.equal(market.distinctMatches, 2);
+  assert.equal(market.forecastCount, 3);
+  assert.equal(market.observedRate, 0.5);
+  assert.equal(market.meanPredictedProbability, 0.5);
+  assert.equal(market.brierScore, 0.25);
+});
