@@ -121,3 +121,30 @@ test('clustered proper scores average snapshot losses within each match before m
   assert.equal(market.meanPredictedProbability, 0.5);
   assert.equal(market.brierScore, 0.25);
 });
+
+
+test('backtest deduplication ranks observations using full stoppage-time minute', () => {
+  const observations = [
+    ...Array.from({ length: 4 }, (_, index) =>
+      row(`train-${index}`, true, '2026-12-01T08:00:00Z', '2026-12-01T10:00:00Z', {
+        minute: 45, addedMinute: 0
+      })
+    ),
+    row('target-a', false, '2026-12-01T10:10:00Z', '2026-12-01T12:00:00Z', {
+      minute: 45, addedMinute: 0
+    }),
+    row('target-a', true, '2026-12-01T10:20:00Z', '2026-12-01T12:00:00Z', {
+      minute: 44, addedMinute: 4
+    })
+  ];
+  const result = walkForwardHistoricalBacktest({
+    observations,
+    minDistinctMatches: 1,
+    priorStrength: 0
+  });
+  assert.equal(result.targetObservationCount, 5);
+  const market = result.markets.find(item => item.predictionType === 'first_half_total');
+  assert.equal(market.forecastCount, 1);
+  assert.equal(market.distinctMatches, 1);
+  assert.equal(market.observedRate, 1);
+});
