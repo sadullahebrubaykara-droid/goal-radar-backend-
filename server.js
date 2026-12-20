@@ -3272,6 +3272,22 @@ function buildSpecialMarketModels(match, history = resultHistory) {
 
 function finishMatch(m) {
   stopPitchLiveStream(m.id);
+  const confirmedFinished = FINISHED.some(status => squash(m.status) === squash(status));
+  if (!confirmedFinished) {
+    // Canceled/abandoned/postponed fixtures are terminal for the live list,
+    // but they are not completed results and must never enter result history.
+    matches.delete(m.id);
+    analyses.delete(m.id);
+    matchDetailsCache.delete(m.id);
+    matchSquadCache.delete(m.id);
+    lastScore.delete(m.id);
+    lastPeriod.delete(m.id);
+    halfTimeGoals.delete(m.id);
+    for (const key of lastSnapshot.keys()) {
+      if (key.startsWith(m.id + ':')) lastSnapshot.delete(key);
+    }
+    return false;
+  }
   // Skor daha önce doğrulanmışsa tekrarlanan FT yanıtını yok say.
   // Eksik skorla gelen ilk FT kaydı ise sağlayıcı düzeltmesini kabul et.
   const previousCompleted = completed.get(m.id);
@@ -3289,8 +3305,7 @@ function finishMatch(m) {
     finishedAt: now()
   });
 
-  const confirmedFinished = FINISHED.some(status => squash(m.status) === squash(status));
-  if (goals != null && confirmedFinished) {
+  if (goals != null) {
     // DEAD statuses (canceled/abandoned/postponed) may carry a score, but it
     // is not a valid final outcome for prediction resolution.
     resolvePredictions(m.id, 'remaining_match', goals);
