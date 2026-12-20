@@ -1860,6 +1860,7 @@ function predictHalfMarkets(stats, m, half) {
           olur,
           olmaz: Math.round((100 - olur) * 10) / 10,
           raw: totalProbability,
+          rawProbability: olur,
           remainingMinutes: remaining,
           method: 'Altı ağırlıklı canlı istatistik modeli' +
             (momentum.adjustment !== 0 ? ' + son dakika tempo' : ''),
@@ -1946,6 +1947,7 @@ function predictHalfMarkets(stats, m, half) {
         half,
         olur,
         olmaz: Math.round((100 - olur) * 10) / 10,
+        rawProbability: olur,
         remainingMinutes: remaining,
         method: sideLabel + ' • ' + method +
           (eventAdjustment !== 0 ? ' + canlı olay düzeltmesi' : '') +
@@ -3371,16 +3373,43 @@ async function analyze(m, live) {
     ? predictHalfMarkets(secondHalfStats, m, 2)
     : closedMarket(half === 0 ? 'İkinci yarı başlamadı.' : 'İkinci yarı verisi bekleniyor.');
 
-  const calibratedFirstHalf = enforceMarketCoherence({
+  const calibratedFirstHalfBeforeCoherence = {
     total: calibratePrediction(firstMarkets.total, 'first_half_total', m.league, totalGoals(m) ?? 0),
     home: calibratePrediction(firstMarkets.home, 'first_half_home', m.league, totalGoals(m) ?? 0),
     away: calibratePrediction(firstMarkets.away, 'first_half_away', m.league, totalGoals(m) ?? 0)
+  };
+  const calibratedFirstHalf = enforceMarketCoherence({
+    ...calibratedFirstHalfBeforeCoherence
   });
-  const calibratedSecondHalf = enforceMarketCoherence({
-    total: calibratePrediction(secondMarkets.total, 'second_half_total', m.league, Math.max(0, (totalGoals(m) ?? 0) - (halfTimeScores.get(m.id)?.total ?? (totalGoals(m) ?? 0)))),
+  const secondHalfGoalBaseline = halfTimeScores.get(m.id)?.total ?? (totalGoals(m) ?? 0);
+  const calibratedSecondHalfBeforeCoherence = {
+    total: calibratePrediction(secondMarkets.total, 'second_half_total', m.league, Math.max(0, (totalGoals(m) ?? 0) - secondHalfGoalBaseline)),
     home: calibratePrediction(secondMarkets.home, 'second_half_home', m.league, Math.max(0, Number(m.homeScore || 0) - (halfTimeScores.get(m.id)?.home ?? Number(m.homeScore || 0)))),
     away: calibratePrediction(secondMarkets.away, 'second_half_away', m.league, Math.max(0, Number(m.awayScore || 0) - (halfTimeScores.get(m.id)?.away ?? Number(m.awayScore || 0))))
+  };
+  const calibratedSecondHalf = enforceMarketCoherence({
+    ...calibratedSecondHalfBeforeCoherence
   });
+  const buildMarketTrace = (rawMarkets, calibratedMarkets, displayedMarkets) => {
+    const trace = {};
+    for (const side of ['total', 'home', 'away']) {
+      const rawProbability = rawMarkets?.[side]?.rawProbability;
+      const calibratedProbability = calibratedMarkets?.[side]?.olur;
+      const displayedProbability = displayedMarkets?.[side]?.olur;
+      trace[side] = {
+        rawProbability: Number.isFinite(Number(rawProbability)) ? Number(rawProbability) : null,
+        calibratedProbability: calibratedMarkets?.[side]?.available && Number.isFinite(Number(calibratedProbability))
+          ? Number(calibratedProbability) : null,
+        displayedProbability: displayedMarkets?.[side]?.available && Number.isFinite(Number(displayedProbability))
+          ? Number(displayedProbability) : null
+      };
+    }
+    return trace;
+  };
+  const forecastTrace = {
+    firstHalf: buildMarketTrace(firstMarkets, calibratedFirstHalfBeforeCoherence, calibratedFirstHalf),
+    secondHalf: buildMarketTrace(secondMarkets, calibratedSecondHalfBeforeCoherence, calibratedSecondHalf)
+  };
 
   const goals = totalGoals(m);
   const previousGoals = lastScore.get(m.id);
@@ -3441,6 +3470,7 @@ async function analyze(m, live) {
     secondHalf: calibratedSecondHalf,
     remainingMatch,
     statistics: currentMatchStats,
+    forecastTrace,
     specialMarkets: buildSpecialMarketModels(m),
     updatedAt: now(),
     dataFreshness: live?.stale === true
