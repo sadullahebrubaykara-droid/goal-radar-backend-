@@ -128,6 +128,30 @@ test('attributes merged values to the first matching source in priority order', 
   assert.equal(provenance.possession.provider, 'sportapi');
 });
 
+test('prefers a fresh exact-value source over an older stale provider copy', () => {
+  const provenance = buildFeatureProvenance(
+    { xg: 1.25 },
+    [
+      { provider: 'pitchapi', stale: true, statsAgeMs: 180000, updatedAt: '2026-12-20T09:57:00Z', features: { xg: 1.25 } },
+      { provider: 'sportapi', stale: false, statsAgeMs: 12000, updatedAt: '2026-12-20T09:59:48Z', features: { xg: 1.25 } }
+    ]
+  );
+  assert.deepEqual(provenance.xg, {
+    provider: 'sportapi', updatedAt: '2026-12-20T09:59:48.000Z',
+    stale: false, statsAgeMs: 12000
+  });
+});
+
+test('ignores invalid timestamps and negative source ages in provenance', () => {
+  const provenance = buildFeatureProvenance(
+    { xg: 0.8 },
+    [{ provider: 'pitchapi', updatedAt: 'not-a-date', statsAgeMs: -1, features: { xg: 0.8 } }]
+  );
+  assert.deepEqual(provenance.xg, {
+    provider: 'pitchapi', updatedAt: null, stale: false, statsAgeMs: null
+  });
+});
+
 test('does not guess provenance when source values do not match the merged value', () => {
   const provenance = buildFeatureProvenance(
     { xg: 1.3 },
