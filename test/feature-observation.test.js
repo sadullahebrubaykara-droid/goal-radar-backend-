@@ -331,3 +331,31 @@ test('observation envelope rejects missing keys and non-object payloads', () => 
   assert.equal(buildObservationEnvelope('key', null).available, false);
   assert.equal(buildObservationEnvelope('key', []).available, false);
 });
+
+test('canonical fingerprint rejects undefined, non-finite, and non-JSON values', () => {
+  assert.throws(() => buildObservationEnvelope('key', { feature: undefined }), /unsupported value/);
+  assert.throws(() => buildObservationEnvelope('key', { feature: Number.NaN }), /non-finite/);
+  assert.throws(() => buildObservationEnvelope('key', { feature: Infinity }), /non-finite/);
+  assert.throws(() => buildObservationEnvelope('key', { feature: 1n }), /unsupported value/);
+  assert.throws(() => buildObservationEnvelope('key', { feature: () => 1 }), /unsupported value/);
+});
+
+test('canonical fingerprint rejects circular references instead of recursing indefinitely', () => {
+  const cyclic = {};
+  cyclic.self = cyclic;
+  assert.throws(() => buildObservationEnvelope('key', cyclic), /circular references/);
+});
+
+test('canonical fingerprint preserves array order and supports nested plain objects', () => {
+  const first = buildObservationEnvelope('key', {
+    values: [1, { b: 2, a: 1 }]
+  });
+  const reorderedObject = buildObservationEnvelope('key', {
+    values: [1, { a: 1, b: 2 }]
+  });
+  const reorderedArray = buildObservationEnvelope('key', {
+    values: [{ a: 1, b: 2 }, 1]
+  });
+  assert.equal(first.payloadHash, reorderedObject.payloadHash);
+  assert.notEqual(first.payloadHash, reorderedArray.payloadHash);
+});
