@@ -4,6 +4,7 @@ const express = require('express');
 const cors = require('cors');
 const crypto = require('crypto');
 const { resolveClockTimestamp, applyEstimatedClock, unwrapLiveSnapshot, extractClock } = require('./live-clock');
+const { buildFeatureProvenance } = require('./research/feature-observation');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
@@ -3326,6 +3327,24 @@ async function analyze(m, live) {
     total: unavailable(reason), home: unavailable(reason), away: unavailable(reason)
   });
   const currentMatchStats = summarizeMatchStats(sources, m);
+  // Shadow-only attribution: normalize the already-fetched source payloads
+  // independently, then match each merged value to the first source that
+  // supplied the exact same value. This adds no provider requests and does
+  // not participate in the prediction calculation.
+  const currentFeatureSources = sources.map(source => ({
+    provider: source.provider || source.source || source.providerName || null,
+    updatedAt: typeof source.providerUpdatedAt === 'string'
+      ? source.providerUpdatedAt
+      : null,
+    stale: source.statsStale === true || source.stale === true,
+    statsAgeMs: Number.isFinite(Number(source.statsAgeMs))
+      ? Number(source.statsAgeMs) : null,
+    features: summarizeMatchStats([source], m)
+  }));
+  const statisticsProvenance = buildFeatureProvenance(
+    currentMatchStats,
+    currentFeatureSources
+  );
   // Backup-only fixtures have no verified PitchAPI clock. Publish their
   // real statistics for the match card, then exit before any prediction,
   // notification, calibration, halftime, or snapshot side effects.
@@ -3470,6 +3489,7 @@ async function analyze(m, live) {
     secondHalf: calibratedSecondHalf,
     remainingMatch,
     statistics: currentMatchStats,
+    statisticsProvenance,
     forecastTrace,
     specialMarkets: buildSpecialMarketModels(m),
     updatedAt: now(),
