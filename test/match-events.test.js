@@ -100,3 +100,60 @@ test('PitchAPI substitution preserves both outgoing and incoming players', () =>
   assert.equal(events[0].subInPlayer.name, 'Incoming Player');
   assert.equal(Object.hasOwn(events[0], 'addedMinute'), false);
 });
+
+
+test('PitchAPI penalty and own-goal flags survive event normalization', () => {
+  const events = normalizeMatchEvents({
+    data: { events: [
+      {
+        event_type: 'Goal',
+        minute: 18,
+        team_id: 't_home',
+        player: { name: 'Home Scorer' },
+        is_own_goal: true,
+        is_penalty: false
+      },
+      {
+        event_type: 'Goal',
+        minute: 63,
+        team_id: 't_away',
+        player: { name: 'Away Scorer' },
+        is_own_goal: false,
+        is_penalty: true
+      }
+    ] }
+  }, {
+    provider: 'pitchapi',
+    home: 'Home FC',
+    away: 'Away FC',
+    providerTeamIds: { pitchapi: { home: 't_home', away: 't_away' } }
+  });
+
+  assert.equal(events.length, 2);
+  assert.equal(events[0].is_own_goal, true);
+  assert.equal(events[0].is_penalty, false);
+  assert.equal(events[0].side, 'home');
+  assert.equal(events[1].is_own_goal, false);
+  assert.equal(events[1].is_penalty, true);
+  assert.equal(events[1].side, 'away');
+});
+
+test('event with an unknown team is not assigned to either side', () => {
+  const events = normalizeMatchEvents({
+    data: { events: [{
+      event_type: 'YellowCard',
+      minute: 51,
+      team_id: 'unrecognized_provider_team',
+      player: { name: 'Unknown Team Player' }
+    }] }
+  }, {
+    provider: 'pitchapi',
+    home: 'Home FC',
+    away: 'Away FC',
+    providerTeamIds: { pitchapi: { home: 't_home', away: 't_away' } }
+  });
+
+  assert.equal(events.length, 1);
+  assert.equal(Object.hasOwn(events[0], 'side'), false);
+  assert.equal(Object.hasOwn(events[0], 'teamSide'), false);
+});
