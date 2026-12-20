@@ -99,23 +99,23 @@ begin
     raise exception 'Invalid live observation envelope';
   end if;
 
-  if jsonb_typeof(p_observation->'matchId') <> 'string'
+  if jsonb_typeof(p_observation->'matchId') is distinct from 'string'
      or nullif(trim(p_observation->>'matchId'), '') is null
-     or jsonb_typeof(p_observation->'featureSchemaVersion') <> 'string'
+     or jsonb_typeof(p_observation->'featureSchemaVersion') is distinct from 'string'
      or nullif(trim(p_observation->>'featureSchemaVersion'), '') is null
-     or jsonb_typeof(p_observation->'capturedAt') <> 'string'
-     or jsonb_typeof(p_observation->'period') <> 'number'
-     or jsonb_typeof(p_observation->'minute') <> 'number'
-     or jsonb_typeof(p_observation->'homeScore') <> 'number'
-     or jsonb_typeof(p_observation->'awayScore') <> 'number'
-     or jsonb_typeof(p_observation->'metricCoverage') <> 'number'
-     or jsonb_typeof(p_observation->'isStale') <> 'boolean'
-     or jsonb_typeof(p_observation->'features') <> 'object'
-     or jsonb_typeof(p_observation->'sources') <> 'array'
-     or jsonb_typeof(coalesce(p_observation->'featureProvenance', '{}'::jsonb)) <> 'object'
-     or jsonb_typeof(coalesce(p_observation->'forecastTrace', '{}'::jsonb)) <> 'object'
+     or jsonb_typeof(p_observation->'capturedAt') is distinct from 'string'
+     or jsonb_typeof(p_observation->'period') is distinct from 'number'
+     or jsonb_typeof(p_observation->'minute') is distinct from 'number'
+     or jsonb_typeof(p_observation->'homeScore') is distinct from 'number'
+     or jsonb_typeof(p_observation->'awayScore') is distinct from 'number'
+     or jsonb_typeof(p_observation->'metricCoverage') is distinct from 'number'
+     or jsonb_typeof(p_observation->'isStale') is distinct from 'boolean'
+     or jsonb_typeof(p_observation->'features') is distinct from 'object'
+     or jsonb_typeof(p_observation->'sources') is distinct from 'array'
+     or jsonb_typeof(coalesce(p_observation->'featureProvenance', '{}'::jsonb)) is distinct from 'object'
+     or jsonb_typeof(coalesce(p_observation->'forecastTrace', '{}'::jsonb)) is distinct from 'object'
      or (p_observation ? 'forecastInputs'
-         and jsonb_typeof(p_observation->'forecastInputs') not in ('object', 'null')) then
+         and jsonb_typeof(p_observation->'forecastInputs') is distinct from 'object' and jsonb_typeof(p_observation->'forecastInputs') is distinct from 'null') then
     raise exception 'Invalid live observation fields';
   end if;
 
@@ -131,8 +131,8 @@ begin
   end if;
 
   if p_observation ? 'addedMinute'
-     and jsonb_typeof(p_observation->'addedMinute') <> 'null'
-     and (jsonb_typeof(p_observation->'addedMinute') <> 'number'
+     and jsonb_typeof(p_observation->'addedMinute') is distinct from 'null'
+     and (jsonb_typeof(p_observation->'addedMinute') is distinct from 'number'
           or (p_observation->>'addedMinute')::numeric < 0
           or (p_observation->>'addedMinute')::numeric <> trunc((p_observation->>'addedMinute')::numeric)) then
     raise exception 'Invalid added minute';
