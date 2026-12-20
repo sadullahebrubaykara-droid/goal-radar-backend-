@@ -50,6 +50,7 @@ small{color:#a8b4be}
 <button type="button" onclick="run('/test/coverage/turkey?season=2026')">Anahtarı doğrula ve Türkiye lig kapsamını getir</button></section>
 <section>
 <button onclick="run('/health')">Sunucu kontrolü</button>
+<button onclick="run('/test/status')">Hesap / kota durumu</button>
 <button onclick="run('/test/coverage/turkey?season=2026')">Türkiye lig kapsamı</button>
 <button onclick="run('/test/live')">Canlı maçlar</button>
 <button onclick="run('/test/fixtures?date='+new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Istanbul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()))">Bugünün maçları</button>
@@ -85,6 +86,15 @@ app.use('/test', (req, res, next) => {
   next();
 });
 
+app.get('/test/status', async (_req, res) => {
+  try {
+    const status = await adapter.getStatus();
+    res.json({ ok: true, ...status });
+  } catch (error) {
+    res.status(502).json({ error: error.message, providerStatus: error.status || null });
+  }
+});
+
 app.get('/test/coverage/turkey', async (req, res) => {
   try {
     const season = Number(req.query.season || new Date().getUTCFullYear());
@@ -104,7 +114,7 @@ app.get('/test/coverage/turkey', async (req, res) => {
       }))
     });
   } catch (error) {
-    res.status(502).json({ error: error.message });
+    res.status(502).json({ error: error.message, providerStatus: error.status || null });
   }
 });
 
@@ -113,7 +123,7 @@ app.get('/test/live', async (_req, res) => {
     const matches = await adapter.getLiveFixtures();
     res.json({ count: matches.length, matches });
   } catch (error) {
-    res.status(502).json({ error: error.message });
+    res.status(502).json({ error: error.message, providerStatus: error.status || null });
   }
 });
 
@@ -132,7 +142,7 @@ app.get('/test/events/:fixtureId', async (req, res) => {
     const events = await adapter.getEvents(req.params.fixtureId);
     res.json({ fixtureId: req.params.fixtureId, count: events.length, events });
   } catch (error) {
-    res.status(502).json({ error: error.message });
+    res.status(502).json({ error: error.message, providerStatus: error.status || null });
   }
 });
 
@@ -141,7 +151,7 @@ app.get('/test/statistics/:fixtureId', async (req, res) => {
     const statistics = await adapter.getStatistics(req.params.fixtureId);
     res.json({ fixtureId: req.params.fixtureId, statistics });
   } catch (error) {
-    res.status(502).json({ error: error.message });
+    res.status(502).json({ error: error.message, providerStatus: error.status || null });
   }
 });
 
