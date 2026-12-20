@@ -259,10 +259,10 @@ function snapshotChunks(rows, size = 50) {
 
 function isRetryableSnapshotWriteError(error) {
   const message = String(error?.message || error || '').toLowerCase();
-  if (/supabase http 429|supabase http 4\\d\\d/.test(message)) return false;
+  if (/supabase http 429|supabase http 4\d\d/.test(message)) return false;
   return error?.name === 'AbortError' ||
     error?.name === 'TimeoutError' ||
-    /timeout|aborted|econnreset|eai_again|fetch failed|socket hang up|supabase http 5\\d\\d/.test(message);
+    /timeout|aborted|econnreset|eai_again|fetch failed|socket hang up|supabase http 5\d\d/.test(message);
 }
 
 async function retrySnapshotWrite(operation, options = {}) {
