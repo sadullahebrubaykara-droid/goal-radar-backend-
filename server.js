@@ -3012,6 +3012,24 @@ function mergeHalfTimeStats(existing, incoming) {
   return { stats: merged, changed };
 }
 
+function bindHalfTimeIdentity(fixture) {
+  if (!fixture || fixture.id == null) return false;
+  const key = String(fixture.id);
+  const home = teamMatchKey(fixture.home), away = teamMatchKey(fixture.away);
+  if (!home || !away) {
+    halfTimeIdentity.delete(key);
+    return false;
+  }
+  const previous = halfTimeIdentity.get(key);
+  if (previous && (previous.home !== home || previous.away !== away)) {
+    halfTimeScores.delete(fixture.id);
+    halfTimeGoals.delete(fixture.id);
+    halfTimeStats.delete(fixture.id);
+  }
+  halfTimeIdentity.set(key, { home, away });
+  return true;
+}
+
 function captureHalfTimeScore(matchId, homeScore, awayScore, half, fixture = null) {
   // The score is a valid halftime baseline only while the provider explicitly
   // reports the halftime break. Never infer it from the first 2H score.
@@ -3021,7 +3039,8 @@ function captureHalfTimeScore(matchId, homeScore, awayScore, half, fixture = nul
   if (!Number.isInteger(home) || !Number.isInteger(away) ||
       home < 0 || away < 0) return false;
 
-  if (fixture && teamMatchKey(fixture.home) && teamMatchKey(fixture.away)) halfTimeIdentity.set(String(matchId), { home: teamMatchKey(fixture.home), away: teamMatchKey(fixture.away) });
+  if (fixture) bindHalfTimeIdentity({ ...fixture, id: matchId });
+  else halfTimeIdentity.delete(String(matchId));
   const previous = halfTimeScores.get(matchId);
   if (previous && previous.home === home && previous.away === away) return false;
 
@@ -3934,7 +3953,7 @@ async function analyze(m, live) {
   // Refresh the baseline only while halftime is explicitly observed.
   // Cumulative second-half values must never be mistaken for HT statistics.
   if (half === 0 && teamMatchKey(m.home) && teamMatchKey(m.away)) {
-    halfTimeIdentity.set(String(m.id), { home: teamMatchKey(m.home), away: teamMatchKey(m.away) });
+    bindHalfTimeIdentity(m);
     const merged = mergeHalfTimeStats(
       halfTimeStats.get(m.id),
       summarizeMatchStats(sources, m)
@@ -6856,6 +6875,7 @@ module.exports = {
   halfTimeGoals,
   halfTimeStats,
   halfTimeIdentity,
+  bindHalfTimeIdentity,
   getValidatedHalfTimeState,
   resolvePredictions,
   isConfirmedFinishedResult,
