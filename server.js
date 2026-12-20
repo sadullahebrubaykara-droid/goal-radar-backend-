@@ -3,7 +3,7 @@
 const express = require('express');
 const cors = require('cors');
 const crypto = require('crypto');
-const { resolveClockTimestamp, applyEstimatedClock, unwrapLiveSnapshot } = require('./live-clock');
+const { resolveClockTimestamp, applyEstimatedClock, unwrapLiveSnapshot, extractClock } = require('./live-clock');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
@@ -1022,6 +1022,7 @@ function normalizeMatch(raw) {
     ''
   );
   const clock = raw.clock || {};
+  const extractedClock = extractClock(raw);
 
   const providerName = raw.__provider || 'pitchapi';
   const leagueId = pick(league?.id, competition?.id, raw.league_id, raw.competition_id, null);
@@ -1044,9 +1045,7 @@ function normalizeMatch(raw) {
     raw.scores?.away
   );
 
-  const parsed = parseClock(
-    pick(clock.minute, raw.minute, raw.elapsed, raw.matchElapsed, raw.elapsedTime, 0)
-  );
+  const parsed = parseClock(pick(extractedClock.minute, 0));
 
   return {
     id: String(id),
@@ -1071,6 +1070,7 @@ function normalizeMatch(raw) {
     addedMinute: Math.max(
       0,
       Number(pick(
+        extractedClock.added,
         clock.added,
         clock.added_minute,
         raw.added,
@@ -4515,13 +4515,8 @@ async function refreshLive() {
           summaryStatus,
           previous.status
         ));
-        const providerClockValue = pick(
-          live?.clock?.minute,
-          live?.minute,
-          live?.elapsed,
-          summary?.clock?.minute,
-          null
-        );
+        const providerClock = extractClock(live, summary);
+        const providerClockValue = providerClock.minute;
         const rawMinute = pick(providerClockValue, previous.minute);
         const parsed = parseClock(rawMinute);
 
@@ -4533,6 +4528,7 @@ async function refreshLive() {
             confirmedStarted || parsed.minute > 0,
           minute: Math.max(0, parsed.minute),
           addedMinute: Math.max(0, Number(pick(
+            providerClock.added,
             live?.clock?.added,
             live?.clock?.added_minute,
             live?.added,
