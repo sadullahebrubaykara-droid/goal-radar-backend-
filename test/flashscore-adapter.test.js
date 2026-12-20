@@ -445,3 +445,17 @@ test('sends the scraper API key only as a bearer authorization header', async ()
     global.fetch = originalFetch;
   }
 });
+
+test('labels adapter fetch time without claiming upstream update freshness', () => {
+  const match = require('../providers/flashscore').normalizeMatch({
+    id: 'freshness-check',
+    status: 'live',
+    home: { name: 'Home' },
+    away: { name: 'Away' }
+  });
+  assert.equal(typeof match.fetchedAt, 'string');
+  assert.equal(Number.isFinite(Date.parse(match.fetchedAt)), true);
+  assert.equal(Object.hasOwn(match, 'updatedAt'), false);
+  assert.equal(match.stale, true);
+  assert.equal(match.backupOnly, true);
+});
