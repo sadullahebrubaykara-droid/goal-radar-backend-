@@ -1202,7 +1202,18 @@ function currentHalf(m, live) {
     p === 'period1'
   ) return 1;
 
-  if (m.minute >= 46) return 2;
+  // Some feeds keep the base clock at 44/45 while exposing stoppage
+  // time separately (for example 44 + 17). Classify using elapsed match
+  // time so a long/incorrectly carried added-time value cannot strand the
+  // fixture in the first-half bucket. Explicit period/status above remains
+  // authoritative when supplied.
+  const minute = Number(m.minute);
+  const addedMinute = Number(m.addedMinute || 0);
+  const elapsedMinute = Number.isFinite(minute) && Number.isFinite(addedMinute)
+    ? minute + Math.max(0, addedMinute)
+    : minute;
+
+  if (elapsedMinute >= 46) return 2;
 
   return 1;
 }
