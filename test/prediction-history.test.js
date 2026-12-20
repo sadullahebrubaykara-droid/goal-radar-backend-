@@ -258,6 +258,38 @@ test('iptal edilmiş maç sonuç geçmişine veya tamamlanan maçlara eklenmez',
   assert.equal(row.outcome, null);
 });
 
+test('iptal edilen maçın devre arası önbelleği ve takım kimliği temizlenir', () => {
+  const {
+    finishMatch,
+    halfTimeScores,
+    halfTimeGoals,
+    halfTimeStats,
+    halfTimeIdentity
+  } = require('../server');
+  resetHistory();
+  const id = 'canceled-halftime-cache-cleanup';
+
+  halfTimeScores.set(id, { home: 1, away: 0, total: 1 });
+  halfTimeGoals.set(id, 1);
+  halfTimeStats.set(id, { xg: 0.8, shots: 7 });
+  halfTimeIdentity.set(id, { home: 'evsahibi', away: 'deplasman' });
+
+  const returned = finishMatch({
+    id,
+    home: 'Ev Sahibi',
+    away: 'Deplasman',
+    homeScore: 1,
+    awayScore: 0,
+    status: 'postponed'
+  });
+
+  assert.equal(returned, false);
+  assert.equal(halfTimeScores.has(id), false);
+  assert.equal(halfTimeGoals.has(id), false);
+  assert.equal(halfTimeStats.has(id), false);
+  assert.equal(halfTimeIdentity.has(id), false);
+});
+
 test('iptal edilen maçın final skoru kalan maç tahminini çözümlemez', () => {
   const { reconcilePredictionsWithResults } = require('../server');
   resetHistory();
