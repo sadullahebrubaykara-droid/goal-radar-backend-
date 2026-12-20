@@ -101,5 +101,5 @@ create index if not exists goal_radar_result_write_queue_due_idx
   on public.goal_radar_result_write_queue (next_attempt_at asc);
 
 alter table public.goal_radar_result_write_queue enable row level security;
-revoke all on table public.goal_radar_result_write_queue from anon, authenticated;
+revoke all on table public.goal_radar_result_write_queue from public, anon, authenticated;
 grant select, insert, update, delete on table public.goal_radar_result_write_queue to service_role;
