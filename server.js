@@ -6410,6 +6410,7 @@ module.exports = {
   currentHalf,
   hasReliableHalfTimeBoundary,
   halfStats,
+  marketStatsForHalf,
   predict,
   predictRemainingMatch,
   combineMatchStats,
