@@ -140,7 +140,12 @@ function normalizeIncidents(payload) {
     ? root
     : (root?.summary || root?.periods || []);
   const rows = periods.flatMap(period =>
-    Array.isArray(period?.incidents) ? period.incidents : []
+    Array.isArray(period?.incidents)
+      ? period.incidents.map(event => ({
+          ...event,
+          period: event.period || period.period || null
+        }))
+      : []
   );
 
   // Also accept a direct incident list without a period wrapper.
@@ -156,6 +161,9 @@ function normalizeIncidents(payload) {
       minute: parseMinute(rawMinute),
       minuteLabel: formatMinuteLabel(rawMinute),
       type: String(event.type || '').toLowerCase(),
+      reason: event.reason ? String(event.reason) : null,
+      description: event.description ? String(event.description) : null,
+      period: event.period ? String(event.period) : null,
       player: event.player?.name || null,
       assist: event.assist_player?.name || null,
       homeScore: asNumber(event.home_score),
