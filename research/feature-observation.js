@@ -70,7 +70,8 @@ function buildFeatureProvenance(features = {}, sources = []) {
     const updatedAt = typeof match?.updatedAt === 'string' &&
       Number.isFinite(Date.parse(match.updatedAt))
       ? new Date(Date.parse(match.updatedAt)).toISOString() : null;
-    const statsAgeMs = Number.isFinite(Number(match?.statsAgeMs)) && Number(match.statsAgeMs) >= 0
+    const statsAgeMs = match?.statsAgeMs != null &&
+      Number.isFinite(Number(match.statsAgeMs)) && Number(match.statsAgeMs) >= 0
       ? Number(match.statsAgeMs) : null;
     provenance[key] = match ? {
       provider: typeof match.provider === 'string' ? match.provider : null,
