@@ -1,6 +1,7 @@
 'use strict';
 
 const {
+  MODEL_VERSION,
   estimateHistoricalGoalProbability,
   buildExcludedMatchIds,
   minuteBucket,
@@ -176,7 +177,7 @@ function walkForwardHistoricalBacktest({
 
   return {
     available: true,
-    modelVersion: 'historical-minute-score-v1',
+    modelVersion: MODEL_VERSION,
     evaluationMode: 'strict_chronological_walk_forward',
     targetObservationCount: targets.length,
     distinctTargetMatches: new Set(targets.map(row => String(row.matchId))).size,
@@ -184,7 +185,7 @@ function walkForwardHistoricalBacktest({
     notes: [
       'Her hedef tahmin yalnızca kendisinden önce sonucu kesinleşmiş maçları kullanır.',
       'Hedef maç kendi eğitim örnekleminden çıkarılır.',
-      'Aynı maçın aynı pazar/dakika dilimi/skor farkındaki tekrarları tek değerlendirme gözlemine indirilir.',
+      'Aynı maçın aynı pazar/dakika dilimi/tam skor durumundaki tekrarları tek değerlendirme gözlemine indirilir.',
       'Farklı dakika dilimlerindeki aynı maç gözlemleri ilişkili olabilir; güven aralıkları maç kümeli bootstrap ile ayrıca hesaplanmalıdır.'
     ]
   };
