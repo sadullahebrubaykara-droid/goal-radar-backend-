@@ -3139,10 +3139,17 @@ function totalGoals(m) {
   return home + away;
 }
 
+function isConfirmedFinishedFixture(match) {
+  // Normalized provider fixtures use id; persisted result rows use matchId.
+  // Accept either identity shape, but still require an explicit FINISHED status.
+  return Boolean(match?.matchId || match?.id) &&
+    FINISHED.some(status => squash(match.status) === squash(status));
+}
+
 function isRecoverableUnscorableFinishedMatch(match) {
   // Keep only explicitly finished fixtures whose final score is not yet valid.
   // Canceled/postponed fixtures must never be retained as pending results.
-  return isConfirmedFinishedResult(match) && totalGoals(match) === null;
+  return isConfirmedFinishedFixture(match) && totalGoals(match) === null;
 }
 
 
@@ -4490,7 +4497,7 @@ function findLivePrimaryAliasMatch(candidates, normalized) {
 }
 
 function findPendingFinalScoreAliasMatch(candidates, normalized) {
-  if (!isConfirmedFinishedResult(normalized) || totalGoals(normalized) === null) return null;
+  if (!isConfirmedFinishedFixture(normalized) || totalGoals(normalized) === null) return null;
   return findBackupFixtureMatch(
     candidates.filter(candidate =>
       !candidate.backupOnly &&
