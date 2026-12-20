@@ -33,14 +33,19 @@ function formatMinuteLabel(value) {
 }
 
 function normalizeStatus(raw) {
+  // The pinned upstream scraper uses numeric status buckets:
+  // 1 = scheduled, 2 = live, 3 = finished.
+  if (raw === 1 || raw === '1') return 'scheduled';
+  if (raw === 2 || raw === '2') return 'live';
+  if (raw === 3 || raw === '3') return 'finished';
+
   const value = String(raw || '').toLowerCase();
   if (/finished|complete|ended|full.?time/.test(value)) return 'finished';
   if (/half.?time|\bht\b|break/.test(value)) return 'halftime';
-  if (/live|in.?play|playing|1h|2h|extra.?time|penalt/.test(value)) return 'live';
+  if (/live|in.?play|playing|1st.?half|2nd.?half|1h|2h|extra.?time|penalt/.test(value)) return 'live';
   if (/postpon|cancel|abandon|suspend/.test(value)) return 'postponed';
   return 'scheduled';
 }
-
 function flattenMatches(payload) {
   const root = payload?.data ?? payload;
   if (Array.isArray(root)) return root;
