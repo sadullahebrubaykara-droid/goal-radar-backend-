@@ -3597,8 +3597,9 @@ function normalizeGoalApiStats(payload, match, requestedHalf = 0) {
   const homeId = String(match.providerTeamIds?.goal?.home || '');
   const awayId = String(match.providerTeamIds?.goal?.away || '');
 
-  const matchData = payload?.match || payload || {};
+  const matchData = payload?.match || payload?.fixture || payload || {};
   const fullTime = matchData.fullTime || matchData.full_time ||
+    matchData.statistics || matchData.stats || matchData.items ||
     payload?.fullTime || payload?.full_time;
   const firstHalf = matchData.firstHalf || matchData.first_half ||
     payload?.firstHalf || payload?.first_half;
@@ -3609,24 +3610,31 @@ function normalizeGoalApiStats(payload, match, requestedHalf = 0) {
     const output = [];
     if (!Array.isArray(list)) return output;
     for (const stat of list) {
+      if (!stat || typeof stat !== 'object') continue;
       const typeLabels = stat.type && typeof stat.type === 'object'
         ? [stat.type.key, stat.type.name, stat.type.label, stat.type.type]
         : [stat.type];
       const labelCandidates = [
-        stat.key, stat.stat_name, ...typeLabels, stat.name, stat.label
+        stat.key, stat.stat_name, stat.statName, ...typeLabels,
+        stat.name, stat.label, stat.statistic
       ].filter(value => value != null);
       const label = labelCandidates.find(candidate =>
         Object.values(STAT_NAMES).some(aliases =>
           aliases.includes(squash(candidate))
         )
       ) || labelCandidates[0] || null;
+      const values = stat.values || stat.value || stat.teams || stat.data || {};
       const homeValue = pick(
         stat.home?.value, stat.home?.total, stat.home,
-        stat.homeValue, stat.home_value
+        stat.homeValue, stat.home_value,
+        values.home?.value, values.home?.total, values.home,
+        values.homeValue, values.home_value
       );
       const awayValue = pick(
         stat.away?.value, stat.away?.total, stat.away,
-        stat.awayValue, stat.away_value
+        stat.awayValue, stat.away_value,
+        values.away?.value, values.away?.total, values.away,
+        values.awayValue, values.away_value
       );
       if (label == null) continue;
       if (homeValue != null) output.push({ key: String(label), value: homeValue, side: 'home' });
