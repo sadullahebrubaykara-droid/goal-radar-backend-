@@ -75,3 +75,28 @@ test('zero added minutes are not exposed as a +0 stoppage label', () => {
   assert.equal(Object.hasOwn(events[0], 'addedMinute'), false);
   assert.equal(events[0].minute_added, 0);
 });
+
+
+test('PitchAPI substitution preserves both outgoing and incoming players', () => {
+  const events = normalizeMatchEvents({
+    data: { events: [{
+      event_type: 'Substitution',
+      minute: 72,
+      minute_added: 0,
+      team_id: 't_home',
+      player: { id: 'p_out', name: 'Outgoing Player' },
+      sub_in_player: { id: 'p_in', name: 'Incoming Player' }
+    }] }
+  }, {
+    provider: 'pitchapi',
+    home: 'Home FC',
+    away: 'Away FC',
+    providerTeamIds: { pitchapi: { home: 't_home', away: 't_away' } }
+  });
+
+  assert.equal(events.length, 1);
+  assert.equal(events[0].type, 'Substitution');
+  assert.equal(events[0].player.name, 'Outgoing Player');
+  assert.equal(events[0].subInPlayer.name, 'Incoming Player');
+  assert.equal(Object.hasOwn(events[0], 'addedMinute'), false);
+});
