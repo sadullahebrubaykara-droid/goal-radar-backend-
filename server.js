@@ -11,6 +11,7 @@ const { createDurableResultQueue } = require('./durable-result-queue');
 const { createConcurrencyLimiter } = require('./snapshot-write-limiter');
 const { createBoundedRetryQueue } = require('./snapshot-write-recovery');
 const { runSerializedBatch } = require('./snapshot-write-serialization');
+const { createGracefulShutdown } = require('./graceful-shutdown');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
@@ -6793,9 +6794,18 @@ app.get(['/', '/dashboard'], (req, res) => {
   res.type('html').send(PAGE);
 });
 
+let shutdownRequested = false;
+let httpServer = null;
+const refreshTimers = new Set();
+const activeRefreshTasks = new Set();
+
 async function runLoop(task, interval, label) {
+  if (shutdownRequested) return;
+
+  const activeTask = Promise.resolve().then(task);
+  activeRefreshTasks.add(activeTask);
   try {
-    await task();
+    await activeTask;
   } catch (error) {
     state.apiError = error.message;
 
@@ -6809,15 +6819,56 @@ async function runLoop(task, interval, label) {
 
     console.error(`${label}:`, error.message);
   } finally {
-    setTimeout(
-      () => runLoop(task, interval, label),
-      interval
-    ).unref();
+    activeRefreshTasks.delete(activeTask);
+    if (!shutdownRequested) {
+      const timer = setTimeout(() => {
+        refreshTimers.delete(timer);
+        void runLoop(task, interval, label);
+      }, interval);
+      refreshTimers.add(timer);
+      timer.unref();
+    }
+  }
+}
+
+const gracefulShutdown = createGracefulShutdown({
+  timeoutMs: 10000,
+  stopScheduling: () => {
+    shutdownRequested = true;
+    for (const timer of refreshTimers) clearTimeout(timer);
+    refreshTimers.clear();
+  },
+  closeServer: () => new Promise((resolve, reject) => {
+    if (!httpServer || !httpServer.listening) return resolve();
+    httpServer.close(error => error ? reject(error) : resolve());
+  }),
+  waitForActiveTasks: async () => {
+    while (activeRefreshTasks.size) {
+      await Promise.allSettled([...activeRefreshTasks]);
+    }
+    await Promise.allSettled([...snapshotWriteChains.values()]);
+  },
+  flushPendingWrites: async () => {
+    await flushPendingSnapshotRecovery();
+    await Promise.allSettled([...snapshotWriteChains.values()]);
+  },
+  getPendingCount: () =>
+    snapshotRecoveryQueue.stats().pending + snapshotWriteChains.size
+});
+
+async function handleShutdown(signal) {
+  console.log(`${signal} alındı; yeni yenilemeler durduruluyor ve bekleyen snapshot yazıları boşaltılıyor.`);
+  const result = await gracefulShutdown.shutdown();
+  if (result.completed) {
+    console.log('Kontrollü kapanış tamamlandı; bekleyen snapshot yazısı yok.');
+  } else {
+    console.warn('Kontrollü kapanış süresi doldu veya kuyruk boşaltılamadı:', JSON.stringify(result));
+    process.exitCode = 1;
   }
 }
 
 async function start() {
-  app.listen(PORT, () => {
+  httpServer = app.listen(PORT, () => {
     console.log(`Goal Radar listening on ${PORT}`);
   });
 
@@ -6829,6 +6880,11 @@ async function start() {
   await runLoop(refreshFixtures, FIXTURE_MS, 'fixtures');
   await runLoop(refreshLive, LIVE_MS, 'live');
   await runLoop(refreshPreMatch, PREMATCH_MS, 'prematch');
+}
+
+if (require.main === module) {
+  process.once('SIGTERM', () => { void handleShutdown('SIGTERM'); });
+  process.once('SIGINT', () => { void handleShutdown('SIGINT'); });
 }
 
 if (require.main === module) {
