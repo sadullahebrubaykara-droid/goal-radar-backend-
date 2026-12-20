@@ -118,7 +118,7 @@ The prototype:
 - Requires an explicit forecast `asOf` timestamp and excludes observations whose forecast or resolution occurred at/after that time.
 - Excludes the target match from its own reference sample.
 - Deduplicates repeated snapshots to one observation per match and context, choosing the observation closest to the queried minute.
-- Falls back from league + minute bucket + score difference to broader minute/market groups.
+- Uses exact home/away score state at the league + minute-bucket level, then exact score state across leagues; if sample size remains insufficient, falls back to broader minute and market-period groups. It never treats 0-0 and 1-1 as the same context merely because their score difference is equal.
 - Applies a caller-supplied shrinkage strength and minimum distinct-match count; neither parameter has an unvalidated default.
 - Returns no probability when the chosen sample does not meet the caller's minimum.
 
@@ -134,7 +134,7 @@ For every eligible target observation, it:
 - Uses the target forecast's creation time as `asOf`.
 - Trains only on observations whose outcomes were resolved strictly before that time.
 - Excludes every observation from the target match.
-- Deduplicates repeated target snapshots in the same match / market / minute bucket / score-difference context.
+- Deduplicates repeated target snapshots in the same match / market / minute bucket / exact home-away score context.
 - Reports forecast count, distinct match count, abstentions, coverage, Brier score, log loss, observed rate, mean predicted probability, and calibration gap by market and minute bucket.
 - Explicitly warns that observations from different minute buckets in the same match remain correlated; confidence intervals require match-clustered resampling.
 
@@ -267,3 +267,10 @@ The queue uses a per-write random revision token and a 90-second database lease 
 
 Do not enable the Render flag before the table exists: result persistence intentionally reports
 an error rather than silently falling back to a non-durable queue.
+
+
+## Exact-score context refinement (2026-12-20)
+
+The shadow historical baseline now distinguishes the full home/away score state, not only the goal difference. For example, 0-0 and 1-1 are separate contexts. The hierarchy first attempts league + minute bucket + exact score, then minute bucket + exact score; broader minute and market-period fallbacks are used only when the configured distinct-match minimum is not met. The backtest target deduplication uses the same exact-score context and reports model version `historical-minute-exact-score-v2`.
+
+Regression tests cover equal-goal-difference score states, separate evaluation targets, and abstention when the minimum distinct-match sample is unavailable. The latest PR-head CI run (2026-12-20, commit `5e9a6a8`) passed JavaScript syntax/backend tests and disposable PostgreSQL migration/integration tests. This remains research-only: no production rollout or live prediction changes.
