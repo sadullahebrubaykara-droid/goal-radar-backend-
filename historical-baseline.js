@@ -92,17 +92,18 @@ function estimateHistoricalGoalProbability({
   for (const row of observations) {
     if (!row || row.predictionType !== predictionType ||
         typeof row.outcome !== 'boolean' ||
-        row.resolved !== true ||
         row.matchId == null ||
         (targetMatchId != null && String(row.matchId) === targetMatchId)) continue;
 
     const createdAtMs = timestamp(row.createdAt);
     const resolvedAtMs = timestamp(row.resolvedAt);
+    const hasResolvedEvidence = row.resolved === true ||
+      (typeof row.outcome === 'boolean' && resolvedAtMs != null);
     const minute = finiteNumber(row.minute);
     const bucket = minuteBucket(row.minute, row.addedMinute ?? 0);
     const scoreDiff = parseScoreDiff(row.score);
-    if (createdAtMs == null || resolvedAtMs == null ||
-        createdAtMs >= asOfMs || resolvedAtMs >= asOfMs ||
+    if (!hasResolvedEvidence || createdAtMs == null || resolvedAtMs == null ||
+        resolvedAtMs < createdAtMs || createdAtMs >= asOfMs || resolvedAtMs >= asOfMs ||
         minute == null || bucket == null || scoreDiff == null) continue;
 
     eligible.push({
