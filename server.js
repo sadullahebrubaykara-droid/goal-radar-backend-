@@ -223,9 +223,42 @@ function snapshotFromDatabase(row) {
 }
 
 const snapshotWriteChains = new Map();
+let snapshotBatchCollector = null;
+
+function snapshotChunks(rows, size = 50) {
+  const chunks = [];
+  for (let index = 0; index < rows.length; index += size) {
+    chunks.push(rows.slice(index, index + size));
+  }
+  return chunks;
+}
+
+async function persistSnapshotBatch(rows) {
+  if (!supabaseConfigured() || !rows.length) return;
+  for (const chunk of snapshotChunks(rows, 50)) {
+    try {
+      await supabaseRequest(
+        'goal_radar_prediction_snapshots?on_conflict=id',
+        {
+          method: 'POST',
+          body: chunk.map(snapshotToDatabase),
+          prefer: 'resolution=merge-duplicates,return=minimal'
+        }
+      );
+      providerStatus.snapshotWrites += chunk.length;
+    } catch (error) {
+      providerStatus.snapshotWriteErrors += chunk.length;
+      console.warn('Toplu tahmin Supabase kaydı başarısız:', error.message);
+    }
+  }
+}
 
 function persistSnapshot(row) {
   if (!supabaseConfigured()) return Promise.resolve();
+  if (snapshotBatchCollector) {
+    snapshotBatchCollector.set(row.id, row);
+    return Promise.resolve();
+  }
 
   // Aynı tahmin satırının ilk kaydı ve sonuç güncellemesi,
   // ağ gecikmesi nedeniyle ters sırada veritabanına yazılmamalı.
@@ -337,9 +370,16 @@ async function restorePersistentState() {
     }
 
     // Reconcile forecasts after restoring both snapshots and completed results.
-    // finishMatch skips duplicate terminal responses, which otherwise leaves
-    // restored snapshots unresolved when the result was saved before restart.
-    reconcilePredictionsWithResults(resultHistory);
+    // Collect the resulting updates and persist them in bounded batches instead
+    // of firing hundreds of simultaneous single-row requests at Supabase.
+    const reconciliationWrites = new Map();
+    snapshotBatchCollector = reconciliationWrites;
+    try {
+      reconcilePredictionsWithResults(resultHistory);
+    } finally {
+      snapshotBatchCollector = null;
+    }
+    await persistSnapshotBatch([...reconciliationWrites.values()]);
     await Promise.all([...snapshotWriteChains.values()]);
 
     if (Array.isArray(devices)) {
