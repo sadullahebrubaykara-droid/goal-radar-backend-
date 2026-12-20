@@ -216,3 +216,17 @@ test('records separate first- and second-half feature vectors used by the live m
   assert.equal(result.observation.forecastInputs.secondHalf.possession, null);
   assert.equal(result.observation.features.xg, 1.25);
 });
+
+test('accepts numeric strings but rejects boolean feature metrics', () => {
+  const input = validInput();
+  input.match.minute = '63';
+  input.match.homeScore = '1';
+  input.features.xg = true;
+  input.features.shotsOnTarget = '4';
+  const result = buildFeatureObservation(input);
+  assert.equal(result.available, true);
+  assert.equal(result.observation.minute, 63);
+  assert.equal(result.observation.homeScore, 1);
+  assert.equal(result.observation.features.xg, null);
+  assert.equal(result.observation.features.shotsOnTarget, 4);
+});
