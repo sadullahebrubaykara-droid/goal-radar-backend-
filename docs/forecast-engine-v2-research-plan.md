@@ -263,10 +263,7 @@ disabled by default so existing production behavior is unchanged until the SQL i
 4. Deploy the reviewed backend change. The server will persist a result payload before trying
    the final-results upsert, then retry due rows after refresh cycles and process restarts.
 
-The queue uses a per-write random revision token. A late completion for an older result cannot
-delete or reschedule a newer queued result for the same match. Failed writes remain in Postgres
-with exponential retry scheduling (30s, 60s, 120s ... capped at 5m). The result upsert remains
-idempotent on `match_id`.
+The queue uses a per-write random revision token and a 90-second database lease claimed with a conditional revision update. Concurrent Render instances cannot claim the same revision; expired leases become eligible again after a process crash. A late completion for an older result cannot delete or reschedule a newer queued result for the same match. Failed writes remain in Postgres with exponential retry scheduling (30s, 60s, 120s ... capped at 5m). The result upsert remains idempotent on `match_id`.
 
 Do not enable the Render flag before the table exists: result persistence intentionally reports
 an error rather than silently falling back to a non-durable queue.
