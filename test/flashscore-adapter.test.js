@@ -391,3 +391,57 @@ test('does not merge fixtures when the source IDs differ even if team names matc
   });
   assert.equal(matches.length, 2);
 });
+
+test('does not cache failed scraper responses', async () => {
+  const originalFetch = global.fetch;
+  let calls = 0;
+  global.fetch = async () => {
+    calls += 1;
+    if (calls === 1) {
+      return {
+        ok: false,
+        status: 401,
+        headers: { get: () => null }
+      };
+    }
+    return {
+      ok: true,
+      json: async () => ({ periods: [] })
+    };
+  };
+
+  try {
+    const adapter = createFlashscoreAdapter({
+      baseUrl: 'https://scraper.example.test',
+      apiKey: 'test-key',
+      cacheMs: 60000
+    });
+    await assert.rejects(adapter.getStatistics('match-a'), /HTTP 401/);
+    assert.equal(await adapter.getStatistics('match-a'), null);
+    assert.equal(calls, 2, 'successful retry must perform a fresh request');
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('sends the scraper API key only as a bearer authorization header', async () => {
+  const originalFetch = global.fetch;
+  let request;
+  global.fetch = async (_url, options) => {
+    request = options;
+    return { ok: true, json: async () => ({ periods: [] }) };
+  };
+
+  try {
+    const adapter = createFlashscoreAdapter({
+      baseUrl: 'https://scraper.example.test',
+      apiKey: 'private-test-key',
+      cacheMs: 0
+    });
+    await adapter.getStatistics('match-a');
+    assert.equal(request.headers.Authorization, 'Bearer private-test-key');
+    assert.equal(request.headers['X-API-Key'], undefined);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
