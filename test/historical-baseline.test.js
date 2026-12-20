@@ -310,9 +310,11 @@ test('interval NextGoal baseline measures goals only between paired time snapsho
     results.push({ matchId, status: 'finished' });
     rows.push(
       observation(matchId, true, {
+        predictionType: 'remaining_match',
         minute: 30, addedMinute: 0, score: '0-0', goalsSoFar: 0
       }),
       observation(matchId, true, {
+        predictionType: 'remaining_match',
         minute: 40, addedMinute: 0, score: scored ? '1-0' : '0-0',
         goalsSoFar: scored ? 1 : 0,
         createdAt: '2026-12-20T10:05:00.000Z'
