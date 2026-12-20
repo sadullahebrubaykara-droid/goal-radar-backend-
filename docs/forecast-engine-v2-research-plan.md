@@ -126,6 +126,20 @@ The current archive has only 18 distinct matches with first-half resolved foreca
 
 CI run 479 passed JavaScript syntax checks and the complete backend test suite. Production smoke was skipped because this is a research-only branch.
 
+## Walk-forward evaluation prototype status (2026-12-20)
+
+A standalone evaluator now exists at `historical-backtest.js`. It is research-only and is not imported by the production server.
+
+For every eligible target observation, it:
+- Uses the target forecast's creation time as `asOf`.
+- Trains only on observations whose outcomes were resolved strictly before that time.
+- Excludes every observation from the target match.
+- Deduplicates repeated target snapshots in the same match / market / minute bucket / score-difference context.
+- Reports forecast count, distinct match count, abstentions, coverage, Brier score, log loss, observed rate, mean predicted probability, and calibration gap by market and minute bucket.
+- Explicitly warns that observations from different minute buckets in the same match remain correlated; confidence intervals require match-clustered resampling.
+
+The latest research-branch CI run passed JavaScript syntax checks and the full backend test suite. Production smoke was skipped because the PR remains a draft and is not deployed.
+
 ## Data collection prerequisite
 
 The current historical data cannot reconstruct old in-play feature states. Starting with a future capture window, persist the live statistics already fetched by the backend alongside each forecast (or in a linked observation table). Reuse existing provider responses; do not add provider calls or increase API spend just for research.
