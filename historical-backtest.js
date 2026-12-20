@@ -33,7 +33,20 @@ function dedupeEvaluationTargets(rows) {
 function summarize(items) {
   const forecasts = items.filter(item => item.probability != null);
   const count = forecasts.length;
-  const distinctMatches = new Set(forecasts.map(item => String(item.matchId))).size;
+  const byMatch = new Map();
+  for (const item of forecasts) {
+    const key = String(item.matchId);
+    const group = byMatch.get(key) || { probability: 0, outcome: 0, count: 0 };
+    group.probability += item.probability / 100;
+    group.outcome += item.outcome ? 1 : 0;
+    group.count += 1;
+    byMatch.set(key, group);
+  }
+  const matchAverages = [...byMatch.values()].map(group => ({
+    probability: group.probability / group.count,
+    outcome: group.outcome / group.count
+  }));
+  const distinctMatches = matchAverages.length;
   if (!count) {
     return {
       forecastCount: 0,
@@ -48,27 +61,30 @@ function summarize(items) {
     };
   }
 
+  // Each match contributes exactly one equal-weighted evaluation unit.
+  // Repeated snapshots can improve within-match averaging, but cannot
+  // increase that match's weight in the headline metrics.
   let brier = 0;
   let logLoss = 0;
   let successes = 0;
   let predicted = 0;
-  for (const item of forecasts) {
-    const p = Math.max(1e-6, Math.min(1 - 1e-6, item.probability / 100));
-    const outcome = item.outcome ? 1 : 0;
+  for (const item of matchAverages) {
+    const p = Math.max(1e-6, Math.min(1 - 1e-6, item.probability));
+    const outcome = item.outcome;
     brier += (p - outcome) ** 2;
     logLoss -= outcome * Math.log(p) + (1 - outcome) * Math.log(1 - p);
     successes += outcome;
     predicted += p;
   }
-  const observedRate = successes / count;
-  const meanPredictedProbability = predicted / count;
+  const observedRate = successes / distinctMatches;
+  const meanPredictedProbability = predicted / distinctMatches;
   return {
     forecastCount: count,
     distinctMatches,
     abstentions: items.length - count,
     coverage: items.length ? count / items.length : 0,
-    brierScore: brier / count,
-    logLoss: logLoss / count,
+    brierScore: brier / distinctMatches,
+    logLoss: logLoss / distinctMatches,
     observedRate,
     meanPredictedProbability,
     calibrationGap: Math.abs(observedRate - meanPredictedProbability)
