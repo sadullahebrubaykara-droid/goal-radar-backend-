@@ -43,7 +43,10 @@ test('yedek sağlayıcı analizinde istatistik kaynakları korunur ve eski veri 
     true,
     fresh.statisticsProvenance
   );
-  assert.deepEqual(retained.statisticsProvenance, provenance);
+  assert.deepEqual(retained.statisticsProvenance, {
+    ...provenance,
+    xg: { ...provenance.xg, stale: true }
+  });
   assert.equal(retained.statisticsStale, true);
   assert.equal(retained.statisticsProvenance.xg.provider, 'sportapi');
   assert.equal(retained.statisticsProvenance.xg.stale, true);
