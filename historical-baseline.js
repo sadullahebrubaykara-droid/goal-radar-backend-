@@ -103,14 +103,14 @@ function estimateHistoricalGoalProbability({
     ? null
     : targetMinute + targetAddedMinute;
   const targetBucket = minuteBucket(targetMinute, query.addedMinute ?? 0);
-  const targetScoreDiff = parseScoreDiff(query.score ?? query);
+  const targetScore = parseScoreState(query.score ?? query);
   const predictionType = String(query.predictionType || '');
   const targetMatchId = query.matchId == null ? null : String(query.matchId);
   const targetLeague = String(query.league || '').trim().toLowerCase();
 
   if (targetMinute == null || targetMinute < 0 || targetAddedMinute == null ||
       targetAddedMinute < 0 || targetBucket == null ||
-      targetScoreDiff == null || !predictionType ||
+      targetScore == null || !predictionType ||
       minDistinctMatches == null || !Number.isFinite(Number(minDistinctMatches)) ||
       Number(minDistinctMatches) < 1 || priorStrength == null ||
       !Number.isFinite(Number(priorStrength)) || Number(priorStrength) < 0) {
@@ -132,17 +132,17 @@ function estimateHistoricalGoalProbability({
     const hasResolvedEvidence = row.resolved === true;
     const minute = finiteNumber(row.minute);
     const bucket = minuteBucket(row.minute, row.addedMinute ?? 0);
-    const scoreDiff = parseScoreDiff(row.score);
+    const scoreState = parseScoreState(row.score);
     if (!hasResolvedEvidence || createdAtMs == null || resolvedAtMs == null ||
         resolvedAtMs < createdAtMs || createdAtMs >= asOfMs || resolvedAtMs >= asOfMs ||
-        minute == null || bucket == null || scoreDiff == null) continue;
+        minute == null || bucket == null || scoreState == null) continue;
 
     eligible.push({
       ...row,
       matchId: String(row.matchId),
       minute,
       bucket,
-      scoreDiff,
+      scoreState,
       leagueKey: String(row.league || '').trim().toLowerCase(),
       createdAtMs
     });
@@ -160,7 +160,8 @@ function estimateHistoricalGoalProbability({
     {
       specificity: 'league_minute_score',
       rows: eligible.filter(row => targetLeague && row.leagueKey === targetLeague &&
-        row.bucket === targetBucket && row.scoreDiff === targetScoreDiff)
+        row.bucket === targetBucket && row.scoreState.home === targetScore.home &&
+        row.scoreState.away === targetScore.away)
     },
     {
       specificity: 'minute_score',
@@ -210,5 +211,6 @@ module.exports = {
   buildExcludedMatchIds,
   estimateHistoricalGoalProbability,
   minuteBucket,
-  parseScoreDiff
+  parseScoreDiff,
+  parseScoreState
 };
