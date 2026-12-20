@@ -107,8 +107,17 @@ function createLiveObservationWriter({ rpc, maxKeys = 5000 } = {}) {
     return promise;
   }
 
+  async function waitForIdle() {
+    // Drain every write already in progress. A changed payload may enqueue its
+    // successor after the previous promise settles, so re-check until empty.
+    while (inFlight.size) {
+      await Promise.allSettled([...inFlight.values()].map(entry => entry.promise));
+    }
+  }
+
   return {
     persist,
+    waitForIdle,
     get cachedKeyCount() { return persistedHashes.size; },
     get inFlightCount() { return inFlight.size; }
   };
