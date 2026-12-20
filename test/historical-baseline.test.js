@@ -74,7 +74,8 @@ test('future outcomes and the target match are excluded to prevent leakage', () 
       league: 'Test League',
       asOf: AS_OF
     },
-    minDistinctMatches: 2
+    minDistinctMatches: 2,
+    priorStrength: 20
   });
 
   assert.equal(result.available, false);
@@ -118,7 +119,8 @@ test('sparse history never publishes a percentage', () => {
       league: 'Test League',
       asOf: AS_OF
     },
-    minDistinctMatches: 25
+    minDistinctMatches: 25,
+    priorStrength: 20
   });
 
   assert.equal(result.available, false);
