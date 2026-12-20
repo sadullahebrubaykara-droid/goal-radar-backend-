@@ -999,6 +999,9 @@ test('44+17 gibi taşınmış canlı saat ikinci yarı görünümüne ilerletili
   const immediate = applyEstimatedClock(base, Date.parse('2026-12-20T12:00:00.000Z'));
   assert.equal(immediate.minute, 61);
   assert.equal(immediate.addedMinute, 0);
+  // The analysis receives the original provider period too. It can remain
+  // stale at first_half even after the visible clock has been normalized.
+  assert.equal(currentHalf(immediate, { clock: { period: 'first_half' } }), 2);
 
   const withoutAnchor = applyEstimatedClock({
     live: true, status: 'started', minute: 44, addedMinute: 17
