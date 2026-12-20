@@ -969,6 +969,78 @@ test('ilk yarı uzatma dakikalarında kalan süre hesaplanır', () => {
   assert.equal(prediction.remainingMinutes, 2);
 });
 
+test('devre arası baseline ile ikinci yarı kümülatif istatistik farkı hesaplanır', () => {
+  const { marketStatsForHalf, halfTimeStats } = require('../server');
+  const m = match('second-half-baseline-delta');
+  const previous = halfTimeStats.get(m.id);
+  halfTimeStats.set(m.id, {
+    shots: 10, shotsHome: 6, shotsAway: 4,
+    xg: 1, xgHome: 0.6, xgAway: 0.4,
+    possessionHome: 58, possessionAway: 42
+  });
+
+  try {
+    const result = marketStatsForHalf([{
+      stats: [
+        { key: 'total_shots', home: 18, away: 12 },
+        { key: 'xg', home: 1.4, away: 0.8 },
+        { key: 'possession', home: 63, away: 37 }
+      ]
+    }], m, 2);
+
+    assert.equal(result.shots, 20);
+    assert.equal(result.shotsHome, 12);
+    assert.equal(result.shotsAway, 8);
+    assert.ok(Math.abs(result.xg - 1.2) < 1e-9);
+    assert.ok(Math.abs(result.xgHome - 0.8) < 1e-9);
+    assert.ok(Math.abs(result.xgAway - 0.4) < 1e-9);
+    assert.equal(result.possessionHome, null);
+    assert.equal(result.possessionAway, null);
+  } finally {
+    if (previous === undefined) halfTimeStats.delete(m.id);
+    else halfTimeStats.set(m.id, previous);
+  }
+});
+
+test('devre arası sınırı kaçırılırsa kümülatif toplam ikinci yarı verisi sayılmaz', () => {
+  const { marketStatsForHalf, halfTimeStats } = require('../server');
+  const m = match('missed-halftime-boundary');
+  const previous = halfTimeStats.get(m.id);
+  halfTimeStats.delete(m.id);
+
+  try {
+    const cumulativeOnly = marketStatsForHalf([{
+      stats: [
+        { key: 'total_shots', home: 18, away: 12 },
+        { key: 'xg', home: 1.4, away: 0.8 }
+      ]
+    }], m, 2);
+
+    assert.equal(cumulativeOnly.shots, null);
+    assert.equal(cumulativeOnly.xg, null);
+
+    const explicitSecondHalf = marketStatsForHalf([{
+      stats: [
+        { key: 'total_shots', home: 18, away: 12 }
+      ],
+      stats_halves: {
+        second: [
+          { key: 'total_shots', home: 4, away: 3 },
+          { key: 'xg', home: 0.5, away: 0.2 }
+        ]
+      }
+    }], m, 2);
+
+    assert.equal(explicitSecondHalf.shots, 7);
+    assert.equal(explicitSecondHalf.shotsHome, 4);
+    assert.equal(explicitSecondHalf.shotsAway, 3);
+    assert.ok(Math.abs(explicitSecondHalf.xg - 0.7) < 1e-9);
+  } finally {
+    if (previous === undefined) halfTimeStats.delete(m.id);
+    else halfTimeStats.set(m.id, previous);
+  }
+});
+
 test('PitchAPI MatchStats periods yapısı devre şutlarını ayrıştırır', () => {
   const source = {
     periods: [
