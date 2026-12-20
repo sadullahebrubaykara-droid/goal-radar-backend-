@@ -192,3 +192,25 @@ Important limitations and interpretation:
 - `p_final` is null on the audited rows; the populated stored forecast field is `probability`.
 
 Next research step: verify the outcome resolver against final/halftime score and event timelines, then run the strict chronological walk-forward evaluator using the normalized snapshot adapter. Do not change production weights, thresholds, or prediction output until this audit is explained and a match-disjoint test supports a correction.
+
+
+## Outcome-label cross-check against score boundaries (read-only, 2026-12-20)
+
+The descriptive second-half gap was checked against independently stored halftime-state score JSON and final results. For every eligible second-half snapshot, the stored outcome matched a recomputation from final score minus halftime score and the snapshot's own `goals_so_far` baseline:
+
+| Market | Rows checked | Distinct matches | Outcome mismatches |
+|---|---:|---:|---:|
+| second_half_total | 214 | 22 | 0 |
+| second_half_home | 209 | 22 | 0 |
+| second_half_away | 209 | 22 | 0 |
+
+Additional boundary checks:
+
+| Market | Rows checked | Distinct matches | Outcome mismatches |
+|---|---:|---:|---:|
+| first_half_total | 127 | 13 | 0 |
+| first_half_home | 127 | 13 | 0 |
+| first_half_away | 127 | 13 | 0 |
+| remaining_match | 370 | 27 | 0 |
+
+This supports the correctness of the stored outcome labels for the rows with the required score boundaries. It does not prove that every historical match has a complete boundary, nor that repeated snapshots are independent. The second-half underprediction signal therefore remains a genuine calibration concern in the available archive, rather than an obvious score-resolution mismatch. The next step is a strict walk-forward comparison and inspection of the live probability calculation by period/minute; do not compensate with a blanket multiplier.
