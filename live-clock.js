@@ -106,9 +106,17 @@ function applyEstimatedClock(match, currentTime = Date.now()) {
       if (!atHalfTime) {
         const baseMinute = Math.max(0, Number(match.clockAnchorMinute));
         const baseAdded = Math.max(0, Number(match.clockAnchorAddedMinute || 0));
+        const carriedClockBeyondFirstHalf = baseMinute < 46 &&
+          baseMinute + baseAdded >= 60;
         const secondHalf = status.includes('second') || status === '2h' ||
-          status === '2ndhalf' || baseMinute >= 46;
-        if (secondHalf) {
+          status === '2ndhalf' || baseMinute >= 46 || carriedClockBeyondFirstHalf;
+        if (carriedClockBeyondFirstHalf) {
+          // A generic "started/live" status plus 44+17 is a malformed
+          // carried clock, not 17 minutes of first-half stoppage. Flatten
+          // the combined elapsed value so the visible clock also advances.
+          view.minute = Math.min(90, baseMinute + baseAdded + elapsedMinutes);
+          view.addedMinute = 0;
+        } else if (secondHalf) {
           const toStoppage = Math.max(0, 90 - baseMinute);
           if (baseMinute >= 90 || elapsedMinutes >= toStoppage) {
             view.minute = 90;
