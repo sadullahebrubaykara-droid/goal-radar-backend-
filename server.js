@@ -170,6 +170,11 @@ async function supabaseRequest(path, options = {}) {
   return response.json().catch(() => null);
 }
 
+function isSnapshotResolved(row) {
+  if (typeof row?.resolved === 'boolean') return row.resolved;
+  return typeof row?.outcome === 'boolean';
+}
+
 function snapshotToDatabase(row) {
   return {
     id: row.id,
@@ -186,7 +191,7 @@ function snapshotToDatabase(row) {
     prediction_phase: row.predictionPhase || (Number(row.goalsSoFar || 0) > 0 ? 'post_goal' : 'pre_goal'),
     probability: row.probability,
     outcome: row.outcome,
-    resolved: typeof row.outcome === 'boolean',
+    resolved: isSnapshotResolved(row),
     created_at: row.createdAt,
     resolved_at: row.resolvedAt || null
   };
@@ -209,7 +214,9 @@ function snapshotFromDatabase(row) {
       (Number(row.goals_so_far || 0) > 0 ? 'post_goal' : 'pre_goal'),
     probability: Number(row.probability),
     outcome: row.outcome,
-    resolved: row.resolved === true || typeof row.outcome === 'boolean',
+    resolved: typeof row.resolved === 'boolean'
+      ? row.resolved
+      : typeof row.outcome === 'boolean',
     createdAt: row.created_at,
     ...(row.resolved_at ? { resolvedAt: row.resolved_at } : {})
   };
@@ -258,7 +265,7 @@ function reconcilePredictionsWithResults(results = resultHistory) {
     const before = predictionHistory.filter(row =>
       row.matchId === result.matchId &&
       row.predictionType === 'remaining_match' &&
-      typeof row.outcome !== 'boolean'
+      !isSnapshotResolved(row)
     ).length;
     resolvePredictions(result.matchId, 'remaining_match', goals);
     resolvedCount += before;
@@ -268,7 +275,7 @@ function reconcilePredictionsWithResults(results = resultHistory) {
         row.matchId === result.matchId &&
         ['first_half_total', 'first_half_home', 'first_half_away',
           'second_half_total', 'second_half_home', 'second_half_away'].includes(row.predictionType) &&
-        typeof row.outcome !== 'boolean'
+        !isSnapshotResolved(row)
       ).length;
       if (resolveHalfTimePredictions(result.matchId, result.homeScore, result.awayScore, ht)) {
         resolvedCount += beforeHalf;
@@ -2286,7 +2293,7 @@ function calibratePrediction(pred, predictionType, league = null, goalsAtSnapsho
     ? 'post_goal' : 'pre_goal';
   const resolved = predictionHistory.filter(row =>
     row.predictionType === predictionType &&
-    typeof row.outcome === 'boolean' &&
+    isSnapshotResolved(row) &&
     Number.isFinite(Number(row.probability)) &&
     (row.predictionPhase || (Number(row.goalsSoFar || 0) > 0 ? 'post_goal' : 'pre_goal')) === predictionPhase
   );
@@ -2378,7 +2385,7 @@ function calibrationSummary() {
     'remaining_match'
   ];
   const resolved = predictionHistory.filter(row =>
-    typeof row.outcome === 'boolean' &&
+    isSnapshotResolved(row) &&
     marketTypes.includes(row.predictionType) &&
     Number.isFinite(Number(row.probability)) &&
     Number(row.probability) >= 0 &&
@@ -2491,7 +2498,7 @@ function calibrationSummary() {
 
 function performanceSummary(history = predictionHistory) {
   const eligible = history.filter(row =>
-    typeof row.outcome === 'boolean' &&
+    isSnapshotResolved(row) &&
     ['first_half_total', 'second_half_total', 'remaining_match'].includes(row.predictionType) &&
     row.matchId != null &&
     Number.isFinite(Number(row.probability)) &&
@@ -2741,7 +2748,7 @@ function resolvePredictions(matchId, predictionType, finalTotalGoals) {
     if (
       row.matchId !== matchId ||
       row.predictionType !== predictionType ||
-      typeof row.outcome === 'boolean'
+      isSnapshotResolved(row)
     ) continue;
 
     const baseline = Number(row.goalsSoFar);
