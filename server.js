@@ -8,6 +8,7 @@ const { buildFeatureProvenance, buildFeatureObservation, latestValidProviderTime
 const { createLiveObservationWriter } = require('./research/live-observation-store');
 const { createResultWriteQueue } = require('./result-write-queue');
 const { createDurableResultQueue } = require('./durable-result-queue');
+const { createConcurrencyLimiter } = require('./snapshot-write-limiter');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
@@ -269,6 +270,8 @@ function isRetryableSnapshotWriteError(error) {
     /timeout|aborted|econnreset|eai_again|fetch failed|socket hang up|supabase http 5\d\d/.test(message);
 }
 
+const snapshotWriteLimiter = createConcurrencyLimiter(4);
+
 async function retrySnapshotWrite(operation, options = {}) {
   const maxAttempts = Math.max(1, Number(options.maxAttempts) || 3);
   const baseDelayMs = Math.max(0, Number(options.baseDelayMs ?? 300));
@@ -276,7 +279,8 @@ async function retrySnapshotWrite(operation, options = {}) {
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
-      return await operation();
+      // Limit active network writes globally; the slot is released before retry backoff.
+      return await snapshotWriteLimiter(operation);
     } catch (error) {
       if (attempt >= maxAttempts || !isRetryableSnapshotWriteError(error)) throw error;
       await sleep(baseDelayMs * (2 ** (attempt - 1)));
