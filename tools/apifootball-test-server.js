@@ -69,7 +69,7 @@ async function run(path){
   const r=await fetch(path,{headers:key?{'x-test-gate-key':key}:{}});
   const body=await r.text();
   let parsed;try{parsed=JSON.parse(body)}catch(_){parsed=body}
-  out.textContent='HTTP '+r.status+'\n'+(typeof parsed==='string'?parsed:JSON.stringify(parsed,null,2));
+  out.textContent='HTTP '+r.status+'\\n'+(typeof parsed==='string'?parsed:JSON.stringify(parsed,null,2));
  }catch(e){out.textContent='Bağlantı hatası: '+e.message;}
 }
 document.getElementById('gate').addEventListener('keydown',event=>{
