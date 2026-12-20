@@ -2325,6 +2325,26 @@ test('kalibrasyon ve performans aynı maç-pazar için yalnızca en yeni çözü
   }
 });
 
+test('geçerli skoru bekleyen bitmiş fikstürler temizlik için korunur, iptal ve canlı maçlar korunmaz', () => {
+  const { isRecoverableUnscorableFinishedMatch } = require('../server');
+
+  assert.equal(isRecoverableUnscorableFinishedMatch({
+    id: 'pending-score', status: 'FT', homeScore: null, awayScore: null
+  }), true);
+  assert.equal(isRecoverableUnscorableFinishedMatch({
+    id: 'fractional-score', status: 'finished', homeScore: 1.5, awayScore: 0
+  }), true);
+  assert.equal(isRecoverableUnscorableFinishedMatch({
+    id: 'valid-score', status: 'FT', homeScore: 1, awayScore: 0
+  }), false);
+  assert.equal(isRecoverableUnscorableFinishedMatch({
+    id: 'canceled-score', status: 'canceled', homeScore: 1, awayScore: 0
+  }), false);
+  assert.equal(isRecoverableUnscorableFinishedMatch({
+    id: 'live-score', status: 'live', homeScore: 1, awayScore: 0
+  }), false);
+});
+
 test('skoru eksik FT yanıtı düzeltilince sonuçlar ve yarı tahminleri sonradan çözülür', () => {
   const { finishMatch, predictionHistory, halfTimeScores, resultHistory } = require('../server');
   const matchId = 'late-final-score-recovery';
