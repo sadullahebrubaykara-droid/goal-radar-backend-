@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { walkForwardHistoricalBacktest } = require('../historical-backtest');
+const { MODEL_VERSION } = require('../historical-baseline');
 
 function row(matchId, outcome, createdAt, resolvedAt, overrides = {}) {
   return {
@@ -35,6 +36,7 @@ test('walk-forward backtest only uses earlier resolved matches and excludes targ
   });
 
   assert.equal(result.available, true);
+  assert.equal(result.modelVersion, MODEL_VERSION);
   assert.equal(result.evaluationMode, 'strict_chronological_walk_forward');
   assert.equal(result.targetObservationCount, 3);
   assert.equal(result.distinctTargetMatches, 3);
