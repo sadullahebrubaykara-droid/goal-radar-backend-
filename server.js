@@ -3645,7 +3645,8 @@ async function analyze(m, live) {
       provider: source.__sourceProvider || source.provider || source.source || source.providerName || null,
       updatedAt,
       stale: source.statsStale === true || source.stale === true,
-      statsAgeMs: Number.isFinite(Number(source.statsAgeMs))
+      statsAgeMs: source.statsAgeMs != null &&
+        Number.isFinite(Number(source.statsAgeMs)) && Number(source.statsAgeMs) >= 0
         ? Number(source.statsAgeMs) : null,
       features: summarizeMatchStats([source], m)
     };
