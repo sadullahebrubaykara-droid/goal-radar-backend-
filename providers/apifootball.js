@@ -80,12 +80,17 @@ function normalizeEvents(payload) {
     });
 }
 
-function normalizeStatistics(payload) {
+function normalizeStatistics(payload, teamIds = {}) {
   const teams = Array.isArray(payload?.response) ? payload.response : [];
   const result = {};
   for (const side of ['home', 'away']) {
-    const team = teams.find(item => item?.team?.id !== undefined &&
-      item.team.id === payload?.__teamIds?.[side]) || teams[side === 'home' ? 0 : 1];
+    const expectedId = teamIds[side];
+    // Never infer home/away from response order. Without a fixture-derived
+    // team ID, that side is intentionally left unavailable.
+    const team = expectedId === null || expectedId === undefined
+      ? null
+      : teams.find(item => item?.team?.id !== undefined &&
+          String(item.team.id) === String(expectedId));
     const stats = Array.isArray(team?.statistics) ? team.statistics : [];
     const get = (...names) => {
       const item = stats.find(stat => names.includes(String(stat?.type || '').toLowerCase()));
@@ -99,8 +104,7 @@ function normalizeStatistics(payload) {
     result[side + 'ShotsOnTarget'] = get('shots on goal');
     result[side + 'Corners'] = get('corner kicks');
     result[side + 'Possession'] = get('ball possession');
-    // Some provider examples expose expected_goals although the general
-    // statistics catalogue does not guarantee it. Accept it only when returned.
+    // Accept xG only when explicitly supplied by the provider.
     result[side + 'Xg'] = get('expected_goals', 'expected goals', 'xg');
     result[side + 'DangerousAttacks'] = null;
   }
@@ -189,8 +193,20 @@ function createApiFootballAdapter(options = {}) {
       if (fixtureId === null || fixtureId === undefined || String(fixtureId).trim() === '') {
         throw new TypeError('fixtureId is required');
       }
+      // Resolve canonical home/away IDs from the fixture before reading stats.
+      // This costs one additional provider request but prevents side inversion.
+      const fixtureResult = await get('/fixtures', { id: fixtureId });
+      const fixture = Array.isArray(fixtureResult.payload?.response)
+        ? fixtureResult.payload.response.find(row =>
+            String(row?.fixture?.id) === String(fixtureId))
+        : null;
+      const teamIds = {
+        home: fixture?.teams?.home?.id ?? null,
+        away: fixture?.teams?.away?.id ?? null
+      };
+      if (teamIds.home === null || teamIds.away === null) return null;
       const result = await get('/fixtures/statistics', { fixture: fixtureId });
-      return normalizeStatistics(result.payload);
+      return normalizeStatistics(result.payload, teamIds);
     }
   };
 }
