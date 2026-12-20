@@ -17,6 +17,38 @@ const {
 } = require('../server');
 
 
+test('yedek sağlayıcı analizinde istatistik kaynakları korunur ve eski veri kaynağı yeniden etiketlenmez', () => {
+  const { createStatsOnlyAnalysis } = require('../server');
+  const provenance = {
+    xg: { provider: 'sportapi', updatedAt: '2026-12-20T10:00:00.000Z', stale: false },
+    shots: null
+  };
+  const fresh = createStatsOnlyAnalysis(
+    'backup-match',
+    { xg: 0.8, shots: 5 },
+    '2026-12-20T10:00:10.000Z',
+    false,
+    provenance
+  );
+
+  assert.deepEqual(fresh.statisticsProvenance, provenance);
+  assert.equal(fresh.firstHalf.total.available, false);
+  assert.equal(fresh.secondHalf.total.available, false);
+  assert.equal(fresh.remainingMatch.available, false);
+
+  const retained = createStatsOnlyAnalysis(
+    'backup-match',
+    fresh.statistics,
+    '2026-12-20T10:00:10.000Z',
+    true,
+    fresh.statisticsProvenance
+  );
+  assert.deepEqual(retained.statisticsProvenance, provenance);
+  assert.equal(retained.statisticsStale, true);
+  assert.equal(retained.statisticsProvenance.xg.provider, 'sportapi');
+  assert.equal(retained.statisticsProvenance.xg.stale, false);
+});
+
 test('tahmin geri yükleme yazımları 50 satırlık sınırlı gruplara ayrılır', () => {
   const { snapshotChunks } = require('../server');
   const chunks = snapshotChunks(Array.from({ length: 123 }, (_, index) => index));
