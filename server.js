@@ -3214,6 +3214,13 @@ async function analyze(m, live) {
     total: unavailable(reason), home: unavailable(reason), away: unavailable(reason)
   });
   const currentMatchStats = summarizeMatchStats(sources, m);
+  // Backup-only fixtures have no verified PitchAPI clock. Publish their
+  // real statistics for the match card, then exit before any prediction,
+  // notification, calibration, halftime, or snapshot side effects.
+  if (m.backupOnly === true) {
+    analyses.set(m.id, createStatsOnlyAnalysis(m.id, currentMatchStats));
+    return;
+  }
   const remainingRaw = live?.stale === true
     ? unavailable('Canlı istatistik verisi güncel değil; kalan maç tahmini bekletildi.')
     : predictRemainingMatch(currentMatchStats, m);
@@ -4594,6 +4601,30 @@ app.use((req, res, next) => {
 
   next();
 });
+
+function createStatsOnlyAnalysis(matchId, statistics, updatedAt = now()) {
+  const unavailable = {
+    available: false,
+    reason: 'Bu maçın dakikası PitchAPI ile doğrulanmadı; OLUR/OLMAZ tahmini üretilmiyor.'
+  };
+  const closedMarkets = {
+    total: unavailable,
+    home: unavailable,
+    away: unavailable
+  };
+  return {
+    matchId,
+    currentHalf: 0,
+    firstHalf: closedMarkets,
+    secondHalf: closedMarkets,
+    remainingMatch: unavailable,
+    statistics: statistics || {},
+    statisticsStale: false,
+    dataFreshness: 'backup_statistics_only',
+    updatedAt,
+    modelNotice: 'Yedek sağlayıcı istatistikleri yalnızca bilgi amaçlı gösterilir. Doğrulanmış maç saati olmadan tahmin veya kalibrasyon kaydı oluşturulmaz.'
+  };
+}
 
 function analysisForMatch(match, analysis, currentTime = Date.now(), activeLiveCount = 1) {
   if (!analysis || !isLive(match)) return analysis || null;
@@ -6031,6 +6062,7 @@ module.exports = {
   hasRecognizedPitchStats,
   hasSufficientPitchStats,
   analysisForMatch,
+  createStatsOnlyAnalysis,
   isCurrentPredictionNotification,
   markCachedStatsFresh,
   markCachedStatsStale,
