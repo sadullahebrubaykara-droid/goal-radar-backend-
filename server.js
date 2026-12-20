@@ -6202,6 +6202,7 @@ module.exports = {
   halfTimeStats,
   resolvePredictions,
   reconcilePredictionsWithResults,
+  snapshotChunks,
   resolveHalfTimePredictions,
   totalGoals,
   finishMatch,
