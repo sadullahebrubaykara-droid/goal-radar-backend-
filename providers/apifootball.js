@@ -158,7 +158,13 @@ function createApiFootballAdapter(options = {}) {
       }
       const payload = await response.json();
       if (payload?.errors && Object.keys(payload.errors).length) {
-        throw new Error('API-Football returned provider errors');
+        const details = Object.entries(payload.errors).map(([name, value]) => {
+          const safeValue = String(typeof value === 'string' ? value : JSON.stringify(value));
+          return name + ': ' + safeValue.replace(/[A-Za-z0-9_-]{32,}/g, '[redacted]').slice(0, 300);
+        }).join('; ').slice(0, 1200);
+        const error = new Error('API-Football provider error: ' + details);
+        error.providerErrors = true;
+        throw error;
       }
       const value = { payload, fetchedAt: new Date().toISOString() };
       if (cacheMs) cache.set(cacheKey, { at: Date.now(), payload: value });
@@ -169,6 +175,21 @@ function createApiFootballAdapter(options = {}) {
   }
 
   return {
+    async getStatus() {
+      const result = await get('/status', {});
+      const data = result.payload?.response || {};
+      return {
+        requests: {
+          current: data.requests?.current ?? null,
+          limitDay: data.requests?.limit_day ?? null
+        },
+        subscription: {
+          plan: data.subscription?.plan ?? null,
+          active: data.subscription?.active ?? null,
+          end: data.subscription?.end ?? null
+        }
+      };
+    },
     async getLeagues(country = 'Turkey', season) {
       const result = await get('/leagues', { country, season });
       return Array.isArray(result.payload?.response) ? result.payload.response : [];
