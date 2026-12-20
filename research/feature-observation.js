@@ -82,10 +82,16 @@ function buildForecastTrace(input = {}) {
 function buildFeatureObservation(input = {}) {
   const match = input.match || {};
   const period = Number(input.period);
-  const minute = Number(match.minute);
-  const addedMinute = Number(match.addedMinute || 0);
-  const homeScore = Number(match.homeScore);
-  const awayScore = Number(match.awayScore);
+  const requiredInteger = value => {
+    if (value == null || value === '') return null;
+    const number = Number(value);
+    return Number.isInteger(number) ? number : null;
+  };
+  const minute = requiredInteger(match.minute);
+  const addedMinute = match.addedMinute == null || match.addedMinute === ''
+    ? 0 : requiredInteger(match.addedMinute);
+  const homeScore = requiredInteger(match.homeScore);
+  const awayScore = requiredInteger(match.awayScore);
   const capturedMs = Date.parse(input.capturedAt || '');
 
   if (!match.id || ![1, 2].includes(period) ||
