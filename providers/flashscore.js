@@ -52,11 +52,12 @@ function flattenMatches(payload) {
 }
 
 function normalizeMatches(payload) {
+  const fetchedAt = payload?.__adapterFetchedAt || new Date().toISOString();
   const seenIds = new Set();
   const matches = [];
 
   for (const raw of flattenMatches(payload)) {
-    const match = normalizeMatch(raw);
+    const match = normalizeMatch(raw, fetchedAt);
     if (!match || seenIds.has(match.sourceId)) continue;
     seenIds.add(match.sourceId);
     matches.push(match);
@@ -65,7 +66,7 @@ function normalizeMatches(payload) {
   return matches;
 }
 
-function normalizeMatch(raw) {
+function normalizeMatch(raw, fetchedAt = new Date().toISOString()) {
   const home = raw?.home?.name || raw?.home_team?.name;
   const away = raw?.away?.name || raw?.away_team?.name;
   const id = raw?.id;
@@ -101,7 +102,7 @@ function normalizeMatch(raw) {
     firstHalfPrediction: null,
     remainingMatchPrediction: null,
     // This is adapter fetch time, not an upstream source-update timestamp.
-    fetchedAt: new Date().toISOString()
+    fetchedAt
   };
 }
 
@@ -239,6 +240,14 @@ function createFlashscoreAdapter(options = {}) {
         throw error;
       }
       const value = await response.json();
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        // Preserve the original network-fetch time when this payload is served from cache.
+        Object.defineProperty(value, '__adapterFetchedAt', {
+          value: new Date().toISOString(),
+          enumerable: false,
+          configurable: true
+        });
+      }
       if (cacheMs) {
         // Bound memory use when match IDs rotate throughout a long-running process.
         for (const [key, entry] of cache) {
