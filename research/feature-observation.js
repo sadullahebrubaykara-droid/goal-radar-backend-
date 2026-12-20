@@ -105,7 +105,6 @@ function buildForecastTrace(input = {}) {
 
 function buildFeatureObservation(input = {}) {
   const match = input.match || {};
-  const period = requiredInteger(input.period);
   const requiredInteger = value => {
     if (typeof value === 'number') {
       return Number.isSafeInteger(value) ? value : null;
@@ -116,6 +115,7 @@ function buildFeatureObservation(input = {}) {
     const number = Number(normalized);
     return Number.isSafeInteger(number) ? number : null;
   };
+  const period = requiredInteger(input.period);
   const minute = requiredInteger(match.minute);
   const addedMinute = match.addedMinute == null || match.addedMinute === ''
     ? 0 : requiredInteger(match.addedMinute);
