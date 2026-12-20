@@ -4599,10 +4599,7 @@ function analysisForMatch(match, analysis, currentTime = Date.now(), activeLiveC
   if (!analysis || !isLive(match)) return analysis || null;
 
   const updatedAt = Date.parse(analysis.updatedAt || '');
-  const staleAfterMs = Math.max(120000, livePollInterval(activeLiveCount) * 2);
   const ageMs = Number.isFinite(updatedAt) ? Math.max(0, currentTime - updatedAt) : Infinity;
-  if (match.providerStale !== true && ageMs <= staleAfterMs) return analysis;
-
   const unavailable = {
     available: false,
     reason: 'Canlı veri güncel değil; güvenilir tahmin için yeni istatistik bekleniyor.'
@@ -4612,6 +4609,27 @@ function analysisForMatch(match, analysis, currentTime = Date.now(), activeLiveC
     home: unavailable,
     away: unavailable
   };
+
+  // A backup-only fixture has no verified PitchAPI clock. Its provider may
+  // contribute clearly-labelled raw match statistics, but must never drive
+  // minute-sensitive OLUR/OLMAZ markets or prediction snapshots.
+  if (match.backupOnly === true) {
+    const statisticsFresh = match.providerStale !== true && ageMs <= 5 * 60 * 1000;
+    return {
+      ...analysis,
+      firstHalf: closedMarkets,
+      secondHalf: closedMarkets,
+      remainingMatch: unavailable,
+      statistics: statisticsFresh ? (analysis.statistics || {}) : {},
+      statisticsStale: !statisticsFresh,
+      dataFreshness: statisticsFresh ? 'backup_statistics_only' : 'provider_stale',
+      dataFreshnessAgeMs: Number.isFinite(ageMs) ? ageMs : null
+    };
+  }
+
+  const staleAfterMs = Math.max(120000, livePollInterval(activeLiveCount) * 2);
+  if (match.providerStale !== true && ageMs <= staleAfterMs) return analysis;
+
   return {
     ...analysis,
     firstHalf: closedMarkets,
