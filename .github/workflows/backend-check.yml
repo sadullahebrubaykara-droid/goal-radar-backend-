@@ -120,3 +120,53 @@ jobs:
             console.log('No live primary PitchAPI fixture at smoke-test time; live stats verification is deferred.');
           }
           NODE
+
+  postgres-migration-check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: goalradar_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d goalradar_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGDATABASE: goalradar_test
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Prepare isolated Supabase-like roles and snapshot table
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          do $$
+          begin
+            if not exists (select 1 from pg_roles where rolname = 'anon') then
+              execute 'create role anon nologin';
+            end if;
+            if not exists (select 1 from pg_roles where rolname = 'authenticated') then
+              execute 'create role authenticated nologin';
+            end if;
+            if not exists (select 1 from pg_roles where rolname = 'service_role') then
+              execute 'create role service_role nologin bypassrls';
+            end if;
+          end
+          $$;
+          create table public.goal_radar_prediction_snapshots (
+            id uuid primary key default gen_random_uuid()
+          );
+          SQL
+      - name: Apply live observation migration to disposable PostgreSQL
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261220200000_add_live_feature_observations.sql
+      - name: Verify append-only revisions, idempotency, validation, and grants
+        run: psql -v ON_ERROR_STOP=1 -f test/sql/live-observation-migration.integration.sql
