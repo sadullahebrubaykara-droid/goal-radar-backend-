@@ -935,11 +935,28 @@ test('devre durumları doğru sınıflandırılır', () => {
   assert.equal(currentHalf({ minute: 70, status: 'second_half' }, null), 2);
 });
 
-test('uzatma dakikası toplam süreyi 46 üzerine taşıdığında maç ikinci yarıya geçer', () => {
+test('44+17 gibi taşınmış canlı saat ikinci yarı görünümüne ilerletilir', () => {
+  const { applyEstimatedClock } = require('../live-clock');
+  const now = Date.parse('2026-12-20T12:01:00.000Z');
+  const result = applyEstimatedClock({
+    live: true,
+    status: 'started',
+    minute: 44,
+    addedMinute: 17,
+    clockAnchorMinute: 44,
+    clockAnchorAddedMinute: 17,
+    clockUpdatedAt: '2026-12-20T12:00:00.000Z'
+  }, now);
+  assert.equal(result.minute, 62);
+  assert.equal(result.addedMinute, 0);
+});
+
+test('uzatma saati ikinci yarıyı doğru ayırt eder ve normal 45+ uzatmasını korur', () => {
   assert.equal(currentHalf({ minute: 44, addedMinute: 17, status: 'started' }, null), 2);
-  assert.equal(currentHalf({ minute: 45, addedMinute: 1, status: 'live' }, null), 2);
-  assert.equal(currentHalf({ minute: 45, addedMinute: 0, status: 'live' }, null), 1);
-  // Explicit first-half period data remains authoritative over a malformed clock.
+  assert.equal(currentHalf({ minute: 45, addedMinute: 1, status: 'live' }, null), 1);
+  assert.equal(currentHalf({ minute: 45, addedMinute: 6, status: 'live' }, null), 1);
+  assert.equal(currentHalf({ minute: 46, addedMinute: 0, status: 'live' }, null), 2);
+  // Explicit provider period remains authoritative over a malformed clock.
   assert.equal(currentHalf({ minute: 44, addedMinute: 17, status: 'first_half' }, null), 1);
 });
 
