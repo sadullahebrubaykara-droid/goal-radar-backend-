@@ -160,7 +160,7 @@ function createFlashscoreAdapter(options = {}) {
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const headers = { Accept: 'application/json' };
-      if (apiKey) headers['x-flashscore-proxy-key'] = apiKey;
+      if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
       const response = await fetch(url, { headers, signal: controller.signal });
       if (!response.ok) {
         const error = new Error(`Flashscore scraper HTTP ${response.status}`);
