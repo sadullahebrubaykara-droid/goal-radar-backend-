@@ -85,3 +85,16 @@ Important limits:
 The research builder now also exports `buildFeatureProvenance(features, featureSources)`. The caller supplies already-normalized per-provider feature maps in priority order. Each final feature is attributed only when a provider's supplied value exactly matches the merged value; the first matching provider wins, preserving the existing source-priority order. Missing or unmatched values remain unattributed rather than guessed. The metadata records provider, provider update timestamp, stale flag, and known cache age.
 
 This is deliberately not yet wired into `analyze()`: the current merge functions parse provider payloads internally and do not expose per-provider normalized feature maps. The next integration task is to extract those maps alongside the existing merge without changing its values or provider request behavior. This helper does not itself prove the correctness of source attribution until that caller wiring is tested against real captured payloads.
+
+
+## Forecast-stage trace — research helper
+
+The helper also exports `buildForecastTrace()`, which stores three explicitly supplied stages separately for each market: raw model probability, post-calibration probability, and final displayed probability after coherence adjustments. Values outside 0–100 or missing values remain null; the helper does not infer missing stages.
+
+The current production path still needs an integration change before these fields can be populated:
+- Total-goal markets expose a `raw` probability before calibration.
+- Home/away markets currently expose only their rounded pre-calibration `olur` value, not an unrounded raw probability.
+- Calibration can change `olur`; market coherence can change home/away `olur` again.
+- `saveSnapshot()` currently persists only the final `olur` value as `probability`, so the historical archive cannot separate model error from calibration/coherence changes.
+
+The safe next code change is to add explicit raw probabilities for all three markets, then pass a trace through the analysis object and research capture. Do not change the user-visible values or calibration rules while adding this instrumentation.
