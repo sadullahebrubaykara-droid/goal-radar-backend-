@@ -82,6 +82,7 @@ const lastSnapshot = new Map();
 const halfTimeGoals = new Map();
 const halfTimeScores = new Map();
 const halfTimeStats = new Map();
+const halfTimeIdentity = new Map();
 const lastPeriod = new Map();
 const sportApiStatsCache = new Map();
 const pitchApiStatsCache = new Map();
@@ -209,7 +210,7 @@ function reconcileSnapshotResolutionMetadata(rows = predictionHistory, results =
     // persisted halftime boundary is present and consistent with the FT score.
     // A final score alone cannot establish either half's outcome.
     if (halftimeMarkets.has(row.predictionType)) {
-      const ht = halfTimeScores.get(String(row.matchId));
+      const ht = getValidatedHalfTimeState({ ...result, id: row.matchId })?.score;
       if (!ht) continue;
       const values = [result.homeScore, result.awayScore, ht.home, ht.away, ht.total]
         .map(value => value == null || (typeof value === 'string' && value.trim() === '')
@@ -469,7 +470,7 @@ function reconcilePredictionsWithResults(results = resultHistory) {
     ).length;
     resolvePredictions(result.matchId, 'remaining_match', goals);
     resolvedCount += before;
-    const ht = halfTimeScores.get(result.matchId);
+    const ht = getValidatedHalfTimeState({ ...result, id: result.matchId })?.score;
     if (ht) {
       const beforeHalf = predictionHistory.filter(row =>
         row.matchId === result.matchId &&
@@ -1793,7 +1794,7 @@ function marketStatsForHalf(sources, match, half) {
   // Devre arasında kaydedilen kümülatif değer çıkarılarak yalnızca
   // ikinci yarıda üretilen istatistik elde edilir.
   if (half === 2) {
-    const atHalfTime = halfTimeStats.get(match.id);
+    const atHalfTime = getValidatedHalfTimeState(match)?.stats || null;
     // Possession is a percentage, not a cumulative counter. Never subtract
     // first-half possession from full-match possession; if no explicit
     // second-half value exists, leave it unavailable.
@@ -3011,7 +3012,7 @@ function mergeHalfTimeStats(existing, incoming) {
   return { stats: merged, changed };
 }
 
-function captureHalfTimeScore(matchId, homeScore, awayScore, half) {
+function captureHalfTimeScore(matchId, homeScore, awayScore, half, fixture = null) {
   // The score is a valid halftime baseline only while the provider explicitly
   // reports the halftime break. Never infer it from the first 2H score.
   if (half !== 0 || !matchId) return false;
@@ -3020,6 +3021,7 @@ function captureHalfTimeScore(matchId, homeScore, awayScore, half) {
   if (!Number.isInteger(home) || !Number.isInteger(away) ||
       home < 0 || away < 0) return false;
 
+  if (fixture && teamMatchKey(fixture.home) && teamMatchKey(fixture.away)) halfTimeIdentity.set(String(matchId), { home: teamMatchKey(fixture.home), away: teamMatchKey(fixture.away) });
   const previous = halfTimeScores.get(matchId);
   if (previous && previous.home === home && previous.away === away) return false;
 
@@ -3030,6 +3032,7 @@ function captureHalfTimeScore(matchId, homeScore, awayScore, half) {
 }
 
 function createHalfTimeStateSnapshot(m, stats, homeScore, awayScore) {
+  if (!m || !m.id || !teamMatchKey(m.home) || !teamMatchKey(m.away)) return null;
   const home = Number(homeScore);
   const away = Number(awayScore);
   if (!Number.isFinite(home) || !Number.isFinite(away) ||
@@ -3070,7 +3073,7 @@ function createHalfTimeStateSnapshot(m, stats, homeScore, awayScore) {
 }
 
 function restoreHalfTimeState(row) {
-  if (!row || row.predictionType !== 'halftime_state' || !row.matchId) return false;
+  if (!row || row.predictionType !== 'halftime_state' || !row.matchId || !teamMatchKey(row.home) || !teamMatchKey(row.away)) return false;
   try {
     const state = JSON.parse(row.score || '');
     const home = Number(state.home);
@@ -3101,6 +3104,7 @@ function restoreHalfTimeState(row) {
       }
     }
 
+    halfTimeIdentity.set(String(row.matchId), { home: teamMatchKey(row.home), away: teamMatchKey(row.away) });
     halfTimeScores.set(row.matchId, { home, away, total });
     halfTimeGoals.set(row.matchId, total);
     if (state.stats != null) halfTimeStats.set(row.matchId, restoredStats);
@@ -3422,7 +3426,7 @@ function finishMatch(m) {
     // DEAD statuses (canceled/abandoned/postponed) may carry a score, but it
     // is not a valid final outcome for prediction resolution.
     resolvePredictions(m.id, 'remaining_match', goals);
-    const ht = halfTimeScores.get(m.id);
+    const ht = getValidatedHalfTimeState(m)?.score;
     if (ht) resolveHalfTimePredictions(m.id, m.homeScore, m.awayScore, ht);
   }
 
@@ -3463,6 +3467,7 @@ function finishMatch(m) {
   if (goals != null) {
     halfTimeScores.delete(m.id);
     halfTimeStats.delete(m.id);
+    halfTimeIdentity.delete(String(m.id));
   }
   for (const key of lastSnapshot.keys()) {
     if (key.startsWith(m.id + ':')) lastSnapshot.delete(key);
@@ -3797,11 +3802,12 @@ async function analyze(m, live) {
   const calibratedFirstHalf = enforceMarketCoherence({
     ...calibratedFirstHalfBeforeCoherence
   });
-  const secondHalfGoalBaseline = halfTimeScores.get(m.id)?.total ?? (totalGoals(m) ?? 0);
+  const validatedHalfTime = getValidatedHalfTimeState(m)?.score || null;
+  const secondHalfGoalBaseline = validatedHalfTime?.total ?? (totalGoals(m) ?? 0);
   const calibratedSecondHalfBeforeCoherence = {
     total: calibratePrediction(secondMarkets.total, 'second_half_total', m.league, Math.max(0, (totalGoals(m) ?? 0) - secondHalfGoalBaseline)),
-    home: calibratePrediction(secondMarkets.home, 'second_half_home', m.league, Math.max(0, Number(m.homeScore || 0) - (halfTimeScores.get(m.id)?.home ?? Number(m.homeScore || 0)))),
-    away: calibratePrediction(secondMarkets.away, 'second_half_away', m.league, Math.max(0, Number(m.awayScore || 0) - (halfTimeScores.get(m.id)?.away ?? Number(m.awayScore || 0))))
+    home: calibratePrediction(secondMarkets.home, 'second_half_home', m.league, Math.max(0, Number(m.homeScore || 0) - (validatedHalfTime?.home ?? Number(m.homeScore || 0)))),
+    away: calibratePrediction(secondMarkets.away, 'second_half_away', m.league, Math.max(0, Number(m.awayScore || 0) - (validatedHalfTime?.away ?? Number(m.awayScore || 0))))
   };
   const calibratedSecondHalf = enforceMarketCoherence({
     ...calibratedSecondHalfBeforeCoherence
@@ -3927,7 +3933,8 @@ async function analyze(m, live) {
 
   // Refresh the baseline only while halftime is explicitly observed.
   // Cumulative second-half values must never be mistaken for HT statistics.
-  if (half === 0) {
+  if (half === 0 && teamMatchKey(m.home) && teamMatchKey(m.away)) {
+    halfTimeIdentity.set(String(m.id), { home: teamMatchKey(m.home), away: teamMatchKey(m.away) });
     const merged = mergeHalfTimeStats(
       halfTimeStats.get(m.id),
       summarizeMatchStats(sources, m)
@@ -3940,15 +3947,15 @@ async function analyze(m, live) {
 
   const halftimeScoreChanged = goals != null &&
     halftimeBoundaryObserved && half === 0 &&
-    captureHalfTimeScore(m.id, m.homeScore, m.awayScore, half);
+    captureHalfTimeScore(m.id, m.homeScore, m.awayScore, half, m);
   if (goals != null && halftimeBoundaryObserved && half === 0) {
-    const ht = halfTimeScores.get(m.id);
+    const ht = getValidatedHalfTimeState(m)?.score;
     // Stable snapshot ID + upsert lets a delayed/corrected HT score or richer
     // statistics replace the earlier halftime record without duplicates.
-    if (halftimeScoreChanged || halftimeStatsChanged) {
+    if (ht && (halftimeScoreChanged || halftimeStatsChanged)) {
       const stateSnapshot = createHalfTimeStateSnapshot(
         m,
-        halfTimeStats.get(m.id) || {},
+        getValidatedHalfTimeState(m)?.stats || {}, 
         ht.home,
         ht.away
       );
@@ -4570,6 +4577,16 @@ function teamMatchKey(value) {
     .replace(/[^a-z0-9]/g, '');
   // Provider spellings "Amedspor" and "Amed Sport" must share one key.
   return key.endsWith('sport') ? key.slice(0, -5) + 'spor' : key;
+}
+
+function getValidatedHalfTimeState(fixture) {
+  if (!fixture || fixture.id == null) return null;
+  const identity = halfTimeIdentity.get(String(fixture.id));
+  const home = teamMatchKey(fixture.home), away = teamMatchKey(fixture.away);
+  if (!identity || !home || !away || identity.home !== home || identity.away !== away) return null;
+  const score = halfTimeScores.get(fixture.id);
+  if (!score || ![score.home, score.away, score.total].every(Number.isInteger) || score.home < 0 || score.away < 0 || score.total !== score.home + score.away) return null;
+  return { score, stats: halfTimeStats.get(fixture.id) || null };
 }
 
 function sameFixtureTeams(a, b) {
@@ -6838,6 +6855,8 @@ module.exports = {
   halfTimeScores,
   halfTimeGoals,
   halfTimeStats,
+  halfTimeIdentity,
+  getValidatedHalfTimeState,
   resolvePredictions,
   isConfirmedFinishedResult,
   isRecoverableUnscorableFinishedMatch,
