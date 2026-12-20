@@ -161,6 +161,19 @@ function buildObservationEnvelope(observationKey, observation) {
   };
 }
 
+function latestValidProviderTimestamp(sources = []) {
+  let latestMs = -Infinity;
+  let latestIso = null;
+  for (const source of Array.isArray(sources) ? sources : []) {
+    if (typeof source?.updatedAt !== 'string') continue;
+    const timestampMs = Date.parse(source.updatedAt);
+    if (!Number.isFinite(timestampMs) || timestampMs <= latestMs) continue;
+    latestMs = timestampMs;
+    latestIso = new Date(timestampMs).toISOString();
+  }
+  return latestIso;
+}
+
 function buildFeatureObservation(input = {}) {
   const match = input.match || {};
   const requiredInteger = value => {
@@ -253,5 +266,6 @@ module.exports = {
   buildFeatureProvenance,
   buildForecastTrace,
   buildObservationEnvelope,
+  latestValidProviderTimestamp,
   stableJson
 };
