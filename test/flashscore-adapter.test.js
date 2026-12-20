@@ -252,6 +252,9 @@ test('normalizes the pinned upstream statistics and incident payload shapes', ()
         minute_number: 45,
         type: 'Goal',
         player: { name: 'Example Striker' },
+        assist_player: { name: 'Example Creator' },
+        reason: 'Regular goal',
+        description: 'Shot from inside the box',
         home_score: 1,
         away_score: 0
       }]
@@ -262,5 +265,9 @@ test('normalizes the pinned upstream statistics and incident payload shapes', ()
   assert.equal(events[0].minute, 47);
   assert.equal(events[0].minuteLabel, '45+2');
   assert.equal(events[0].player, 'Example Striker');
+  assert.equal(events[0].assist, 'Example Creator');
+  assert.equal(events[0].reason, 'Regular goal');
+  assert.equal(events[0].description, 'Shot from inside the box');
+  assert.equal(events[0].period, '1st Half');
   assert.equal(events[0].homeScore, 1);
 });
