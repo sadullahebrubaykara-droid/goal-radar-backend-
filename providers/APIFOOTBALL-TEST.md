@@ -24,9 +24,9 @@ Adapter methods:
 - `getLiveFixtures()`
 - `getFixtures('YYYY-MM-DD', 'Europe/Istanbul')`
 - `getEvents(fixtureId)`
-- `getStatistics(fixtureId)`
+- `getStatistics(fixtureId)` (first resolves fixture home/away team IDs, then fetches stats; two provider requests on a cache miss)
 
-Every normalized match is marked `stale: true` and `backupOnly: true`; prediction fields are null. No fuzzy match matching is performed here. Fixture IDs must be retained exactly for event/statistics lookups. Missing xG and dangerous-attack values remain null.
+Every normalized match is marked `stale: true` and `backupOnly: true`; prediction fields are null. No fuzzy match matching is performed here. Fixture IDs must be retained exactly for event/statistics lookups. Statistics are mapped only by the canonical home/away team IDs returned by the fixture endpoint; response-array order is never trusted. A cache miss for statistics therefore uses two requests (fixture identity + statistics). Missing xG and dangerous-attack values remain null.
 
 ## Legal and rollout notes
 
