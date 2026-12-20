@@ -108,19 +108,31 @@ const STAT_ALIASES = {
 function normalizeStatistics(payload) {
   const periods = payload?.periods || payload?.data?.periods || [];
   const stats = {};
-  const all = [];
-
-  for (const period of periods) {
-    for (const group of period?.groups || []) {
-      for (const item of group?.statistics || []) all.push(item);
-    }
-  }
 
   const normalizeLabel = value => String(value || '')
     .toLowerCase()
     .replace(/[_-]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+
+  // Prefer an explicit whole-match aggregate. With multiple periods and no
+  // unique aggregate, avoid silently using first-half figures as full-match data.
+  let selectedPeriods = periods;
+  if (periods.length > 1) {
+    const aggregateLabels = new Set(['match', 'full time', 'full match', 'all']);
+    const aggregatePeriods = periods.filter(period =>
+      aggregateLabels.has(normalizeLabel(period?.period || period?.name))
+    );
+    if (aggregatePeriods.length !== 1) return null;
+    selectedPeriods = aggregatePeriods;
+  }
+
+  const all = [];
+  for (const period of selectedPeriods) {
+    for (const group of period?.groups || []) {
+      for (const item of group?.statistics || []) all.push(item);
+    }
+  }
 
   for (const [key, aliases] of Object.entries(STAT_ALIASES)) {
     const side = key.startsWith('home') ? 'home' : 'away';
@@ -131,7 +143,6 @@ function normalizeStatistics(payload) {
 
   return Object.values(stats).some(value => value !== null) ? stats : null;
 }
-
 function normalizeIncidents(payload) {
   // The upstream /matches/summary endpoint returns an object with periods;
   // also accept compatible summary-array and direct-incident response shapes.
