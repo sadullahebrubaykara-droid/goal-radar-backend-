@@ -2764,6 +2764,24 @@ function mergeHalfTimeStats(existing, incoming) {
   return { stats: merged, changed };
 }
 
+function captureHalfTimeScore(matchId, homeScore, awayScore, half) {
+  // The score is a valid halftime baseline only while the provider explicitly
+  // reports the halftime break. Never infer it from the first 2H score.
+  if (half !== 0 || !matchId) return false;
+  const home = Number(homeScore);
+  const away = Number(awayScore);
+  if (!Number.isInteger(home) || !Number.isInteger(away) ||
+      home < 0 || away < 0) return false;
+
+  const previous = halfTimeScores.get(matchId);
+  if (previous && previous.home === home && previous.away === away) return false;
+
+  const total = home + away;
+  halfTimeScores.set(matchId, { home, away, total });
+  halfTimeGoals.set(matchId, total);
+  return true;
+}
+
 function createHalfTimeStateSnapshot(m, stats, homeScore, awayScore) {
   const home = Number(homeScore);
   const away = Number(awayScore);
@@ -2883,7 +2901,7 @@ function saveSnapshot(m, predictionType, pred, baseline = null) {
   persistSnapshot(row);
 }
 
-function resolvePredictions(matchId, predictionType, finalTotalGoals) {
+function resolvePredictions(matchId, predictionType, finalTotalGoals, correctExisting = false) {
   // Eksik/bozuk bir bitiş skoru "gol olmadı" diye kalibrasyona yazılamaz.
   if (finalTotalGoals == null || finalTotalGoals === '') return;
   const finalGoals = Number(finalTotalGoals);
@@ -2894,7 +2912,7 @@ function resolvePredictions(matchId, predictionType, finalTotalGoals) {
     if (
       row.matchId !== matchId ||
       row.predictionType !== predictionType ||
-      isSnapshotResolved(row)
+      (isSnapshotResolved(row) && !correctExisting)
     ) continue;
 
     const baseline = Number(row.goalsSoFar);
@@ -3607,20 +3625,13 @@ async function analyze(m, live) {
     }
   }
 
-  let halftimeScoreChanged = false;
-  if (goals != null && halftimeBoundaryObserved) {
-    if (!halfTimeGoals.has(m.id)) {
-      halfTimeGoals.set(m.id, goals);
-      halfTimeScores.set(m.id, {
-        total: goals,
-        home: Number(m.homeScore || 0),
-        away: Number(m.awayScore || 0)
-      });
-      halftimeScoreChanged = true;
-    }
+  const halftimeScoreChanged = goals != null &&
+    halftimeBoundaryObserved && half === 0 &&
+    captureHalfTimeScore(m.id, m.homeScore, m.awayScore, half);
+  if (goals != null && halftimeBoundaryObserved && half === 0) {
     const ht = halfTimeScores.get(m.id);
-    // Stable snapshot ID + upsert lets richer HT data replace an incomplete
-    // first observation without creating duplicate halftime records.
+    // Stable snapshot ID + upsert lets a delayed/corrected HT score or richer
+    // statistics replace the earlier halftime record without duplicates.
     if (halftimeScoreChanged || halftimeStatsChanged) {
       const stateSnapshot = createHalfTimeStateSnapshot(
         m,
@@ -3630,9 +3641,11 @@ async function analyze(m, live) {
       );
       if (stateSnapshot) persistSnapshot(stateSnapshot);
     }
-    resolvePredictions(m.id, 'first_half_total', ht.total);
-    resolvePredictions(m.id, 'first_half_home', ht.home);
-    resolvePredictions(m.id, 'first_half_away', ht.away);
+    // If the provider corrected the score after its first HT response, revise
+    // outcomes that were resolved against that stale first observation.
+    resolvePredictions(m.id, 'first_half_total', ht.total, halftimeScoreChanged);
+    resolvePredictions(m.id, 'first_half_home', ht.home, halftimeScoreChanged);
+    resolvePredictions(m.id, 'first_half_away', ht.away, halftimeScoreChanged);
   }
 
   const analysis = {
@@ -6433,6 +6446,7 @@ module.exports = {
   combineMatchStats,
   saveSnapshot,
   createHalfTimeStateSnapshot,
+  captureHalfTimeScore,
   mergeHalfTimeStats,
   createStatsOnlyAnalysis,
   restoreHalfTimeState,
