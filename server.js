@@ -5,6 +5,7 @@ const cors = require('cors');
 const crypto = require('crypto');
 const { resolveClockTimestamp, applyEstimatedClock, unwrapLiveSnapshot, extractClock } = require('./live-clock');
 const { buildFeatureProvenance, buildFeatureObservation } = require('./research/feature-observation');
+const { createResultWriteQueue } = require('./result-write-queue');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
@@ -482,29 +483,40 @@ async function restorePersistentState() {
   }
 }
 
+const resultWriteQueue = createResultWriteQueue({
+  write: result => retrySnapshotWrite(() => supabaseRequest(
+    'goal_radar_results?on_conflict=match_id',
+    {
+      method: 'POST',
+      body: [{
+        match_id: result.matchId,
+        home: result.home,
+        away: result.away,
+        home_score: result.homeScore,
+        away_score: result.awayScore,
+        status: result.status,
+        statistics: result.statistics || null,
+        events: Array.isArray(result.events) ? result.events : [],
+        finished_at: result.finishedAt
+      }],
+      prefer: 'resolution=merge-duplicates,return=minimal'
+    }
+  )),
+  onError: (error, result) => {
+    console.warn('Maç sonucu Supabase kaydı başarısız; tekrar kuyruğunda:', result.matchId, error.message);
+  }
+});
+
 async function persistResult(result) {
-  if (!supabaseConfigured()) return;
-  try {
-    await retrySnapshotWrite(() => supabaseRequest(
-      'goal_radar_results?on_conflict=match_id',
-      {
-        method: 'POST',
-        body: [{
-          match_id: result.matchId,
-          home: result.home,
-          away: result.away,
-          home_score: result.homeScore,
-          away_score: result.awayScore,
-          status: result.status,
-          statistics: result.statistics || null,
-          events: Array.isArray(result.events) ? result.events : [],
-          finished_at: result.finishedAt
-        }],
-        prefer: 'resolution=merge-duplicates,return=minimal'
-      }
-    ));
-  } catch (error) {
-    console.warn('Maç sonucu Supabase kaydı başarısız:', error.message);
+  if (!supabaseConfigured()) return false;
+  return resultWriteQueue.persist(result);
+}
+
+async function retryPendingResultWrites() {
+  if (!supabaseConfigured() || resultWriteQueue.getPendingCount() === 0) return;
+  const result = await resultWriteQueue.flush();
+  if (result.pending > 0) {
+    console.warn('Bekleyen maç sonucu yazımları:', result.pending);
   }
 }
 
@@ -4469,6 +4481,7 @@ async function refreshBackupProviders() {
 }
 
 async function refreshFixtures() {
+  await retryPendingResultWrites();
   const found = new Map();
   const dates = [-1, 0, 1].map(offset =>
     new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10)
@@ -4682,6 +4695,7 @@ async function refreshLive() {
   let hadError = false;
 
   try {
+    await retryPendingResultWrites();
     // PitchAPI is the sole live-state source of truth. Backup fixture discovery
     // runs from refreshFixtures; do not block or delay the primary live poll here.
     const checkStartedAt = Date.now();
@@ -6511,6 +6525,8 @@ module.exports = {
   resolveHalfTimePredictions,
   totalGoals,
   finishMatch,
+  retryPendingResultWrites,
+  resultWriteQueue,
   buildSpecialMarketModel,
   buildSpecialMarketModels,
   resultHistory,
