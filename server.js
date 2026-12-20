@@ -171,12 +171,7 @@ async function supabaseRequest(path, options = {}) {
 }
 
 function isSnapshotResolved(row) {
-  if (row?.resolved === true) return true;
-  // Older writes could persist outcome + resolved_at but leave resolved=false.
-  // The outcome and timestamp together are authoritative evidence that the
-  // forecast was already resolved; do not reopen it during reconciliation.
-  if (typeof row?.outcome === 'boolean' && row?.resolvedAt) return true;
-  if (typeof row?.resolved === 'boolean') return false;
+  if (typeof row?.resolved === 'boolean') return row.resolved;
   return typeof row?.outcome === 'boolean';
 }
 
