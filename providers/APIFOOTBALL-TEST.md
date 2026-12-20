@@ -4,7 +4,7 @@ This adapter is intentionally not imported by `server.js`. It does not affect pr
 
 ## Free-plan limits and data coverage
 
-The provider currently advertises a $0 plan with 100 requests per day and access to fixtures, livescore, events, lineups, and fixture statistics. The free plan is limited by available seasons. See the official [pricing page](https://www.api-football.com/pricing).
+The provider currently advertises a $0 plan with 100 requests per day and a 10 requests/minute limit. The adapter applies a more conservative in-process ceiling (90/day and 9/minute by default) to leave a safety margin. This local guard resets on process restart; the provider's own quota remains authoritative. The plan includes access to fixtures, livescore, events, lineups, and fixture statistics. The free plan is limited by available seasons. See the official [pricing page](https://www.api-football.com/pricing).
 
 The API documentation says fixture data can update around every 15 seconds, events around every 15 seconds, and fixture statistics around every minute, but actual availability varies by competition. Check each league-season `coverage` before interpreting missing data as an adapter defect. The documentation's listed fixture statistics include shots, shots on goal, corners, possession, cards, saves, and passes. xG and dangerous attacks are not in that documented fixture-statistics list; this adapter deliberately leaves them null.
 
@@ -23,7 +23,7 @@ Every normalized match is marked `stale: true` and `backupOnly: true`; predictio
 
 ## Legal and rollout notes
 
-The provider terms prohibit reselling its data, but describe using the service to create applications and websites. This is not a blanket license for third-party logos, trademarks, or other rights-holder material; the terms place those checks on the app publisher. Do not redistribute the raw feed or sell it as a data product. Review the current terms and obtain clarification from the provider if the planned display/use is uncertain.
+The provider terms prohibit reselling its data and explicitly say they do not grant a license to publish the feed in apps, websites, or other products. Permission must be requested from the competent rights holders; the provider also warns that league/federation/organizer rights may apply. Therefore this branch is for private technical evaluation only. Do not publish API-Football data in Gol Pusula until the necessary written permissions are obtained. Do not redistribute the raw feed or sell it as a data product.
 
 This branch is a test adapter only. Do not enable it in production until:
 1. A valid free-plan key is configured privately.
