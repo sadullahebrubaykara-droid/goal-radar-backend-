@@ -194,5 +194,5 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f test/sql/live-observation-migration.integration.sql
       - name: Apply durable result write guard migration
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261220213000_guard_durable_result_writes.sql
-      - name: Verify stale workers cannot overwrite newer results
+      - name: Verify stale workers cannot overwrite newer results (monotonic generation)
         run: psql -v ON_ERROR_STOP=1 -f test/sql/durable-result-write-guard.integration.sql
