@@ -214,3 +214,19 @@ Additional boundary checks:
 | remaining_match | 370 | 27 | 0 |
 
 This supports the correctness of the stored outcome labels for the rows with the required score boundaries. It does not prove that every historical match has a complete boundary, nor that repeated snapshots are independent. The second-half underprediction signal therefore remains a genuine calibration concern in the available archive, rather than an obvious score-resolution mismatch. The next step is a strict walk-forward comparison and inspection of the live probability calculation by period/minute; do not compensate with a blanket multiplier.
+
+
+## Second-half minute-bucket diagnostic (read-only, 2026-12-20)
+
+A second descriptive audit selected one resolved forecast per match / market / 5-minute bucket. It shows that the gap is not uniform across the half: for second_half_total, the 45' bucket averaged 51.0% predicted vs 78.6% observed (14 matches), 60' averaged 45.6% vs 66.7% (15 matches), 75' averaged 30.8% vs 66.7% (21 matches), and 85' averaged 15.3% vs 31.8% (22 matches). At 90' the observed rate was 9.1% vs 4.8% predicted (22 matches).
+
+The side markets show the same broad early/middle-half underprediction in this small archive. These per-minute rows are repeated observations from overlapping match cohorts, not independent samples; do not sum them or infer a statistically stable minute curve from them.
+
+Code-path inspection of production server.js found:
+
+- Second-half inputs are taken from explicit period stats when available; otherwise cumulative match stats are reduced by the captured halftime snapshot. Possession is deliberately not differenced because it is a percentage.
+- The second-half time horizon uses elapsed = match minute - 45 + added time, with an expected half end of 90+ stoppage. This arithmetic appears internally consistent for ordinary second-half clocks, but provider clock normalization and actual live snapshots still need verification.
+- The half-market probability is a provisional Poisson-style hazard derived from the fixed six-factor weighted xG-equivalent signal, then bounded contextual/momentum adjustments. The current archive does not persist the exact per-snapshot feature vector, so the source of the underprediction cannot be isolated from historical outcomes alone.
+- Historical live calibration requires at least 100 distinct matches in a narrow probability neighborhood; the archive has only 22 distinct second-half matches per market, so this calibration gate does not correct the observed gap. No blanket probability uplift should be introduced.
+
+Next required step: capture immutable, timestamped feature inputs (including period-vs-cumulative provenance, elapsed/remaining minutes, xG, each of the six factor inputs, event/momentum adjustments, raw probability, and displayed probability) from already-fetched provider payloads. Then run a chronological, match-disjoint backtest and compare raw vs calibrated outputs. No provider calls, paid services, production code changes, or weight changes are authorized by this research note.
