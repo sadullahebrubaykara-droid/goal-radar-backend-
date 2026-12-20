@@ -125,3 +125,11 @@ It creates the append-only observation archive with:
 - RLS enabled, no public/anon/authenticated grants, and only SELECT/INSERT grants to the backend service role.
 
 The migration is additive and does not rewrite historical snapshots or results. The existing application does not yet write to this table or populate the snapshot link. Revision assignment and payload hashing must be implemented and tested in the backend before capture can be enabled. No production migration has been applied; the SQL remains a PR review artifact.
+
+### Idempotent revision acceptance
+
+The migration now includes a service-role-only RPC,
+`insert_goal_radar_live_observation(observation_key, payload_hash, observation)`.
+It takes a transaction-scoped advisory lock per observation key, returns the existing row for an identical hash, and assigns the next revision for changed content. It never updates or deletes an earlier observation. The helper in `research/feature-observation.js` creates a deterministic SHA-256 fingerprint from recursively key-sorted JSON; `capturedAt` is excluded from the fingerprint so a retry of unchanged data does not create a new revision merely because the poll time changed.
+
+The RPC and helper are not yet called by the live server. Before enabling capture, the backend still needs a separately tested persistence adapter, snapshot-link handling, failure/backpressure behavior, and a shadow comparison proving no effect on forecast outputs.
