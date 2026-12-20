@@ -153,3 +153,9 @@ The structural test is not a substitute for executing the migration on PostgreSQ
 ### Disposable PostgreSQL integration verification
 
 CI now provisions an isolated PostgreSQL 16 service, creates only the minimum Supabase-like roles and the pre-existing snapshot-table stub, applies this migration, and executes the RPC as `service_role`. The integration assertions cover first insert, same-hash retry returning the original row, changed-hash revision increment, rejection of a missing required field, table RLS, and function/table grants. This job does not connect to or modify the production Supabase project.
+
+### Backend opt-in integration (disabled by default)
+
+The backend now has a guarded call site for the archive writer. It is activated only when `SUPABASE_LIVE_OBSERVATION_ARCHIVE_ENABLED=true` and Supabase service-role connectivity is configured. The flag defaults to false. Writes are asynchronous, bounded/deduplicated per process, and failures are logged without blocking or changing forecast calculations. The call site strips the observation key from the JSON payload and sends the exact captured feature/forecast trace through the RPC adapter.
+
+Do not set this flag until the migration has been separately approved and applied to the target database. No Render environment variable was changed and the live feature remains off.
