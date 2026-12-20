@@ -2516,6 +2516,36 @@ test('PitchAPI canlı maç kimliği değişince yalnızca tekil eski canlı maç
   );
 });
 
+test('gecikmiş geçerli FT skoru yeni sağlayıcı kimliğiyle yalnızca tekil eski fikstüre bağlanır', () => {
+  const { findPendingFinalScoreAliasMatch } = require('../server');
+  const incoming = {
+    id: 'pitch-new-ft-id',
+    home: 'Amed Sport',
+    away: 'Sakaryaspor',
+    kickoff: '2026-12-19T12:00:00.000Z',
+    status: 'FT',
+    homeScore: 2,
+    awayScore: 1
+  };
+  const pending = {
+    id: 'pitch-old-ft-id',
+    home: 'Amedspor FC',
+    away: 'Sakaryaspor',
+    kickoff: '2026-12-19T12:20:00.000Z',
+    status: 'FT',
+    homeScore: null,
+    awayScore: null,
+    backupOnly: false
+  };
+  const other = { ...pending, id: 'pitch-other-ft-id', kickoff: '2026-12-19T12:25:00.000Z' };
+
+  assert.equal(findPendingFinalScoreAliasMatch([pending], incoming), pending);
+  assert.equal(findPendingFinalScoreAliasMatch([pending, other], incoming), null);
+  assert.equal(findPendingFinalScoreAliasMatch([{ ...pending, backupOnly: true }], incoming), null);
+  assert.equal(findPendingFinalScoreAliasMatch([{ ...pending, status: 'canceled' }], incoming), null);
+  assert.equal(findPendingFinalScoreAliasMatch([{ ...pending, kickoff: null }], incoming), null);
+});
+
 test('olay takımı tarafı aktif yedek sağlayıcının takım kimlikleriyle çözülür', () => {
   const { normalizeMatchEvents } = require('../server');
   const match = {
