@@ -117,7 +117,7 @@ test('toplu geri yükleme sırasında kuyruğa giren yeni güncellemeler de sır
 });
 
 test('eski sonuç metadatası uzlaştırılır, iptal edilen maçlar puanlamaya alınmaz', () => {
-  const { reconcileSnapshotResolutionMetadata, halfTimeScores } = require('../server');
+  const { reconcileSnapshotResolutionMetadata, halfTimeScores, halfTimeIdentity } = require('../server');
   resetHistory();
   const row = {
     id: 'legacy-metadata-only-repair',
@@ -131,7 +131,7 @@ test('eski sonuç metadatası uzlaştırılır, iptal edilen maçlar puanlamaya 
     createdAt: '2026-12-20T10:00:00.000Z'
   };
   halfTimeScores.set(row.matchId, { home: 0, away: 0, total: 0 });
-  require('../server').halfTimeIdentity.set(row.matchId, { home: 'evsahibi', away: 'deplasman' });
+  halfTimeIdentity.set(row.matchId, { home: 'evsahibi', away: 'deplasman' });
   const missingHalftime = {
     ...row,
     id: 'legacy-half-market-without-halftime',
@@ -173,7 +173,7 @@ test('eski sonuç metadatası uzlaştırılır, iptal edilen maçlar puanlamaya 
   predictionHistory.push(row, missingHalftime, canceled, orphan, incomplete, fractionalScore, missingScore);
 
   const repaired = reconcileSnapshotResolutionMetadata(predictionHistory, [
-    { matchId: row.matchId, status: 'finished', homeScore: 1, awayScore: 0 },
+    { matchId: row.matchId, home: 'Ev Sahibi', away: 'Deplasman', status: 'finished', homeScore: 1, awayScore: 0 },
     { matchId: missingHalftime.matchId, status: 'finished', homeScore: 2, awayScore: 1 },
     { matchId: canceled.matchId, status: 'canceled', homeScore: 1, awayScore: 0 },
     { matchId: fractionalScore.matchId, status: 'finished', homeScore: 1.5, awayScore: 0 },
@@ -192,6 +192,7 @@ test('eski sonuç metadatası uzlaştırılır, iptal edilen maçlar puanlamaya 
   assert.equal(fractionalScore.resolved, false);
   assert.equal(missingScore.resolved, false);
   halfTimeScores.delete(row.matchId);
+  halfTimeIdentity.delete(row.matchId);
   assert.equal(reconcileSnapshotResolutionMetadata(predictionHistory, [
     { matchId: row.matchId, status: 'finished' },
     { matchId: canceled.matchId, status: 'canceled' }
@@ -1615,7 +1616,9 @@ test('devre arası skor ve istatistik anlık görüntüsü yeniden başlatma iç
     createHalfTimeStateSnapshot,
     restoreHalfTimeState,
     halfTimeScores,
-    halfTimeStats
+    halfTimeStats,
+    getValidatedHalfTimeState,
+    halfTimeIdentity
   } = require('../server');
   const fixture = match('persisted-halftime', 2, 1, 45);
   const stats = {
@@ -1641,7 +1644,17 @@ test('devre arası skor ve istatistik anlık görüntüsü yeniden başlatma iç
     total: 3
   });
   assert.deepEqual(halfTimeStats.get(fixture.id), stats);
+  assert.deepEqual(getValidatedHalfTimeState(fixture), {
+    score: { home: 2, away: 1, total: 3 }, stats
+  });
+  assert.equal(getValidatedHalfTimeState({ ...fixture, home: 'Başka Takım' }), null);
+  assert.equal(getValidatedHalfTimeState({ ...fixture, home: fixture.away, away: fixture.home }), null);
 
+  assert.equal(restoreHalfTimeState({
+    ...saved,
+    home: '',
+    away: 'Deplasman'
+  }), false);
   assert.equal(restoreHalfTimeState({
     ...saved,
     matchId: 'invalid-halftime',
@@ -1675,6 +1688,7 @@ test('devre arası skor ve istatistik anlık görüntüsü yeniden başlatma iç
 
   halfTimeScores.delete(fixture.id);
   halfTimeStats.delete(fixture.id);
+  halfTimeIdentity.delete(fixture.id);
 });
 
 test('kalibrasyon ve rapor boolean olmayan sonuçları çözülmüş maç saymaz', () => {
