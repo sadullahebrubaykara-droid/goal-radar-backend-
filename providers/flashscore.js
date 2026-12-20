@@ -109,11 +109,16 @@ function normalizeStatistics(payload) {
     }
   }
 
+  const normalizeLabel = value => String(value || '')
+    .toLowerCase()
+    .replace(/[_-]/g, ' ')
+    .replace(/\\s+/g, ' ')
+    .trim();
+
   for (const [key, aliases] of Object.entries(STAT_ALIASES)) {
     const side = key.startsWith('home') ? 'home' : 'away';
-    const match = all.find(item =>
-      aliases.includes(String(item.name || '').toLowerCase().replace(/[_-]/g, ' '))
-    );
+    const accepted = new Set(aliases.map(normalizeLabel));
+    const match = all.find(item => accepted.has(normalizeLabel(item.name)));
     stats[key] = match ? asNumber(match[side] ?? match[`${side}_value`]) : null;
   }
 
