@@ -523,7 +523,7 @@ const durableResultQueue = createDurableResultQueue({
       // PATCH only supplied columns: omitting lease_until preserves an active worker lease.
       const patchExisting = () => retrySnapshotWrite(() => supabaseRequest(
         matchPath,
-        { method: 'PATCH', body: [row], prefer: 'return=representation' }
+        { method: 'PATCH', body: row, prefer: 'return=representation' }
       ));
       let updated = await patchExisting();
       if (Array.isArray(updated) && updated.length) return updated[0];
@@ -549,7 +549,7 @@ const durableResultQueue = createDurableResultQueue({
         '&revision=eq.' + encodeURIComponent(claim.revision) +
         '&next_attempt_at=lte.' + encodeURIComponent(claim.due_at) +
         '&or=' + encodeURIComponent('(lease_until.is.null,lease_until.lt.' + claim.due_at + ')'),
-        { method: 'PATCH', body: [{ revision: claim.new_revision, lease_until: claim.lease_until }], prefer: 'return=representation' }
+        { method: 'PATCH', body: { revision: claim.new_revision, lease_until: claim.lease_until }, prefer: 'return=representation' }
       ));
       return Array.isArray(rows) ? rows[0] || null : null;
     },
@@ -563,14 +563,14 @@ const durableResultQueue = createDurableResultQueue({
       '&revision=eq.' + encodeURIComponent(patch.revision),
       {
         method: 'PATCH',
-        body: [{
+        body: {
           attempt_count: patch.attempt_count,
           next_attempt_at: patch.next_attempt_at,
           last_error: patch.last_error,
           updated_at: patch.new_updated_at,
           revision: patch.new_revision,
           lease_until: null
-        }],
+        },
         prefer: 'return=minimal'
       }
     ))
