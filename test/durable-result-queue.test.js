@@ -10,7 +10,7 @@ function memoryStore() {
     rows,
     async upsert(row) {
       const current = rows.get(row.match_id);
-      rows.set(row.match_id, { ...current, ...row, ...(current?.lease_until ? { lease_until: current.lease_until } : {}) });
+      rows.set(row.match_id, { ...current, ...row, generation: (current?.generation || 0) + 1, ...(current?.lease_until ? { lease_until: current.lease_until } : {}) });
     },
     async listDue(timestamp, limit) {
       return [...rows.values()]
@@ -45,6 +45,48 @@ function memoryStore() {
     }
   };
 }
+
+test('lease süresi aşılınca geç tamamlanan eski worker yeni sonucu ezemez', async () => {
+  const store = memoryStore();
+  let clock = '2026-12-20T10:00:00.000Z';
+  let releaseOldWrite;
+  let latestResult = null;
+  const guardedWrite = async (result, generation) => {
+    if (!latestResult || generation > latestResult.generation) {
+      latestResult = { generation, homeScore: result.homeScore };
+    }
+  };
+  const workerA = createDurableResultQueue({
+    store,
+    now: () => clock,
+    writeResult: async (result, generation) => {
+      if (result.homeScore === 1) {
+        await new Promise(resolve => { releaseOldWrite = resolve; });
+      }
+      await guardedWrite(result, generation);
+    }
+  });
+  const workerB = createDurableResultQueue({
+    store,
+    now: () => clock,
+    writeResult: guardedWrite
+  });
+
+  await workerA.enqueue({ matchId: 'm-expired-lease', homeScore: 1, awayScore: 0 });
+  const oldFlush = workerA.flush();
+  await new Promise(resolve => setImmediate(resolve));
+  await workerB.enqueue({ matchId: 'm-expired-lease', homeScore: 2, awayScore: 0 });
+
+  clock = '2026-12-20T10:01:31.000Z';
+  const newFlush = await workerB.flush();
+  assert.equal(newFlush.succeeded, 1);
+  assert.deepEqual(latestResult, { generation: 2, homeScore: 2 });
+
+  releaseOldWrite();
+  await oldFlush;
+  assert.deepEqual(latestResult, { generation: 2, homeScore: 2 });
+  assert.equal(store.rows.size, 0);
+});
 
 test('kalıcı kuyruk başarılı yazımdan sonra aynı sürümü siler', async () => {
   const store = memoryStore();
