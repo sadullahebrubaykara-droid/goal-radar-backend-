@@ -504,6 +504,9 @@ const resultWriteQueue = createResultWriteQueue({
   )),
   onError: (error, result) => {
     console.warn('Maç sonucu Supabase kaydı başarısız; tekrar kuyruğunda:', result.matchId, error.message);
+  },
+  onDrop: (result, matchId, droppedCount) => {
+    console.error('KRİTİK: Sonuç yazma kuyruğu sınırı aşıldı; bekleyen kayıt çıkarıldı:', matchId, droppedCount);
   }
 });
 
