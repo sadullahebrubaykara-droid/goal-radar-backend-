@@ -133,3 +133,13 @@ The migration now includes a service-role-only RPC,
 It takes a transaction-scoped advisory lock per observation key, returns the existing row for an identical hash, and assigns the next revision for changed content. It never updates or deletes an earlier observation. The helper in `research/feature-observation.js` creates a deterministic SHA-256 fingerprint from recursively key-sorted JSON; `capturedAt` is excluded from the fingerprint so a retry of unchanged data does not create a new revision merely because the poll time changed.
 
 The RPC and helper are not yet called by the live server. Before enabling capture, the backend still needs a separately tested persistence adapter, snapshot-link handling, failure/backpressure behavior, and a shadow comparison proving no effect on forecast outputs.
+
+### Isolated persistence adapter (not enabled in live traffic)
+
+A separate module, `research/live-observation-store.js`, now wraps the RPC contract. It:
+- Computes the deterministic envelope and sends one authenticated RPC call.
+- Reattaches the original capture timestamp to the JSON payload while keeping it out of the content hash.
+- Validates the acknowledgement (observation ID, positive revision, matching hash).
+- Propagates transport/database errors so a future caller can retain and retry rather than silently dropping data.
+
+Unit tests cover first insert, identical retry, invalid input (no RPC call), missing transport, database timeout propagation, and malformed acknowledgements. This module is deliberately not imported by `server.js`; live forecast output and production writes remain unchanged. The database RPC itself still needs execution against a disposable PostgreSQL/Supabase test project before any production migration is considered.
