@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buildFeatureObservation, buildFeatureProvenance, buildForecastTrace, buildObservationEnvelope, BASE_FEATURES } = require('../research/feature-observation');
+const { buildFeatureObservation, buildFeatureProvenance, buildForecastTrace, buildObservationEnvelope, latestValidProviderTimestamp, BASE_FEATURES } = require('../research/feature-observation');
 
 const validInput = () => ({
   match: {
@@ -370,4 +370,16 @@ test('canonical fingerprint preserves array order and supports nested plain obje
   });
   assert.equal(first.payloadHash, reorderedObject.payloadHash);
   assert.notEqual(first.payloadHash, reorderedArray.payloadHash);
+});
+
+test('selects the newest valid provider timestamp and ignores invalid values', () => {
+  assert.equal(latestValidProviderTimestamp([
+    { provider: 'pitchapi', updatedAt: '2026-12-20T09:58:00.000Z' },
+    { provider: 'sportapi', updatedAt: 'invalid' },
+    { provider: 'goal', updatedAt: '2026-12-20T10:01:00.000Z' }
+  ]), '2026-12-20T10:01:00.000Z');
+  assert.equal(latestValidProviderTimestamp([
+    { updatedAt: 'invalid' },
+    { updatedAt: null }
+  ]), null);
 });
