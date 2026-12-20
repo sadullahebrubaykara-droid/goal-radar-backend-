@@ -2724,6 +2724,29 @@ function pushBounded(list, item, limit = HISTORY_LIMIT) {
   }
 }
 
+function mergeHalfTimeStats(existing, incoming) {
+  const merged = existing && typeof existing === 'object' && !Array.isArray(existing)
+    ? { ...existing }
+    : {};
+  let changed = false;
+  if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
+    return { stats: merged, changed };
+  }
+  for (const [key, value] of Object.entries(incoming)) {
+    // HT feeds may publish score/status before complete statistics.
+    // Missing values in later payloads must not erase an earlier observation.
+    if (value == null || value === '') continue;
+    const number = Number(value);
+    if (!Number.isFinite(number) || number < 0 ||
+        (key.toLowerCase().includes('possession') && number > 100)) continue;
+    if (merged[key] !== number) {
+      merged[key] = number;
+      changed = true;
+    }
+  }
+  return { stats: merged, changed };
+}
+
 function createHalfTimeStateSnapshot(m, stats, homeScore, awayScore) {
   const home = Number(homeScore);
   const away = Number(awayScore);
@@ -3552,11 +3575,22 @@ async function analyze(m, live) {
 
   const halftimeBoundaryObserved =
     hasReliableHalfTimeBoundary(half, previousHalf);
+  let halftimeStatsChanged = false;
 
-  if (halftimeBoundaryObserved && !halfTimeStats.has(m.id)) {
-    halfTimeStats.set(m.id, summarizeMatchStats(sources, m));
+  // Refresh the baseline only while halftime is explicitly observed.
+  // Cumulative second-half values must never be mistaken for HT statistics.
+  if (half === 0) {
+    const merged = mergeHalfTimeStats(
+      halfTimeStats.get(m.id),
+      summarizeMatchStats(sources, m)
+    );
+    if (Object.keys(merged.stats).length > 0) {
+      halfTimeStats.set(m.id, merged.stats);
+      halftimeStatsChanged = merged.changed;
+    }
   }
 
+  let halftimeScoreChanged = false;
   if (goals != null && halftimeBoundaryObserved) {
     if (!halfTimeGoals.has(m.id)) {
       halfTimeGoals.set(m.id, goals);
@@ -3565,15 +3599,20 @@ async function analyze(m, live) {
         home: Number(m.homeScore || 0),
         away: Number(m.awayScore || 0)
       });
+      halftimeScoreChanged = true;
+    }
+    const ht = halfTimeScores.get(m.id);
+    // Stable snapshot ID + upsert lets richer HT data replace an incomplete
+    // first observation without creating duplicate halftime records.
+    if (halftimeScoreChanged || halftimeStatsChanged) {
       const stateSnapshot = createHalfTimeStateSnapshot(
         m,
-        halfTimeStats.get(m.id) || summarizeMatchStats(sources, m),
-        m.homeScore,
-        m.awayScore
+        halfTimeStats.get(m.id) || {},
+        ht.home,
+        ht.away
       );
       if (stateSnapshot) persistSnapshot(stateSnapshot);
     }
-    const ht = halfTimeScores.get(m.id);
     resolvePredictions(m.id, 'first_half_total', ht.total);
     resolvePredictions(m.id, 'first_half_home', ht.home);
     resolvePredictions(m.id, 'first_half_away', ht.away);
@@ -6376,6 +6415,7 @@ module.exports = {
   combineMatchStats,
   saveSnapshot,
   createHalfTimeStateSnapshot,
+  mergeHalfTimeStats,
   createStatsOnlyAnalysis,
   restoreHalfTimeState,
   restorePersistentSnapshotRows,
