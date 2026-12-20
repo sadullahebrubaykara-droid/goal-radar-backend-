@@ -171,6 +171,35 @@ test('eski sonuç metadatası uzlaştırılır, iptal edilen maçlar puanlamaya 
   ]), 0);
 });
 
+test('iptal edilmiş maç finishMatch yolundan da tahminleri çözümlemez', () => {
+  const { finishMatch } = require('../server');
+  resetHistory();
+  const id = 'canceled-finish-match-path';
+  predictionHistory.push({
+    id: id + ':remaining_match:direct',
+    matchId: id,
+    predictionType: 'remaining_match',
+    goalsSoFar: 0,
+    probability: 62,
+    outcome: null,
+    resolved: false,
+    createdAt: '2026-12-20T10:00:00.000Z'
+  });
+
+  finishMatch({
+    id,
+    home: 'Ev Sahibi',
+    away: 'Deplasman',
+    homeScore: 1,
+    awayScore: 0,
+    status: 'canceled'
+  });
+
+  const row = predictionHistory.find(item => item.matchId === id);
+  assert.equal(row.resolved, false);
+  assert.equal(row.outcome, null);
+});
+
 test('iptal edilen maçın final skoru kalan maç tahminini çözümlemez', () => {
   const { reconcilePredictionsWithResults } = require('../server');
   resetHistory();
@@ -2318,7 +2347,7 @@ test('skoru eksik FT yanıtı düzeltilince sonuçlar ve yarı tahminleri sonrad
 });
 
 test('yedek sağlayıcı eşleşmesi belirsiz aynı takım fikstürlerini birleştirmez', () => {
-  const { findBackupFixtureMatch, sameFixtureTeams, teamMatchKey } = require('../server');
+  const { findBackupFixtureMatch, sameFixtureTeams, sameFixtureKickoffWindow, teamMatchKey } = require('../server');
   const currentTime = Date.parse('2026-12-19T12:00:00.000Z');
   const incoming = {
     home: 'Amed Sport',
@@ -2356,6 +2385,14 @@ test('yedek sağlayıcı eşleşmesi belirsiz aynı takım fikstürlerini birle�
   assert.equal(findBackupFixtureMatch(
     [noKickoff], { home: incoming.home, away: incoming.away }, currentTime
   ), null);
+  const datedCandidate = {
+    id: 'dated-candidate',
+    home: incoming.home,
+    away: incoming.away,
+    kickoff: incoming.kickoff
+  };
+  assert.equal(sameFixtureKickoffWindow(datedCandidate, incoming), true);
+  assert.equal(sameFixtureKickoffWindow(noKickoff, incoming), false);
 
   const farAway = {
     id: 'different-day',
