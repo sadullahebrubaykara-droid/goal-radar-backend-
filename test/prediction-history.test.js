@@ -171,6 +171,21 @@ test('eski sonuç metadatası uzlaştırılır, iptal edilen maçlar puanlamaya 
   ]), 0);
 });
 
+test('sonuç geçmişi aynı maç kimliğini tekilleştirir, farklı maçları korur', () => {
+  const { dedupeResultsByMatchId } = require('../server');
+  const rows = dedupeResultsByMatchId([
+    { matchId: 'fixture-a', homeScore: 1, awayScore: 0, finishedAt: '2026-12-19T10:00:00Z' },
+    { matchId: 'fixture-b', homeScore: 2, awayScore: 2, finishedAt: '2026-12-19T11:00:00Z' },
+    { matchId: 'fixture-a', homeScore: 1, awayScore: 1, finishedAt: '2026-12-19T12:00:00Z' },
+    { matchId: null, homeScore: 9, awayScore: 9 }
+  ]);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].matchId, 'fixture-a');
+  assert.equal(rows[0].homeScore, 1);
+  assert.equal(rows[0].awayScore, 1);
+  assert.equal(rows[1].matchId, 'fixture-b');
+});
+
 test('iptal edilmiş maç finishMatch yolundan da tahminleri çözümlemez', () => {
   const { finishMatch } = require('../server');
   resetHistory();
