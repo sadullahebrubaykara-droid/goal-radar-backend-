@@ -1,4 +1,4 @@
-'use strict';
+'use strict';\n\nconst { randomUUID } = require('node:crypto');
 
 function createDurableResultQueue({
   store,
@@ -42,11 +42,11 @@ function createDurableResultQueue({
       let attempted = 0;
       let succeeded = 0;
       for (const row of Array.isArray(due) ? due : []) {
-        if (!row || !row.match_id || !row.updated_at || !row.payload) continue;
+        if (!row || !row.match_id || !row.revision || !row.payload) continue;
         attempted += 1;
         try {
           await writeResult(row.payload);
-          await store.removeIfUnchanged(row.match_id, row.updated_at);
+          await store.removeIfUnchanged(row.match_id, row.revision);
           succeeded += 1;
         } catch (error) {
           const attempts = Math.max(0, Number(row.attempt_count) || 0) + 1;
@@ -55,11 +55,11 @@ function createDurableResultQueue({
           try {
             await store.rescheduleIfUnchanged({
               match_id: row.match_id,
-              updated_at: row.updated_at,
+              revision: row.revision,
               attempt_count: attempts,
               next_attempt_at: nextAttempt,
               last_error: String(error?.message || error).slice(0, 500),
-              new_updated_at: now()
+              new_updated_at: now(),\n              new_revision: randomUUID()
             });
           } catch (storeError) {
             try { onError(storeError, row.payload); } catch (_) {}
