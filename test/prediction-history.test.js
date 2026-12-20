@@ -2427,3 +2427,19 @@ test('devre arası kayıtları 5.000 tahminlik geri yükleme sınırından bağ�
   halfTimeStats.delete(matchId);
   predictionHistory.splice(before);
 });
+
+
+test('devre arası kaydı oluşturulurken geri yüklemede reddedilecek istatistikler elenir', () => {
+  const { createHalfTimeStateSnapshot } = require('../server');
+  const match = { id: 'invalid-ht-stats', home: 'Home', away: 'Away', league: 'Test' };
+  assert.equal(createHalfTimeStateSnapshot(match, { shots: -1 }, 1, 0), null);
+  assert.equal(createHalfTimeStateSnapshot(match, { possessionHome: 101 }, 1, 0), null);
+  assert.equal(createHalfTimeStateSnapshot(match, { xgHome: 'not-a-number' }, 1, 0), null);
+  const valid = createHalfTimeStateSnapshot(
+    match, { shots: 8, possessionHome: 60, xgHome: null }, 1, 0
+  );
+  assert.ok(valid);
+  assert.deepEqual(JSON.parse(valid.score).stats, {
+    shots: 8, possessionHome: 60, xgHome: null
+  });
+});
