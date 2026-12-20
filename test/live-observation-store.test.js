@@ -304,7 +304,7 @@ test('writer retains failed observations in a bounded queue and recovers them la
   assert.equal(writer.rejectedPendingCount, 0);
 
   const result = await writer.flushPending(10);
-  assert.deepEqual(result, { attempted: 1, persisted: 1, failed: 0, pending: 0 });
+  assert.deepEqual(result, { attempted: 1, persisted: 1, failed: 0, skipped: 0, pending: 0 });
   assert.equal(writer.pendingCount, 0);
   assert.equal(writer.recoveredCount, 1);
   assert.equal(calls, 2);
