@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buildFeatureObservation, BASE_FEATURES } = require('../research/feature-observation');
+const { buildFeatureObservation, buildFeatureProvenance, BASE_FEATURES } = require('../research/feature-observation');
 
 const validInput = () => ({
   match: {
@@ -79,4 +79,36 @@ test('base feature coverage denominator remains the six original inputs', () => 
   assert.deepEqual(BASE_FEATURES, [
     'xg', 'shotsOnTarget', 'shots', 'dangerousAttacks', 'attacks', 'possession'
   ]);
+});
+
+test('attributes merged values to the first matching source in priority order', () => {
+  const provenance = buildFeatureProvenance(
+    { xg: 1.25, shots: 9, possession: 58 },
+    [
+      { provider: 'pitchapi', updatedAt: '2026-12-20T10:00:00Z', features: { xg: 1.25, possession: 57 } },
+      { provider: 'sportapi', updatedAt: '2026-12-20T09:59:00Z', features: { xg: 1.25, shots: 9, possession: 58 } }
+    ]
+  );
+  assert.equal(provenance.xg.provider, 'pitchapi');
+  assert.equal(provenance.shots.provider, 'sportapi');
+  assert.equal(provenance.possession.provider, 'sportapi');
+});
+
+test('does not guess provenance when source values do not match the merged value', () => {
+  const provenance = buildFeatureProvenance(
+    { xg: 1.3 },
+    [{ provider: 'pitchapi', features: { xg: 1.25 } }]
+  );
+  assert.equal(provenance.xg, null);
+});
+
+test('records freshness metadata for the source that supplied a feature', () => {
+  const provenance = buildFeatureProvenance(
+    { xg: 0.8 },
+    [{ provider: 'goal', updatedAt: '2026-12-20T10:00:00Z', stale: true, statsAgeMs: 90000, features: { xg: 0.8 } }]
+  );
+  assert.deepEqual(provenance.xg, {
+    provider: 'goal', updatedAt: '2026-12-20T10:00:00Z',
+    stale: true, statsAgeMs: 90000
+  });
 });
