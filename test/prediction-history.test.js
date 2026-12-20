@@ -950,6 +950,12 @@ test('44+17 gibi taşınmış canlı saat ikinci yarı görünümüne ilerletili
   assert.equal(immediate.minute, 61);
   assert.equal(immediate.addedMinute, 0);
 
+  const withoutAnchor = applyEstimatedClock({
+    live: true, status: 'started', minute: 44, addedMinute: 17
+  });
+  assert.equal(withoutAnchor.minute, 61);
+  assert.equal(withoutAnchor.addedMinute, 0);
+
   const advanced = applyEstimatedClock(base, Date.parse('2026-12-20T12:01:00.000Z'));
   assert.equal(advanced.minute, 62);
   assert.equal(advanced.addedMinute, 0);
