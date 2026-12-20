@@ -3018,3 +3018,65 @@ test('devre arası kaydı oluşturulurken geri yüklemede reddedilecek istatisti
     shots: 8, possessionHome: 60, xgHome: null
   });
 });
+
+test('geri yüklemede aynı kanonik maçın en yeni devre arası kaydı kazanır, farklı kimlikler ayrılır', () => {
+  const {
+    restorePersistentSnapshotRows,
+    halfTimeScores,
+    halfTimeStats
+  } = require('../server');
+  const canonicalId = 'restore-order-canonical-match';
+  const otherProviderId = 'restore-order-provider-alias';
+  const previousCanonical = halfTimeScores.get(canonicalId);
+  const previousOther = halfTimeScores.get(otherProviderId);
+  const previousCanonicalStats = halfTimeStats.get(canonicalId);
+  const previousOtherStats = halfTimeStats.get(otherProviderId);
+  const stateRow = (matchId, home, away, createdAt) => ({
+    id: 'halftime-state:' + matchId,
+    match_id: matchId,
+    home: 'Home',
+    away: 'Away',
+    league: 'Restore Test',
+    half: 0,
+    prediction_type: 'halftime_state',
+    minute: 45,
+    added_minute: 0,
+    score: JSON.stringify({ home, away, total: home + away, stats: {} }),
+    goals_so_far: home + away,
+    probability: 0,
+    outcome: null,
+    resolved: false,
+    created_at: createdAt
+  });
+
+  try {
+    halfTimeScores.delete(canonicalId);
+    halfTimeScores.delete(otherProviderId);
+    halfTimeStats.delete(canonicalId);
+    halfTimeStats.delete(otherProviderId);
+
+    // Supabase returns newest-first; restore receives that order and must
+    // replay oldest-first so the newest valid state wins for the same ID.
+    restorePersistentSnapshotRows([], [
+      stateRow(canonicalId, 2, 1, '2026-12-20T12:00:00.000Z'),
+      stateRow(canonicalId, 1, 0, '2026-12-20T11:00:00.000Z'),
+      stateRow(otherProviderId, 0, 2, '2026-12-20T10:00:00.000Z')
+    ]);
+
+    assert.deepEqual(halfTimeScores.get(canonicalId), {
+      home: 2, away: 1, total: 3
+    });
+    assert.deepEqual(halfTimeScores.get(otherProviderId), {
+      home: 0, away: 2, total: 2
+    });
+  } finally {
+    if (previousCanonical === undefined) halfTimeScores.delete(canonicalId);
+    else halfTimeScores.set(canonicalId, previousCanonical);
+    if (previousOther === undefined) halfTimeScores.delete(otherProviderId);
+    else halfTimeScores.set(otherProviderId, previousOther);
+    if (previousCanonicalStats === undefined) halfTimeStats.delete(canonicalId);
+    else halfTimeStats.set(canonicalId, previousCanonicalStats);
+    if (previousOtherStats === undefined) halfTimeStats.delete(otherProviderId);
+    else halfTimeStats.set(otherProviderId, previousOtherStats);
+  }
+});
