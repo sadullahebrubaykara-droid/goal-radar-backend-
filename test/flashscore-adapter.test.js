@@ -83,6 +83,26 @@ test('normalizes match incidents without inventing missing fields', () => {
   assert.equal(events[1].player, null);
 });
 
+test('normalizes the upstream summary array response', () => {
+  const events = normalizeIncidents({
+    summary: [{
+      period: '1st Half',
+      home_score: 0,
+      away_score: 1,
+      incidents: [
+        { minute: "26'", type: 'Goal', team: 'away', player: { name: 'Forward' }, home_score: 0, away_score: 1 },
+        { minute: "45+2'", type: 'Yellow Card', team: 'home' }
+      ]
+    }]
+  });
+  assert.equal(events.length, 2);
+  assert.equal(events[0].type, 'goal');
+  assert.equal(events[0].minute, 26);
+  assert.equal(events[0].player, 'Forward');
+  assert.equal(events[1].minute, 47);
+  assert.equal(events[1].team, 'home');
+});
+
 test('parses minute and status edge cases', () => {
   assert.equal(parseMinute('90+5'), 95);
   assert.equal(parseMinute(null), null);
