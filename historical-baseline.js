@@ -25,19 +25,25 @@ function finiteNumber(value) {
   return Number.isFinite(number) ? number : null;
 }
 
-function parseScoreDiff(value) {
+function parseScoreState(value) {
   if (typeof value === 'string') {
     const match = value.trim().match(/^(\d+)\s*[-:]\s*(\d+)$/);
     if (!match) return null;
-    return Number(match[1]) - Number(match[2]);
+    return { home: Number(match[1]), away: Number(match[2]) };
   }
   if (value && typeof value === 'object') {
     const home = finiteNumber(value.homeScore ?? value.home);
     const away = finiteNumber(value.awayScore ?? value.away);
-    if (home == null || away == null) return null;
-    return home - away;
+    if (home == null || away == null || home < 0 || away < 0 ||
+        !Number.isInteger(home) || !Number.isInteger(away)) return null;
+    return { home, away };
   }
   return null;
+}
+
+function parseScoreDiff(value) {
+  const score = parseScoreState(value);
+  return score ? score.home - score.away : null;
 }
 
 function minuteBucket(minute, addedMinute = 0) {
