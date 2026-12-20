@@ -1,0 +1,181 @@
+'use strict';
+
+const MODEL_VERSION = 'historical-minute-score-v1';
+
+function finiteNumber(value) {
+  if (value == null || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function parseScoreDiff(value) {
+  if (typeof value === 'string') {
+    const match = value.trim().match(/^(\d+)\s*[-:]\s*(\d+)$/);
+    if (!match) return null;
+    return Number(match[1]) - Number(match[2]);
+  }
+  if (value && typeof value === 'object') {
+    const home = finiteNumber(value.homeScore ?? value.home);
+    const away = finiteNumber(value.awayScore ?? value.away);
+    if (home == null || away == null) return null;
+    return home - away;
+  }
+  return null;
+}
+
+function minuteBucket(minute, addedMinute = 0) {
+  const base = finiteNumber(minute);
+  const added = finiteNumber(addedMinute);
+  if (base == null || added == null || base < 0 || added < 0) return null;
+  return Math.floor((base + added / 10) / 5);
+}
+
+function timestamp(value) {
+  const parsed = Date.parse(value || '');
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function chooseOnePerMatch(rows, targetMinute) {
+  const byMatch = new Map();
+  for (const row of rows) {
+    const previous = byMatch.get(row.matchId);
+    if (!previous) {
+      byMatch.set(row.matchId, row);
+      continue;
+    }
+    const rowDistance = Math.abs(row.minute - targetMinute);
+    const previousDistance = Math.abs(previous.minute - targetMinute);
+    if (rowDistance < previousDistance ||
+        (rowDistance === previousDistance && row.createdAtMs > previous.createdAtMs)) {
+      byMatch.set(row.matchId, row);
+    }
+  }
+  return [...byMatch.values()];
+}
+
+/**
+ * Estimate a historical goal rate from resolved, time-eligible forecasts.
+ * The function is deliberately shadow-only and requires an asOf timestamp:
+ * both the forecast and its resolved outcome must have been known before it.
+ */
+function estimateHistoricalGoalProbability({
+  observations,
+  query,
+  minDistinctMatches = 25,
+  priorStrength = 20
+} = {}) {
+  if (!Array.isArray(observations) || !query || typeof query !== 'object') {
+    return { available: false, probability: null, reason: 'Geçerli geçmiş gözlem ve sorgu gerekli.', modelVersion: MODEL_VERSION };
+  }
+
+  const asOfMs = timestamp(query.asOf);
+  if (asOfMs == null) {
+    return { available: false, probability: null, reason: 'Gelecek veri sızıntısını önlemek için asOf zamanı gerekli.', modelVersion: MODEL_VERSION };
+  }
+
+  const targetMinute = finiteNumber(query.minute);
+  const targetAdded = finiteNumber(query.addedMinute ?? 0);
+  const targetBucket = minuteBucket(targetMinute, targetAdded);
+  const targetScoreDiff = parseScoreDiff(query.score ?? query);
+  const predictionType = String(query.predictionType || '');
+  const targetMatchId = query.matchId == null ? null : String(query.matchId);
+  const targetLeague = String(query.league || '').trim().toLowerCase();
+
+  if (targetMinute == null || targetMinute < 0 || targetBucket == null ||
+      targetScoreDiff == null || !predictionType ||
+      !Number.isFinite(Number(minDistinctMatches)) || Number(minDistinctMatches) < 1 ||
+      !Number.isFinite(Number(priorStrength)) || Number(priorStrength) < 0) {
+    return { available: false, probability: null, reason: 'Dakika, skor, pazar veya örneklem ayarı geçersiz.', modelVersion: MODEL_VERSION };
+  }
+
+  const eligible = [];
+  for (const row of observations) {
+    if (!row || row.predictionType !== predictionType ||
+        typeof row.outcome !== 'boolean' ||
+        row.resolved !== true ||
+        row.matchId == null ||
+        (targetMatchId != null && String(row.matchId) === targetMatchId)) continue;
+
+    const createdAtMs = timestamp(row.createdAt);
+    const resolvedAtMs = timestamp(row.resolvedAt);
+    const minute = finiteNumber(row.minute);
+    const bucket = minuteBucket(row.minute, row.addedMinute ?? 0);
+    const scoreDiff = parseScoreDiff(row.score);
+    if (createdAtMs == null || resolvedAtMs == null ||
+        createdAtMs >= asOfMs || resolvedAtMs >= asOfMs ||
+        minute == null || bucket == null || scoreDiff == null) continue;
+
+    eligible.push({
+      ...row,
+      matchId: String(row.matchId),
+      minute,
+      bucket,
+      scoreDiff,
+      leagueKey: String(row.league || '').trim().toLowerCase(),
+      createdAtMs
+    });
+  }
+
+  const periodRows = chooseOnePerMatch(eligible, targetMinute);
+  if (!periodRows.length) {
+    return { available: false, probability: null, sampleCount: 0, distinctMatchCount: 0, reason: 'Bu pazar için geçmişte doğrulanmış örnek yok.', modelVersion: MODEL_VERSION };
+  }
+
+  const priorSuccesses = periodRows.filter(row => row.outcome).length;
+  const priorMean = (priorSuccesses + 1) / (periodRows.length + 2);
+
+  const levels = [
+    {
+      specificity: 'league_minute_score',
+      rows: eligible.filter(row => targetLeague && row.leagueKey === targetLeague &&
+        row.bucket === targetBucket && row.scoreDiff === targetScoreDiff)
+    },
+    {
+      specificity: 'minute_score',
+      rows: eligible.filter(row => row.bucket === targetBucket && row.scoreDiff === targetScoreDiff)
+    },
+    {
+      specificity: 'minute',
+      rows: eligible.filter(row => row.bucket === targetBucket)
+    },
+    { specificity: 'market_period', rows: eligible }
+  ];
+
+  let selected = null;
+  const minimum = Math.floor(Number(minDistinctMatches));
+  for (const level of levels) {
+    const unique = chooseOnePerMatch(level.rows, targetMinute);
+    if (!selected || unique.length > selected.rows.length) {
+      selected = { specificity: level.specificity, rows: unique };
+    }
+    if (unique.length >= minimum) {
+      selected = { specificity: level.specificity, rows: unique };
+      break;
+    }
+  }
+
+  const sampleCount = selected.rows.length;
+  const successes = selected.rows.filter(row => row.outcome).length;
+  const available = sampleCount >= minimum;
+  const posterior = (successes + Number(priorStrength) * priorMean) /
+    (sampleCount + Number(priorStrength));
+
+  return {
+    available,
+    probability: available ? Math.round(posterior * 1000) / 10 : null,
+    sampleCount,
+    distinctMatchCount: sampleCount,
+    successes,
+    specificity: selected.specificity,
+    priorProbability: Math.round(priorMean * 1000) / 10,
+    modelVersion: MODEL_VERSION,
+    reason: available ? null : 'Bağımsız maç örneklemi yetersiz; tarihsel tahmin yayınlanmadı.'
+  };
+}
+
+module.exports = {
+  MODEL_VERSION,
+  estimateHistoricalGoalProbability,
+  minuteBucket,
+  parseScoreDiff
+};
