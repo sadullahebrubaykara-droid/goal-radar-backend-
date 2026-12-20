@@ -13,6 +13,7 @@ The API documentation says fixture data can update around every 15 seconds, even
 Set `APIFOOTBALL_API_KEY` only in a private test environment. Never put the key in Android, source control, logs, or chat. The adapter sends it only in the `x-apisports-key` request header.
 
 Supported methods:
+- `getLeagues('Turkey', 2026)` to inspect league and season coverage before any match calls
 - `getLiveFixtures()`
 - `getFixtures('YYYY-MM-DD', 'Europe/Istanbul')`
 - `getEvents(fixtureId)`
