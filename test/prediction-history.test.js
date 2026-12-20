@@ -117,7 +117,7 @@ test('toplu geri yükleme sırasında kuyruğa giren yeni güncellemeler de sır
 });
 
 test('eski sonuç metadatası uzlaştırılır, iptal edilen maçlar puanlamaya alınmaz', () => {
-  const { reconcileSnapshotResolutionMetadata } = require('../server');
+  const { reconcileSnapshotResolutionMetadata, halfTimeScores } = require('../server');
   resetHistory();
   const row = {
     id: 'legacy-metadata-only-repair',
@@ -129,6 +129,13 @@ test('eski sonuç metadatası uzlaştırılır, iptal edilen maçlar puanlamaya 
     resolved: false,
     resolvedAt: '2026-12-20T10:30:00.000Z',
     createdAt: '2026-12-20T10:00:00.000Z'
+  };
+  halfTimeScores.set(row.matchId, { home: 0, away: 0, total: 0 });
+  const missingHalftime = {
+    ...row,
+    id: 'legacy-half-market-without-halftime',
+    matchId: 'legacy-half-market-without-halftime',
+    resolved: false
   };
   const canceled = {
     ...row,
@@ -162,10 +169,11 @@ test('eski sonuç metadatası uzlaştırılır, iptal edilen maçlar puanlamaya 
     matchId: 'legacy-missing-final-score',
     resolved: false
   };
-  predictionHistory.push(row, canceled, orphan, incomplete, fractionalScore, missingScore);
+  predictionHistory.push(row, missingHalftime, canceled, orphan, incomplete, fractionalScore, missingScore);
 
   const repaired = reconcileSnapshotResolutionMetadata(predictionHistory, [
     { matchId: row.matchId, status: 'finished', homeScore: 1, awayScore: 0 },
+    { matchId: missingHalftime.matchId, status: 'finished', homeScore: 2, awayScore: 1 },
     { matchId: canceled.matchId, status: 'canceled', homeScore: 1, awayScore: 0 },
     { matchId: fractionalScore.matchId, status: 'finished', homeScore: 1.5, awayScore: 0 },
     { matchId: missingScore.matchId, status: 'finished', homeScore: 1, awayScore: null }
@@ -176,11 +184,13 @@ test('eski sonuç metadatası uzlaştırılır, iptal edilen maçlar puanlamaya 
   assert.equal(row.outcome, false);
   assert.equal(row.goalsSoFar, 1);
   assert.equal(row.probability, 35);
+  assert.equal(missingHalftime.resolved, false);
   assert.equal(canceled.resolved, false);
   assert.equal(orphan.resolved, false);
   assert.equal(incomplete.resolved, false);
   assert.equal(fractionalScore.resolved, false);
   assert.equal(missingScore.resolved, false);
+  halfTimeScores.delete(row.matchId);
   assert.equal(reconcileSnapshotResolutionMetadata(predictionHistory, [
     { matchId: row.matchId, status: 'finished' },
     { matchId: canceled.matchId, status: 'canceled' }
