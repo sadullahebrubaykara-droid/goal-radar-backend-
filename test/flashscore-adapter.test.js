@@ -323,3 +323,36 @@ test('fails closed when the private scraper API key is missing', async () => {
     global.fetch = originalFetch;
   }
 });
+
+test('prefers whole-match statistics over first- and second-half duplicates', () => {
+  const makePeriod = (period, homeXg, awayXg) => ({
+    period,
+    groups: [{ statistics: [
+      { name: 'Expected Goals (xG)', home: String(homeXg), away: String(awayXg) },
+      { name: 'Total Shots', home: '10', away: '5' }
+    ] }]
+  });
+  const stats = normalizeStatistics({
+    periods: [
+      makePeriod('1st Half', 0.2, 0.1),
+      makePeriod('2nd Half', 0.3, 0.2),
+      makePeriod('Match', 0.5, 0.3)
+    ]
+  });
+  assert.equal(stats.homeXg, 0.5);
+  assert.equal(stats.awayXg, 0.3);
+});
+
+test('does not guess full-match statistics when multiple periods lack an aggregate', () => {
+  const stats = normalizeStatistics({
+    periods: [
+      { period: '1st Half', groups: [{ statistics: [
+        { name: 'Expected Goals (xG)', home: '0.2', away: '0.1' }
+      ] }] },
+      { period: '2nd Half', groups: [{ statistics: [
+        { name: 'Expected Goals (xG)', home: '0.3', away: '0.2' }
+      ] }] }
+    ]
+  });
+  assert.equal(stats, null);
+});
