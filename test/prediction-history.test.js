@@ -24,6 +24,23 @@ test('tahmin geri yükleme yazımları 50 satırlık sınırlı gruplara ayrıl�
   assert.equal(chunks.flat().length, 123);
 });
 
+test('toplu geri yükleme sırasında kuyruğa giren yeni güncellemeler de sıralı boşaltılır', async () => {
+  const { flushSnapshotBatchCollector } = require('../server');
+  const collector = new Map([['same-row', { id: 'same-row', resolved: true }]]);
+  const batches = [];
+
+  await flushSnapshotBatchCollector(collector, async rows => {
+    batches.push(rows.map(row => row.resolved));
+    if (batches.length === 1) {
+      // Simulate a newer update arriving while the first batch is in flight.
+      collector.set('same-row', { id: 'same-row', resolved: true, outcome: true });
+    }
+  });
+
+  assert.deepEqual(batches, [[true], [true]]);
+  assert.equal(collector.size, 0);
+});
+
 test('resolved=false olan eski outcome=false kayıtları gerçek maç sonucuyla çözümlenir', () => {
   const { reconcilePredictionsWithResults } = require('../server');
   resetHistory();
