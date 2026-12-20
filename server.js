@@ -186,6 +186,7 @@ function snapshotToDatabase(row) {
     prediction_phase: row.predictionPhase || (Number(row.goalsSoFar || 0) > 0 ? 'post_goal' : 'pre_goal'),
     probability: row.probability,
     outcome: row.outcome,
+    resolved: typeof row.outcome === 'boolean',
     created_at: row.createdAt,
     resolved_at: row.resolvedAt || null
   };
@@ -208,6 +209,7 @@ function snapshotFromDatabase(row) {
       (Number(row.goals_so_far || 0) > 0 ? 'post_goal' : 'pre_goal'),
     probability: Number(row.probability),
     outcome: row.outcome,
+    resolved: row.resolved === true || typeof row.outcome === 'boolean',
     createdAt: row.created_at,
     ...(row.resolved_at ? { resolvedAt: row.resolved_at } : {})
   };
@@ -2676,6 +2678,7 @@ function saveSnapshot(m, predictionType, pred, baseline = null) {
     predictionPhase: Number(goals) > 0 ? 'post_goal' : 'pre_goal',
     probability: pred.olur,
     outcome: null,
+    resolved: false,
     createdAt: now()
   };
 
@@ -2704,6 +2707,7 @@ function resolvePredictions(matchId, predictionType, finalTotalGoals) {
     // Her tahmin, tahmin anındaki dönem skoruyla o dönemin gerçek
     // bitiş skorunu karşılaştırır; eksik skor asla "olmaz" sayılmaz.
     row.outcome = finalGoals > baseline;
+    row.resolved = true;
     row.resolvedAt = now();
     persistSnapshot(row);
   }
@@ -4250,8 +4254,8 @@ async function refreshLive() {
   let hadError = false;
 
   try {
-    const backupErrors = await refreshBackupProviders();
-    if (backupErrors.length) console.warn('Yedek canlı veri uyarısı:', backupErrors.join(' | '));
+    // PitchAPI is the sole live-state source of truth. Backup fixture discovery
+    // runs from refreshFixtures; do not block or delay the primary live poll here.
     const checkStartedAt = Date.now();
     const activeLiveCount = [...matches.values()].filter(isLive).length;
     const perMatchLiveInterval = livePollInterval(activeLiveCount);
@@ -4260,10 +4264,26 @@ async function refreshLive() {
         if (match.backupOnly) return false;
         if (!isCandidate(match)) return false;
         const lastCheck = Date.parse(match.lastProviderCheckAt || '');
-        const interval = isLive(match) ? perMatchLiveInterval : 180000;
+        const kickoff = startOf(match);
+        const nearKickoff = kickoff !== null &&
+          kickoff >= checkStartedAt - 6 * 60 * 60 * 1000 &&
+          kickoff <= checkStartedAt + 15 * 60 * 1000;
+        const interval = isLive(match) ? perMatchLiveInterval : nearKickoff ? 60000 : 180000;
         return !Number.isFinite(lastCheck) || checkStartedAt - lastCheck >= interval;
       })
-      .sort((a, b) => Number(isLive(b)) - Number(isLive(a)));
+      .sort((a, b) => {
+        const livePriority = Number(isLive(b)) - Number(isLive(a));
+        if (livePriority !== 0) return livePriority;
+        const currentTime = Date.now();
+        const aKickoff = startOf(a);
+        const bKickoff = startOf(b);
+        const aStarted = aKickoff !== null && aKickoff <= currentTime;
+        const bStarted = bKickoff !== null && bKickoff <= currentTime;
+        if (aStarted !== bStarted) return aStarted ? -1 : 1;
+        const aDistance = aKickoff == null ? Number.MAX_SAFE_INTEGER : Math.abs(aKickoff - currentTime);
+        const bDistance = bKickoff == null ? Number.MAX_SAFE_INTEGER : Math.abs(bKickoff - currentTime);
+        return aDistance - bDistance;
+      });
 
     for (const previous of candidates) {
       const alreadyLive = isLive(previous);
