@@ -151,6 +151,23 @@ test('recognized PitchAPI stats remain usable while inside the fresh cache windo
   assert.equal(freshStatsSources([cached]).length, 1);
 });
 
+test('cached stats with an explicit age beyond five minutes are rejected even without provider timestamps', () => {
+  const payload = {
+    statsAgeMs: 5 * 60 * 1000 + 1,
+    stats: [
+      { type: 'Expected Goals', home: 1.1, away: 0.5 },
+      { type: 'Shots on Target', home: 4, away: 2 },
+      { type: 'Total Shots', home: 9, away: 6 }
+    ]
+  };
+  assert.equal(freshStatsSources([payload]).length, 0);
+});
+
+test('cached stats with invalid or negative age metadata are rejected', () => {
+  assert.equal(freshStatsSources([{ statsAgeMs: -1 }]).length, 0);
+  assert.equal(freshStatsSources([{ statsAgeMs: 'unknown' }]).length, 0);
+});
+
 
 test('PitchAPI big chances are parsed as optional context without entering the six base weights', () => {
   const payload = {
