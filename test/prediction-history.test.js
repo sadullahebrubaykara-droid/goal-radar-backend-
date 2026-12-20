@@ -2422,6 +2422,47 @@ test('yedek sağlayıcı eşleşmesi belirsiz aynı takım fikstürlerini birle�
   assert.equal(findBackupFixtureMatch([farAway], incoming, currentTime), null);
 });
 
+test('PitchAPI canlı maç kimliği değişince yalnızca tekil eski canlı maç korunur', () => {
+  const { findLivePrimaryAliasMatch } = require('../server');
+  const incoming = {
+    id: 'pitch-new-id',
+    home: 'Amed Sport',
+    away: 'Sakaryaspor',
+    kickoff: '2026-12-19T12:00:00.000Z'
+  };
+  const previousLive = {
+    id: 'pitch-old-id',
+    home: 'Amedspor FC',
+    away: 'Sakaryaspor',
+    kickoff: '2026-12-19T12:25:00.000Z',
+    status: 'live',
+    live: true,
+    backupOnly: false
+  };
+  const secondLive = {
+    ...previousLive,
+    id: 'pitch-old-id-2',
+    kickoff: '2026-12-19T15:00:00.000Z'
+  };
+
+  assert.equal(
+    findLivePrimaryAliasMatch([previousLive], incoming),
+    previousLive
+  );
+  assert.equal(
+    findLivePrimaryAliasMatch([previousLive, secondLive], incoming),
+    null
+  );
+  assert.equal(
+    findLivePrimaryAliasMatch([{ ...previousLive, backupOnly: true }], incoming),
+    null
+  );
+  assert.equal(
+    findLivePrimaryAliasMatch([{ ...previousLive, status: 'scheduled', live: false }], incoming),
+    null
+  );
+});
+
 test('olay takımı tarafı aktif yedek sağlayıcının takım kimlikleriyle çözülür', () => {
   const { normalizeMatchEvents } = require('../server');
   const match = {
