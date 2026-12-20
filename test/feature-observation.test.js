@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buildFeatureObservation, buildFeatureProvenance, BASE_FEATURES } = require('../research/feature-observation');
+const { buildFeatureObservation, buildFeatureProvenance, buildForecastTrace, BASE_FEATURES } = require('../research/feature-observation');
 
 const validInput = () => ({
   match: {
@@ -110,5 +110,36 @@ test('records freshness metadata for the source that supplied a feature', () => 
   assert.deepEqual(provenance.xg, {
     provider: 'goal', updatedAt: '2026-12-20T10:00:00Z',
     stale: true, statsAgeMs: 90000
+  });
+});
+
+test('keeps raw, calibrated, and displayed forecast probabilities separate', () => {
+  const trace = buildForecastTrace({
+    second_half_total: {
+      rawProbability: 31.7,
+      calibratedProbability: 42.4,
+      displayedProbability: 42.4
+    },
+    second_half_home: {
+      rawProbability: null,
+      calibratedProbability: 29.1,
+      displayedProbability: 25.8
+    }
+  });
+  assert.deepEqual(trace.second_half_total, {
+    rawProbability: 31.7,
+    calibratedProbability: 42.4,
+    displayedProbability: 42.4
+  });
+  assert.equal(trace.second_half_home.rawProbability, null);
+  assert.equal(trace.second_half_home.displayedProbability, 25.8);
+});
+
+test('rejects out-of-range probability values without clamping them', () => {
+  const trace = buildForecastTrace({
+    market: { rawProbability: 140, calibratedProbability: -2, displayedProbability: 'NaN' }
+  });
+  assert.deepEqual(trace.market, {
+    rawProbability: null, calibratedProbability: null, displayedProbability: null
   });
 });
