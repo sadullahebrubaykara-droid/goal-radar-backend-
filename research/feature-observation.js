@@ -105,7 +105,7 @@ function buildForecastTrace(input = {}) {
 
 function buildFeatureObservation(input = {}) {
   const match = input.match || {};
-  const period = Number(input.period);
+  const period = requiredInteger(input.period);
   const requiredInteger = value => {
     if (typeof value === 'number') {
       return Number.isSafeInteger(value) ? value : null;
