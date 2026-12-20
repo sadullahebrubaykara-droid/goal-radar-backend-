@@ -1195,28 +1195,28 @@ function currentHalf(m, live) {
     p === 'period2'
   ) return 2;
 
-  if (
-    p.includes('first') ||
-    p === '1h' ||
-    p === '1sthalf' ||
-    p === 'period1'
-  ) return 1;
-
-  // Some feeds keep the base clock at 44/45 while exposing stoppage
-  // time separately (for example 44 + 17). Classify using elapsed match
-  // time so a long/incorrectly carried added-time value cannot strand the
-  // fixture in the first-half bucket. Explicit period/status above remains
-  // authoritative when supplied.
   const minute = Number(m.minute);
   const addedMinute = Number(m.addedMinute || 0);
   const elapsedMinute = Number.isFinite(minute) && Number.isFinite(addedMinute)
     ? minute + Math.max(0, addedMinute)
     : minute;
+  const clearlyCarriedPastHalf = minute < 46 && elapsedMinute >= 60;
 
-  // 45+ stoppage belongs to the first half. Only treat a malformed,
-  // unusually long carried stoppage clock as second-half evidence when its
-  // combined elapsed value reaches 60 and no explicit period was supplied.
-  if (minute >= 46 || (minute < 46 && elapsedMinute >= 60)) return 2;
+  if (
+    p.includes('first') ||
+    p === '1h' ||
+    p === '1sthalf' ||
+    p === 'period1'
+  ) {
+    // A provider can leave period=1 stale while its clock has already
+    // accumulated an impossible 60+ minutes (e.g. 44+17). In that
+    // contradictory case, trust the clock; ordinary 45+ stoppage stays 1H.
+    if (!clearlyCarriedPastHalf) return 1;
+  }
+
+  // 45+ stoppage belongs to the first half. A carried clock at 60+ with no
+  // valid period transition is strong evidence that the match has moved on.
+  if (minute >= 46 || clearlyCarriedPastHalf) return 2;
 
   return 1;
 }
