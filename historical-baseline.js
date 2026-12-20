@@ -1,6 +1,6 @@
 'use strict';
 
-const MODEL_VERSION = 'historical-minute-score-v1';
+const MODEL_VERSION = 'historical-minute-exact-score-v2';
 
 function buildExcludedMatchIds(results = []) {
   const nonScorableStatuses = new Set(['canceled', 'cancelled', 'abandoned', 'postponed']);
