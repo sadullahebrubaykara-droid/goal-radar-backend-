@@ -60,3 +60,17 @@ test('failed older batch does not replace a newer pending snapshot state', () =>
     { key: 'match-a', value: { resolved: true } }
   ]);
 });
+
+
+test('restore never replaces a newer pending value for the same key', () => {
+  const queue = createBoundedRetryQueue({ maxItems: 2 });
+  queue.enqueue('match-a', { resolved: false, score: '1-0' });
+  const failedBatch = queue.takeBatch(1);
+
+  queue.enqueue('match-a', { resolved: true, score: '2-1' });
+  assert.equal(queue.restore(failedBatch), 1);
+
+  assert.deepEqual(queue.takeBatch(1), [
+    { key: 'match-a', value: { resolved: true, score: '2-1' } }
+  ]);
+});
