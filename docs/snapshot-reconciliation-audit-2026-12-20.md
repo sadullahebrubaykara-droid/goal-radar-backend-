@@ -103,3 +103,17 @@ The row-weighted observed rates above are descriptive diagnostics only. They are
 The current sample remains below the research baseline's default 100-distinct-match minimum for every market. The historical baseline must therefore abstain rather than publish a probability. The 538 stale resolution flags are candidates for a carefully checked metadata-only reconciliation, but no database repair was run. The 505 pending rows remain unresolved; no missing outcome was converted to a miss.
 
 No production rows, schema, provider calls, weights, or live prediction outputs were changed by this follow-up.
+
+
+## Follow-up: non-scorable canceled-match exclusion (2026-12-20)
+
+A read-only status join was run against the current snapshot and result tables:
+
+- The 538 rows with outcome + resolved timestamp + `resolved = false` belong to 21 matches: 533 rows across 20 finished matches and 5 rows from one canceled match (Basel–FC Zürich).
+- That canceled match has 98 total snapshots: 49 already have `resolved = true` with an outcome, 5 have an outcome and timestamp but `resolved = false`, and 44 have no outcome.
+- Therefore a stale-flag repair alone is not sufficient. Canceled, postponed, and abandoned matches must be excluded from historical baseline and walk-forward samples even if a snapshot already has `resolved = true`.
+- Startup metadata reconciliation now skips non-scorable result statuses, and result reconciliation does not resolve snapshots for those matches.
+- The research baseline and walk-forward evaluator now require the result-status list and derive excluded match IDs from canceled/cancelled, postponed, and abandoned statuses. The baseline also requires `resolved = true` after reconciliation; an outcome plus timestamp with a stale false flag is not independently sufficient.
+- No production database rows were modified. The 49 already-resolved canceled-match rows remain untouched in storage and must be excluded at analysis time.
+
+This is a data-eligibility safeguard, not a probability adjustment. It does not change the six live-stat weights or production prediction outputs.
