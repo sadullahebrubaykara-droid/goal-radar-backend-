@@ -133,7 +133,7 @@ function buildFeatureObservation(input = {}) {
     stale: source?.stale === true
   })) : [];
 
-  const minuteBucket = Math.floor((minute + addedMinute / 10) / 5);
+  const minuteBucket = Math.floor((minute + addedMinute) / 5);
   const score = `${homeScore}-${awayScore}`;
   const observationKey = [
     match.id, period, minuteBucket, score, FEATURE_SCHEMA_VERSION
