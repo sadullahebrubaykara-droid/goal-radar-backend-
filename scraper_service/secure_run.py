@@ -5,6 +5,9 @@ Authorization: Bearer <SCRAPER_API_KEY>.
 """
 import hmac
 import os
+import sys
+
+sys.path.insert(0, os.getcwd())
 
 import bottle
 from cheroot import wsgi
