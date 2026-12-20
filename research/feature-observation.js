@@ -43,6 +43,20 @@ function cleanFeatures(input = {}) {
   return output;
 }
 
+function cleanForecastInput(input = {}) {
+  const output = cleanFeatures(input);
+  // These bounded league-context adjustments are consumed by the live model
+  // but are not raw provider metrics. Preserve them separately from the
+  // six-factor feature vector so a stored observation can explain the exact
+  // forecast inputs without silently dropping derived model context.
+  for (const key of ['leagueStrengthShareAdjustment', 'leagueStrengthTotalAdjustment']) {
+    const value = input[key];
+    const number = value == null || value === '' ? null : Number(value);
+    output[key] = Number.isFinite(number) ? number : null;
+  }
+  return output;
+}
+
 function buildFeatureProvenance(features = {}, sources = []) {
   const keys = [...BASE_FEATURES, ...SIDE_FEATURES, ...CONTEXT_FEATURES];
   const provenance = {};
@@ -213,8 +227,8 @@ function buildFeatureObservation(input = {}) {
   const features = cleanFeatures(input.features);
   const forecastInputs = input.forecastInputs && typeof input.forecastInputs === 'object'
     ? {
-        firstHalf: cleanFeatures(input.forecastInputs.firstHalf),
-        secondHalf: cleanFeatures(input.forecastInputs.secondHalf)
+        firstHalf: cleanForecastInput(input.forecastInputs.firstHalf),
+        secondHalf: cleanForecastInput(input.forecastInputs.secondHalf)
       }
     : null;
   const provenance = buildFeatureProvenance(features, input.featureSources);
