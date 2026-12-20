@@ -230,3 +230,18 @@ test('accepts numeric strings but rejects boolean feature metrics', () => {
   assert.equal(result.observation.features.xg, null);
   assert.equal(result.observation.features.shotsOnTarget, 4);
 });
+
+
+test('observation key minute bucket includes the full stoppage-time minute', () => {
+  const firstHalfAdded = validInput();
+  firstHalfAdded.match.minute = 45;
+  firstHalfAdded.match.addedMinute = 5;
+  const firstHalfResult = buildFeatureObservation(firstHalfAdded);
+  assert.match(firstHalfResult.observationKey, /:10:1-0:live-features-v1$/);
+
+  const carriedClock = validInput();
+  carriedClock.match.minute = 44;
+  carriedClock.match.addedMinute = 17;
+  const carriedResult = buildFeatureObservation(carriedClock);
+  assert.match(carriedResult.observationKey, /:12:1-0:live-features-v1$/);
+});
