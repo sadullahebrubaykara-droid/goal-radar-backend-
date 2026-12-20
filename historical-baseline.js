@@ -109,8 +109,9 @@ function estimateHistoricalGoalProbability({
 
     const createdAtMs = timestamp(row.createdAt);
     const resolvedAtMs = timestamp(row.resolvedAt);
-    const hasResolvedEvidence = row.resolved === true ||
-      (typeof row.outcome === 'boolean' && resolvedAtMs != null);
+    // Legacy outcome + timestamp is not enough by itself: startup
+    // reconciliation must first verify the match was scoreable (not canceled).
+    const hasResolvedEvidence = row.resolved === true;
     const minute = finiteNumber(row.minute);
     const bucket = minuteBucket(row.minute, row.addedMinute ?? 0);
     const scoreDiff = parseScoreDiff(row.score);
