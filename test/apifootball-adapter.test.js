@@ -1,0 +1,86 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  createApiFootballAdapter, normalizeFixture, normalizeFixtures,
+  normalizeEvents, normalizeStatistics
+} = require('../providers/apifootball');
+
+test('normalizes API-Football live fixture while remaining backup-only', () => {
+  const match = normalizeFixture({
+    fixture: { id: 77, date: '2026-12-20T12:00:00+00:00', status: { short: '1H', elapsed: 45, extra: 2 } },
+    league: { name: 'Test League', country: 'Türkiye' },
+    teams: { home: { name: 'Home FC' }, away: { name: 'Away FC' } },
+    goals: { home: 1, away: 0 }
+  }, '2026-12-20T12:01:00.000Z');
+  assert.equal(match.sourceId, '77');
+  assert.equal(match.minute, 47);
+  assert.equal(match.minuteLabel, '45+2');
+  assert.equal(match.status, 'live');
+  assert.equal(match.backupOnly, true);
+  assert.equal(match.stale, true);
+  assert.equal(match.firstHalfPrediction, null);
+});
+
+test('rejects malformed fixtures and deduplicates exact fixture IDs only', () => {
+  assert.equal(normalizeFixture({ fixture: { id: 1 }, teams: {} }), null);
+  const row = { fixture: { id: 5, status: { short: 'NS' } }, teams: { home: { name: 'A' }, away: { name: 'B' } } };
+  assert.equal(normalizeFixtures({ response: [row, row] }).length, 1);
+});
+
+test('normalizes event stoppage time and player details', () => {
+  const events = normalizeEvents({ response: [{
+    id: 9, time: { elapsed: 90, extra: 4 }, team: { name: 'Home FC' },
+    type: 'Goal', detail: 'Normal Goal', player: { name: 'Striker' }, assist: { name: 'Winger' }
+  }] });
+  assert.equal(events[0].minute, 94);
+  assert.equal(events[0].minuteLabel, '90+4');
+  assert.equal(events[0].player, 'Striker');
+  assert.equal(events[0].assist, 'Winger');
+});
+
+test('normalizes documented fixture stats and leaves xG unavailable', () => {
+  const stats = normalizeStatistics({ response: [
+    { team: { id: 1 }, statistics: [
+      { type: 'Total Shots', value: 10 }, { type: 'Shots on Goal', value: 4 },
+      { type: 'Corner Kicks', value: 3 }, { type: 'Ball Possession', value: '55%' }
+    ] },
+    { team: { id: 2 }, statistics: [
+      { type: 'Total Shots', value: 6 }, { type: 'Shots on Goal', value: 2 },
+      { type: 'Corner Kicks', value: 1 }, { type: 'Ball Possession', value: '45%' }
+    ] }
+  ] });
+  assert.equal(stats.homeShots, 10);
+  assert.equal(stats.awayShotsOnTarget, 2);
+  assert.equal(stats.homePossession, 55);
+  assert.equal(stats.homeXg, null);
+  assert.equal(stats.awayDangerousAttacks, null);
+});
+
+test('fails closed without key and sends API key only in provider header', async () => {
+  const missing = createApiFootballAdapter();
+  await assert.rejects(() => missing.getLiveFixtures(), /APIFOOTBALL_API_KEY/);
+
+  const originalFetch = global.fetch;
+  let captured;
+  global.fetch = async (url, options) => {
+    captured = { url: String(url), headers: options.headers };
+    return { ok: true, json: async () => ({ response: [] }) };
+  };
+  try {
+    const adapter = createApiFootballAdapter({ apiKey: 'test-secret', cacheMs: 0 });
+    await adapter.getLiveFixtures();
+    assert.match(captured.url, /fixtures\?live=all/);
+    assert.equal(captured.headers['x-apisports-key'], 'test-secret');
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('validates fixture ID and date arguments', async () => {
+  const adapter = createApiFootballAdapter({ apiKey: 'test-secret' });
+  await assert.rejects(() => adapter.getFixtures('20-12-2026'), /YYYY-MM-DD/);
+  await assert.rejects(() => adapter.getEvents(''), /fixtureId/);
+  await assert.rejects(() => adapter.getStatistics(null), /fixtureId/);
+});
