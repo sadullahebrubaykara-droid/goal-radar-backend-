@@ -143,3 +143,30 @@ test('rejects out-of-range probability values without clamping them', () => {
     rawProbability: null, calibratedProbability: null, displayedProbability: null
   });
 });
+
+test('includes feature provenance and forecast stages in the observation payload', () => {
+  const input = validInput();
+  input.features.xg = 1.25;
+  input.featureSources = [{
+    provider: 'pitchapi',
+    updatedAt: '2026-12-20T09:59:30.000Z',
+    stale: false,
+    statsAgeMs: 12000,
+    features: { xg: 1.25 }
+  }];
+  input.forecastTrace = {
+    first_half_total: {
+      rawProbability: 34.2,
+      calibratedProbability: 35.1,
+      displayedProbability: 35.1
+    }
+  };
+  const result = buildFeatureObservation(input);
+  assert.equal(result.observation.featureProvenance.xg.provider, 'pitchapi');
+  assert.equal(result.observation.featureProvenance.xg.statsAgeMs, 12000);
+  assert.deepEqual(result.observation.forecastTrace.first_half_total, {
+    rawProbability: 34.2,
+    calibratedProbability: 35.1,
+    displayedProbability: 35.1
+  });
+});
