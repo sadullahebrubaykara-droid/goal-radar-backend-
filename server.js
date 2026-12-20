@@ -485,21 +485,24 @@ async function restorePersistentState() {
 async function persistResult(result) {
   if (!supabaseConfigured()) return;
   try {
-    await supabaseRequest('goal_radar_results?on_conflict=match_id', {
-      method: 'POST',
-      body: [{
-        match_id: result.matchId,
-        home: result.home,
-        away: result.away,
-        home_score: result.homeScore,
-        away_score: result.awayScore,
-        status: result.status,
-        statistics: result.statistics || null,
-        events: Array.isArray(result.events) ? result.events : [],
-        finished_at: result.finishedAt
-      }],
-      prefer: 'resolution=merge-duplicates,return=minimal'
-    });
+    await retrySnapshotWrite(() => supabaseRequest(
+      'goal_radar_results?on_conflict=match_id',
+      {
+        method: 'POST',
+        body: [{
+          match_id: result.matchId,
+          home: result.home,
+          away: result.away,
+          home_score: result.homeScore,
+          away_score: result.awayScore,
+          status: result.status,
+          statistics: result.statistics || null,
+          events: Array.isArray(result.events) ? result.events : [],
+          finished_at: result.finishedAt
+        }],
+        prefer: 'resolution=merge-duplicates,return=minimal'
+      }
+    ));
   } catch (error) {
     console.warn('Maç sonucu Supabase kaydı başarısız:', error.message);
   }
