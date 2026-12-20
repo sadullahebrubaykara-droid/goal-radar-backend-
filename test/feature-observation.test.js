@@ -313,6 +313,46 @@ test('preserves derived league adjustments alongside each half feature vector', 
   assert.equal(result.observation.forecastInputs.firstHalf.xg, 0.7);
 });
 
+test('archives applied momentum and team-share forecast context by half', () => {
+  const input = validInput();
+  input.forecastContext = {
+    firstHalf: {
+      total: {
+        momentumAdjustment: 0.025,
+        momentumWindowMinutes: 6.5,
+        remainingMinutes: 18,
+        metricCoverage: 83
+      },
+      home: { eventAdjustment: 0.01, leagueShareAdjustment: -0.02, metricCoverage: 75 },
+      away: { eventAdjustment: 0.01, leagueShareAdjustment: -0.02, metricCoverage: 75 }
+    },
+    secondHalf: {
+      total: { momentumAdjustment: 0, momentumWindowMinutes: null, remainingMinutes: 12, metricCoverage: 100 },
+      home: { eventAdjustment: -0.04, leagueShareAdjustment: 0.015, metricCoverage: 90 },
+      away: { eventAdjustment: -0.04, leagueShareAdjustment: 0.015, metricCoverage: 90 }
+    }
+  };
+
+  const result = buildFeatureObservation(input);
+  assert.equal(result.observation.forecastContext.firstHalf.total.momentumAdjustment, 0.025);
+  assert.equal(result.observation.forecastContext.firstHalf.total.momentumWindowMinutes, 6.5);
+  assert.equal(result.observation.forecastContext.firstHalf.home.eventAdjustment, 0.01);
+  assert.equal(result.observation.forecastContext.firstHalf.away.leagueShareAdjustment, -0.02);
+  assert.equal(result.observation.forecastContext.secondHalf.total.momentumWindowMinutes, null);
+  assert.equal(result.observation.forecastContext.secondHalf.home.eventAdjustment, -0.04);
+  assert.equal(result.observation.forecastContext.secondHalf.away.metricCoverage, 90);
+});
+
+test('rejects non-finite values in archived forecast context', () => {
+  const input = validInput();
+  input.forecastContext = {
+    firstHalf: { total: { momentumAdjustment: 'NaN', remainingMinutes: Infinity } }
+  };
+  const result = buildFeatureObservation(input);
+  assert.equal(result.observation.forecastContext.firstHalf.total.momentumAdjustment, null);
+  assert.equal(result.observation.forecastContext.firstHalf.total.remainingMinutes, null);
+});
+
 test('accepts numeric strings but rejects boolean feature metrics', () => {
   const input = validInput();
   input.match.minute = '63';
