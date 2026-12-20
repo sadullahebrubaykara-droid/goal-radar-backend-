@@ -166,7 +166,7 @@ test('records freshness metadata for the source that supplied a feature', () => 
     [{ provider: 'goal', updatedAt: '2026-12-20T10:00:00.000Z', stale: true, statsAgeMs: 90000, features: { xg: 0.8 } }]
   );
   assert.deepEqual(provenance.xg, {
-    provider: 'goal', updatedAt: '2026-12-20T10:00:00Z',
+    provider: 'goal', updatedAt: '2026-12-20T10:00:00.000Z',
     stale: true, statsAgeMs: 90000
   });
 });
