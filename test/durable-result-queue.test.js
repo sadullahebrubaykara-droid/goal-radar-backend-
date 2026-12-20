@@ -8,7 +8,10 @@ function memoryStore() {
   const rows = new Map();
   return {
     rows,
-    async upsert(row) { rows.set(row.match_id, { ...row }); },
+    async upsert(row) {
+      const current = rows.get(row.match_id);
+      rows.set(row.match_id, { ...current, ...row, ...(current?.lease_until ? { lease_until: current.lease_until } : {}) });
+    },
     async listDue(timestamp, limit) {
       return [...rows.values()]
         .filter(row => row.next_attempt_at <= timestamp)
@@ -154,5 +157,41 @@ test('süresi dolan sahiplenme çöken worker sonrasında yeniden denenebilir', 
   store.rows.set('m-6', { ...store.rows.get('m-6'), lease_until: '2026-12-20T09:59:59.000Z' });
   const result = await worker.flush();
   assert.equal(result.succeeded, 1);
+  assert.equal(store.rows.size, 0);
+});
+
+test('işlem sürerken gelen yeni sonuç eski worker kilidini erken kaldıramaz', async () => {
+  const store = memoryStore();
+  let clock = '2026-12-20T10:00:00.000Z';
+  let releaseOldWrite;
+  const writes = [];
+  const workerA = createDurableResultQueue({
+    store, now: () => clock,
+    writeResult: async result => {
+      writes.push(result.homeScore);
+      if (result.homeScore === 1) await new Promise(resolve => { releaseOldWrite = resolve; });
+    }
+  });
+  const workerB = createDurableResultQueue({
+    store, now: () => clock,
+    writeResult: async result => { writes.push(result.homeScore); }
+  });
+  await workerA.enqueue({ matchId: 'm-newer', homeScore: 1, awayScore: 0 });
+  const oldFlush = workerA.flush();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(store.rows.get('m-newer').lease_until);
+  await workerB.enqueue({ matchId: 'm-newer', homeScore: 2, awayScore: 0 });
+  assert.equal(store.rows.get('m-newer').payload.homeScore, 2);
+  assert.ok(store.rows.get('m-newer').lease_until, 'yeni sonuç mevcut worker kilidini korumalı');
+  const blocked = await workerB.flush();
+  assert.equal(blocked.attempted, 0);
+  assert.deepEqual(writes, [1]);
+  releaseOldWrite();
+  await oldFlush;
+  assert.equal(store.rows.get('m-newer').payload.homeScore, 2, 'eski worker yeni kuyruğu silememeli');
+  clock = '2026-12-20T10:01:31.000Z';
+  const latest = await workerB.flush();
+  assert.equal(latest.succeeded, 1);
+  assert.deepEqual(writes, [1, 2]);
   assert.equal(store.rows.size, 0);
 });
