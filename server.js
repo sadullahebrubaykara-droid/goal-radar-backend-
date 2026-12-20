@@ -586,8 +586,10 @@ async function persistResult(result) {
   if (durableResultQueueEnabled) {
     try {
       await durableResultQueue.enqueue(result);
-      const flushed = await durableResultQueue.flush();
-      return flushed.succeeded > 0;
+      // Enqueued is durable even when another worker currently holds the lease.
+      // Do not report failure merely because this process could not flush it now.
+      await durableResultQueue.flush();
+      return true;
     } catch (error) {
       console.error('Kalıcı sonuç kuyruğuna yazılamadı:', result?.matchId, error.message);
       return false;
