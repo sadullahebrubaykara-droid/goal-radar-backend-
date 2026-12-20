@@ -3296,12 +3296,20 @@ function finishMatch(m) {
     }
     return false;
   }
-  // Skor daha önce doğrulanmışsa tekrarlanan FT yanıtını yok say.
-  // Eksik skorla gelen ilk FT kaydı ise sağlayıcı düzeltmesini kabul et.
-  const previousCompleted = completed.get(m.id);
-  if (previousCompleted && totalGoals(previousCompleted) != null) return;
-
   const goals = totalGoals(m);
+  if (goals == null) {
+    // FT status alone is not a scorable result. Keep the fixture eligible for
+    // a later fixture refresh so a delayed, valid integer score can recover it.
+    // Do not publish it as completed or persist a null/invalid score.
+    return false;
+  }
+
+  // A previously confirmed score is immutable on this ingestion path. A
+  // provider correction needs a separate audited reconciliation flow; silently
+  // replacing an outcome could rewrite already-resolved prediction history.
+  const previousCompleted = completed.get(m.id);
+  if (previousCompleted && totalGoals(previousCompleted) != null) return false;
+
   const finalAnalysis = analyses.get(m.id) || null;
   const finalStatistics = finalAnalysis?.statistics
     ? { ...finalAnalysis.statistics }
