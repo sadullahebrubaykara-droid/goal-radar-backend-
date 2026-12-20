@@ -83,9 +83,14 @@ function buildFeatureObservation(input = {}) {
   const match = input.match || {};
   const period = Number(input.period);
   const requiredInteger = value => {
-    if (value == null || value === '') return null;
-    const number = Number(value);
-    return Number.isInteger(number) ? number : null;
+    if (typeof value === 'number') {
+      return Number.isSafeInteger(value) ? value : null;
+    }
+    if (typeof value !== 'string') return null;
+    const normalized = value.trim();
+    if (!normalized || !/^\\d+$/.test(normalized)) return null;
+    const number = Number(normalized);
+    return Number.isSafeInteger(number) ? number : null;
   };
   const minute = requiredInteger(match.minute);
   const addedMinute = match.addedMinute == null || match.addedMinute === ''
