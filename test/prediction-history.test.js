@@ -17,6 +17,13 @@ const {
 } = require('../server');
 
 
+test('tahmin geri yükleme yazımları 50 satırlık sınırlı gruplara ayrılır', () => {
+  const { snapshotChunks } = require('../server');
+  const chunks = snapshotChunks(Array.from({ length: 123 }, (_, index) => index));
+  assert.deepEqual(chunks.map(chunk => chunk.length), [50, 50, 23]);
+  assert.equal(chunks.flat().length, 123);
+});
+
 test('resolved=false olan eski outcome=false kayıtları gerçek maç sonucuyla çözümlenir', () => {
   const { reconcilePredictionsWithResults } = require('../server');
   resetHistory();
