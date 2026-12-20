@@ -47,10 +47,15 @@ test('rejects invalid clock, period, score, and timestamp', () => {
   for (const mutate of [
     input => { input.match.minute = 63.5; },
     input => { input.match.minute = null; },
+    input => { input.match.minute = true; },
+    input => { input.match.minute = '   '; },
     input => { input.period = 3; },
     input => { input.match.homeScore = -1; },
     input => { input.match.homeScore = null; },
+    input => { input.match.homeScore = false; },
+    input => { input.match.homeScore = ' '; },
     input => { input.match.awayScore = ''; },
+    input => { input.match.awayScore = {}; },
     input => { input.capturedAt = 'not-a-date'; }
   ]) {
     const input = validInput();
