@@ -131,6 +131,7 @@ test('eski sonuç metadatası uzlaştırılır, iptal edilen maçlar puanlamaya 
     createdAt: '2026-12-20T10:00:00.000Z'
   };
   halfTimeScores.set(row.matchId, { home: 0, away: 0, total: 0 });
+  require('../server').halfTimeIdentity.set(row.matchId, { home: 'evsahibi', away: 'deplasman' });
   const missingHalftime = {
     ...row,
     id: 'legacy-half-market-without-halftime',
@@ -1290,8 +1291,9 @@ test('ilk yarı uzatma dakikalarında kalan süre hesaplanır', () => {
 });
 
 test('devre arası baseline ile ikinci yarı kümülatif istatistik farkı hesaplanır', () => {
-  const { marketStatsForHalf, halfTimeStats } = require('../server');
+  const { marketStatsForHalf, halfTimeStats, halfTimeIdentity } = require('../server');
   const m = match('second-half-baseline-delta');
+  halfTimeIdentity.set(m.id, { home: 'evsahibi', away: 'deplasman' });
   const previous = halfTimeStats.get(m.id);
   halfTimeStats.set(m.id, {
     shots: 10, shotsHome: 6, shotsAway: 4,
@@ -1323,8 +1325,9 @@ test('devre arası baseline ile ikinci yarı kümülatif istatistik farkı hesap
 });
 
 test('devre arası baseline değerinden düşük maç toplamı sıfır değil bilinmiyor sayılır', () => {
-  const { marketStatsForHalf, halfTimeStats } = require('../server');
+  const { marketStatsForHalf, halfTimeStats, halfTimeIdentity } = require('../server');
   const m = match('provider-counter-reset');
+  halfTimeIdentity.set(m.id, { home: 'evsahibi', away: 'deplasman' });
   const previous = halfTimeStats.get(m.id);
   halfTimeStats.set(m.id, {
     shots: 10, shotsHome: 6, shotsAway: 4,
@@ -1352,8 +1355,9 @@ test('devre arası baseline değerinden düşük maç toplamı sıfır değil bi
 });
 
 test('devre arası sınırı kaçırılırsa kümülatif toplam ikinci yarı verisi sayılmaz', () => {
-  const { marketStatsForHalf, halfTimeStats } = require('../server');
+  const { marketStatsForHalf, halfTimeStats, halfTimeIdentity } = require('../server');
   const m = match('missed-halftime-boundary');
+  halfTimeIdentity.set(m.id, { home: 'evsahibi', away: 'deplasman' });
   const previous = halfTimeStats.get(m.id);
   halfTimeStats.delete(m.id);
 
@@ -2380,6 +2384,7 @@ test('skoru eksik FT yanıtı düzeltilince sonuçlar ve yarı tahminleri sonrad
       row('second_half_total', 0)
     );
     halfTimeScores.set(matchId, { home: 1, away: 0, total: 1 });
+    require('../server').halfTimeIdentity.set(matchId, { home: 'home', away: 'away' });
 
     finishMatch({
       id: matchId,
@@ -2941,6 +2946,8 @@ test('devre arası kayıtları 5.000 tahminlik geri yükleme sınırından bağ�
   const halftime = [{
     id: 'halftime-state:' + matchId,
     match_id: matchId,
+    home: 'Home',
+    away: 'Away',
     prediction_type: 'halftime_state',
     minute: 45,
     score: JSON.stringify({
