@@ -174,3 +174,93 @@ test('parses minute and status edge cases', () => {
   assert.equal(normalizeStatus('finished'), 'finished');
   assert.equal(normalizeStatus('postponed'), 'postponed');
 });
+
+
+test('normalizes the pinned upstream live-feed response shape end to end', () => {
+  const payload = {
+    sport: { id: 1, name: 'Football' },
+    format: 'matches',
+    match_count: 1,
+    competition_count: 1,
+    competitions: [{
+      competition: {
+        id: 'league-1',
+        name: 'Example League',
+        country: { id: 44, name: 'Exampleland' }
+      },
+      matches: [{
+        id: 'match-123',
+        status: 'live',
+        stage: '1st Half',
+        start_time: '2026-12-20T12:00:00Z',
+        home: { id: 'home-1', name: 'Home FC' },
+        away: { id: 'away-1', name: 'Away FC' },
+        home_score: 2,
+        away_score: 1
+      }]
+    }]
+  };
+
+  const match = flattenMatches(payload).map(normalizeMatch)[0];
+  assert.equal(match.sourceId, 'match-123');
+  assert.equal(match.home, 'Home FC');
+  assert.equal(match.away, 'Away FC');
+  assert.equal(match.league, 'Example League');
+  assert.equal(match.country, 'Exampleland');
+  assert.equal(match.homeScore, 2);
+  assert.equal(match.awayScore, 1);
+  assert.equal(match.status, 'live');
+  // The pinned live-list schema does not expose a reliable match clock.
+  assert.equal(match.minute, null);
+  assert.equal(match.minuteLabel, null);
+  assert.equal(match.backupOnly, true);
+  assert.equal(match.firstHalfPrediction, null);
+});
+
+test('normalizes the pinned upstream statistics and incident payload shapes', () => {
+  const stats = normalizeStatistics({
+    id: 'match-123',
+    period_count: 1,
+    periods: [{
+      period: 'Match',
+      groups: [{
+        category: 'Match',
+        statistics: [
+          { name: 'Expected Goals (xG)', home: '0.64', away: '0.29' },
+          { name: 'Total Shots', home: '9', away: '4' },
+          { name: 'Shots on target', home: '3', away: '1' }
+        ]
+      }]
+    }]
+  });
+  assert.equal(stats.homeXg, 0.64);
+  assert.equal(stats.awayXg, 0.29);
+  assert.equal(stats.homeShots, 9);
+  assert.equal(stats.awayShotsOnTarget, 1);
+
+  const events = normalizeIncidents({
+    id: 'match-123',
+    period_count: 1,
+    periods: [{
+      period: '1st Half',
+      home_score: 1,
+      away_score: 0,
+      incidents: [{
+        id: 'incident-1',
+        team: 'home',
+        minute: '45+2',
+        minute_number: 45,
+        type: 'Goal',
+        player: { name: 'Example Striker' },
+        home_score: 1,
+        away_score: 0
+      }]
+    }]
+  });
+  assert.equal(events.length, 1);
+  assert.equal(events[0].team, 'home');
+  assert.equal(events[0].minute, 47);
+  assert.equal(events[0].minuteLabel, '45+2');
+  assert.equal(events[0].player, 'Example Striker');
+  assert.equal(events[0].homeScore, 1);
+});
