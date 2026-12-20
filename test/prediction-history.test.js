@@ -2429,6 +2429,42 @@ test('devre arası kayıtları 5.000 tahminlik geri yükleme sınırından bağ�
 });
 
 
+test('gecikmeli devre arası istatistikleri mevcut değerleri koruyarak tamamlar', () => {
+  const { mergeHalfTimeStats } = require('../server');
+  const first = mergeHalfTimeStats(null, {
+    shots: 8, xgHome: 0.7, possessionHome: 57, cornersHome: null
+  });
+  assert.equal(first.changed, true);
+  assert.deepEqual(first.stats, {
+    shots: 8, xgHome: 0.7, possessionHome: 57
+  });
+
+  const delayed = mergeHalfTimeStats(first.stats, {
+    shots: 9, xgHome: null, possessionHome: 59, cornersHome: 4,
+    invalidMetric: -1, possessionAway: 101
+  });
+  assert.equal(delayed.changed, true);
+  assert.deepEqual(delayed.stats, {
+    shots: 9, xgHome: 0.7, possessionHome: 59, cornersHome: 4
+  });
+
+  const emptyRefresh = mergeHalfTimeStats(delayed.stats, {
+    xgHome: null, cornersHome: ''
+  });
+  assert.equal(emptyRefresh.changed, false);
+  assert.deepEqual(emptyRefresh.stats, delayed.stats);
+});
+
+test('geçersiz devre arası güncellemesi kayıtlı geçerli değerleri bozmaz', () => {
+  const { mergeHalfTimeStats } = require('../server');
+  const current = { shots: 10, possessionHome: 55, xgHome: 0.8 };
+  const result = mergeHalfTimeStats(current, {
+    shots: 'invalid', possessionHome: 130, xgHome: -0.2
+  });
+  assert.equal(result.changed, false);
+  assert.deepEqual(result.stats, current);
+});
+
 test('devre arası kaydı oluşturulurken geri yüklemede reddedilecek istatistikler elenir', () => {
   const { createHalfTimeStateSnapshot } = require('../server');
   const match = { id: 'invalid-ht-stats', home: 'Home', away: 'Away', league: 'Test' };
