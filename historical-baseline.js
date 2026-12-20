@@ -29,13 +29,16 @@ function parseScoreState(value) {
   if (typeof value === 'string') {
     const match = value.trim().match(/^(\d+)\s*[-:]\s*(\d+)$/);
     if (!match) return null;
-    return { home: Number(match[1]), away: Number(match[2]) };
+    const home = Number(match[1]);
+    const away = Number(match[2]);
+    if (!Number.isSafeInteger(home) || !Number.isSafeInteger(away)) return null;
+    return { home, away };
   }
   if (value && typeof value === 'object') {
     const home = finiteNumber(value.homeScore ?? value.home);
     const away = finiteNumber(value.awayScore ?? value.away);
     if (home == null || away == null || home < 0 || away < 0 ||
-        !Number.isInteger(home) || !Number.isInteger(away)) return null;
+        !Number.isSafeInteger(home) || !Number.isSafeInteger(away)) return null;
     return { home, away };
   }
   return null;
