@@ -511,3 +511,33 @@ test('rejects missing source match IDs before making statistics or summary reque
     global.fetch = originalFetch;
   }
 });
+
+
+test('does not refresh fetchedAt when live-match payload is served from cache', async () => {
+  const originalFetch = global.fetch;
+  let calls = 0;
+  global.fetch = async () => {
+    calls += 1;
+    return {
+      ok: true,
+      json: async () => ({ matches: [
+        { id: 'cached-live', status: 'live', home: { name: 'Home' }, away: { name: 'Away' } }
+      ] })
+    };
+  };
+
+  try {
+    const adapter = createFlashscoreAdapter({
+      baseUrl: 'https://scraper.example.test',
+      apiKey: 'test-key',
+      cacheMs: 60000
+    });
+    const first = await adapter.getLiveMatches();
+    const second = await adapter.getLiveMatches();
+    assert.equal(calls, 1, 'second read should use the cache');
+    assert.equal(second[0].fetchedAt, first[0].fetchedAt,
+      'cached data must retain its actual network-fetch timestamp');
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
