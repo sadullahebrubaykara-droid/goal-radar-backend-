@@ -368,3 +368,26 @@ test('does not treat a lone half-period as whole-match statistics', () => {
   });
   assert.equal(stats, null);
 });
+
+test('deduplicates repeated source match IDs without fuzzy team-name matching', () => {
+  const payload = {
+    matches: [
+      { id: 'same-id', status: 'live', home: { name: 'Home' }, away: { name: 'Away' } },
+      { id: 'same-id', status: 'live', home: { name: 'Home' }, away: { name: 'Away' } },
+      { id: 'other-id', status: 'live', home: { name: 'Home' }, away: { name: 'Away' } }
+    ]
+  };
+  const matches = require('../providers/flashscore').normalizeMatches(payload);
+  assert.equal(matches.length, 2);
+  assert.deepEqual(matches.map(match => match.sourceId), ['same-id', 'other-id']);
+});
+
+test('does not merge fixtures when the source IDs differ even if team names match', () => {
+  const matches = require('../providers/flashscore').normalizeMatches({
+    matches: [
+      { id: 'league-a-1', home: { name: 'United' }, away: { name: 'City' } },
+      { id: 'league-b-2', home: { name: 'United' }, away: { name: 'City' } }
+    ]
+  });
+  assert.equal(matches.length, 2);
+});
