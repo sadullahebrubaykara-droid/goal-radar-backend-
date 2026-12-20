@@ -52,3 +52,26 @@ test('PitchAPI event envelope preserves added minutes and team sides', () => {
   assert.equal(events[1].addedMinute, '5');
   assert.equal(events[1].player.name, 'Away Scorer');
 });
+
+
+test('zero added minutes are not exposed as a +0 stoppage label', () => {
+  const events = normalizeMatchEvents({
+    data: { events: [{
+      event_type: 'Goal',
+      minute: 34,
+      minute_added: 0,
+      team_id: 't_home',
+      player: { name: 'Home Scorer' }
+    }] }
+  }, {
+    provider: 'pitchapi',
+    home: 'Home FC',
+    away: 'Away FC',
+    providerTeamIds: { pitchapi: { home: 't_home', away: 't_away' } }
+  });
+
+  assert.equal(events.length, 1);
+  assert.equal(events[0].minute, '34');
+  assert.equal(Object.hasOwn(events[0], 'addedMinute'), false);
+  assert.equal(events[0].minute_added, 0);
+});
