@@ -281,3 +281,77 @@ test('writer rejects an invalid cache bound', () => {
     /maxKeys/
   );
 });
+
+
+test('writer retains failed observations in a bounded queue and recovers them later', async () => {
+  let calls = 0;
+  const writer = createLiveObservationWriter({
+    rpc: async (_name, args) => {
+      calls += 1;
+      if (calls === 1) throw new Error('temporary timeout');
+      return {
+        observation_id: 'recovered-observation',
+        revision: 1,
+        payload_hash: args.p_payload_hash,
+        inserted: true
+      };
+    }
+  });
+  const input = { observationKey: 'recover-key', observation: observation() };
+
+  await assert.rejects(writer.persist(input), /temporary timeout/);
+  assert.equal(writer.pendingCount, 1);
+  assert.equal(writer.rejectedPendingCount, 0);
+
+  const result = await writer.flushPending(10);
+  assert.deepEqual(result, { attempted: 1, persisted: 1, failed: 0, pending: 0 });
+  assert.equal(writer.pendingCount, 0);
+  assert.equal(writer.recoveredCount, 1);
+  assert.equal(calls, 2);
+});
+
+test('writer coalesces failed observations by key and reports bounded overflow', async () => {
+  const writer = createLiveObservationWriter({
+    maxPending: 1,
+    rpc: async () => { throw new Error('temporary timeout'); }
+  });
+  const first = { observationKey: 'pending-one', observation: observation() };
+  const second = { observationKey: 'pending-two', observation: observation() };
+  await assert.rejects(writer.persist(first), /temporary timeout/);
+  await assert.rejects(writer.persist(second), /temporary timeout/);
+
+  assert.equal(writer.pendingCount, 1);
+  assert.equal(writer.rejectedPendingCount, 1);
+  assert.equal(writer.pendingCapacity, 1);
+  assert.equal(writer.cachedKeyCount, 0);
+});
+
+test('successful newer observation clears an older failed payload for the same key', async () => {
+  let calls = 0;
+  const writer = createLiveObservationWriter({
+    rpc: async (_name, args) => {
+      calls += 1;
+      if (calls === 1) throw new Error('temporary timeout');
+      return {
+        observation_id: 'newer-observation',
+        revision: 1,
+        payload_hash: args.p_payload_hash,
+        inserted: true
+      };
+    }
+  });
+  await assert.rejects(writer.persist({
+    observationKey: 'coalesce-key',
+    observation: observation()
+  }), /temporary timeout/);
+  assert.equal(writer.pendingCount, 1);
+
+  await writer.persist({
+    observationKey: 'coalesce-key',
+    observation: {
+      ...observation(),
+      features: { ...observation().features, xg: 1.8 }
+    }
+  });
+  assert.equal(writer.pendingCount, 0);
+});
