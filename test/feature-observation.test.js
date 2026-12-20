@@ -1,0 +1,82 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { buildFeatureObservation, BASE_FEATURES } = require('../research/feature-observation');
+
+const validInput = () => ({
+  match: {
+    id: 'fixture-1', minute: 63, addedMinute: 1,
+    homeScore: 1, awayScore: 0, league: 'Test League'
+  },
+  period: 2,
+  capturedAt: '2026-12-20T10:00:00.000Z',
+  providerUpdatedAt: '2026-12-20T09:59:30.000Z',
+  features: {
+    xg: 1.25, shotsOnTarget: 4, shots: 9,
+    dangerousAttacks: 31, attacks: 52, possession: 57,
+    xgHome: 0.9, xgAway: 0.35, corners: 6
+  },
+  sources: [{ provider: 'pitchapi', updatedAt: '2026-12-20T09:59:30.000Z', stale: false }]
+});
+
+test('captures the exact supplied live feature vector and provenance', () => {
+  const result = buildFeatureObservation(validInput());
+  assert.equal(result.available, true);
+  assert.equal(result.observation.matchId, 'fixture-1');
+  assert.equal(result.observation.period, 2);
+  assert.equal(result.observation.features.xg, 1.25);
+  assert.equal(result.observation.features.corners, 6);
+  assert.equal(result.observation.sources[0].provider, 'pitchapi');
+  assert.equal(result.observation.providerUpdatedAt, '2026-12-20T09:59:30.000Z');
+  assert.equal(result.observation.metricCoverage, 1);
+});
+
+test('keeps missing metrics null instead of manufacturing zero', () => {
+  const input = validInput();
+  delete input.features.xg;
+  input.features.possession = undefined;
+  const result = buildFeatureObservation(input);
+  assert.equal(result.observation.features.xg, null);
+  assert.equal(result.observation.features.possession, null);
+  assert.equal(result.observation.metricCoverage, 4 / 6);
+});
+
+test('rejects invalid clock, period, score, and timestamp', () => {
+  for (const mutate of [
+    input => { input.match.minute = 63.5; },
+    input => { input.period = 3; },
+    input => { input.match.homeScore = -1; },
+    input => { input.capturedAt = 'not-a-date'; }
+  ]) {
+    const input = validInput();
+    mutate(input);
+    assert.equal(buildFeatureObservation(input).available, false);
+  }
+});
+
+test('marks stale observations and rejects out-of-range metrics', () => {
+  const input = validInput();
+  input.isStale = true;
+  input.features.possession = 157;
+  input.features.xg = -0.2;
+  const result = buildFeatureObservation(input).observation;
+  assert.equal(result.isStale, true);
+  assert.equal(result.features.possession, null);
+  assert.equal(result.features.xg, null);
+});
+
+test('deduplication key is stable within the same five-minute score bucket', () => {
+  const first = buildFeatureObservation(validInput());
+  const secondInput = validInput();
+  secondInput.match.minute = 64;
+  secondInput.capturedAt = '2026-12-20T10:01:00.000Z';
+  const second = buildFeatureObservation(secondInput);
+  assert.equal(first.observationKey, second.observationKey);
+});
+
+test('base feature coverage denominator remains the six original inputs', () => {
+  assert.deepEqual(BASE_FEATURES, [
+    'xg', 'shotsOnTarget', 'shots', 'dangerousAttacks', 'attacks', 'possession'
+  ]);
+});
