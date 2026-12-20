@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buildFeatureObservation, buildFeatureProvenance, buildForecastTrace, BASE_FEATURES } = require('../research/feature-observation');
+const { buildFeatureObservation, buildFeatureProvenance, buildForecastTrace, buildObservationEnvelope, BASE_FEATURES } = require('../research/feature-observation');
 
 const validInput = () => ({
   match: {
@@ -280,4 +280,54 @@ test('observation key minute bucket includes the full stoppage-time minute', () 
   carriedClock.match.addedMinute = 17;
   const carriedResult = buildFeatureObservation(carriedClock);
   assert.match(carriedResult.observationKey, /:12:1-0:live-features-v1$/);
+});
+
+
+test('observation payload fingerprint is stable across key ordering and capture retries', () => {
+  const first = buildObservationEnvelope('fixture-1:2:12:1-0:live-features-v1', {
+    capturedAt: '2026-12-20T10:00:00.000Z',
+    matchId: 'fixture-1',
+    features: { xg: 1.2, shots: 8 },
+    forecastTrace: { second_half_total: { rawProbability: 31.2 } }
+  });
+  const retry = buildObservationEnvelope('fixture-1:2:12:1-0:live-features-v1', {
+    forecastTrace: { second_half_total: { rawProbability: 31.2 } },
+    features: { shots: 8, xg: 1.2 },
+    matchId: 'fixture-1',
+    capturedAt: '2026-12-20T10:01:00.000Z'
+  });
+  assert.equal(first.available, true);
+  assert.equal(first.payloadHash, retry.payloadHash);
+  assert.notEqual(first.capturedAt, retry.capturedAt);
+});
+
+test('observation payload fingerprint changes when a real feature or trace changes', () => {
+  const base = {
+    matchId: 'fixture-1',
+    features: { xg: 1.2, shots: 8 },
+    forecastTrace: { second_half_total: { rawProbability: 31.2 } }
+  };
+  const original = buildObservationEnvelope('key', base);
+  const changedFeature = buildObservationEnvelope('key', {
+    ...base, features: { ...base.features, xg: 1.3 }
+  });
+  const changedTrace = buildObservationEnvelope('key', {
+    ...base, forecastTrace: { second_half_total: { rawProbability: 32.2 } }
+  });
+  assert.notEqual(original.payloadHash, changedFeature.payloadHash);
+  assert.notEqual(original.payloadHash, changedTrace.payloadHash);
+});
+
+test('observation payload fingerprint distinguishes missing, null, and zero', () => {
+  const missing = buildObservationEnvelope('key', { features: {} });
+  const nil = buildObservationEnvelope('key', { features: { xg: null } });
+  const zero = buildObservationEnvelope('key', { features: { xg: 0 } });
+  assert.notEqual(missing.payloadHash, nil.payloadHash);
+  assert.notEqual(nil.payloadHash, zero.payloadHash);
+});
+
+test('observation envelope rejects missing keys and non-object payloads', () => {
+  assert.equal(buildObservationEnvelope('', {}).available, false);
+  assert.equal(buildObservationEnvelope('key', null).available, false);
+  assert.equal(buildObservationEnvelope('key', []).available, false);
 });
