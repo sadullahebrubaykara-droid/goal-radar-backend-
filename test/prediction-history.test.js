@@ -171,6 +171,17 @@ test('eski sonuç metadatası uzlaştırılır, iptal edilen maçlar puanlamaya 
   ]), 0);
 });
 
+test('geri yüklenen sonuçlarda yalnızca doğrulanmış bitiş statüleri kabul edilir', () => {
+  const { isConfirmedFinishedResult } = require('../server');
+  for (const status of ['finished', 'FT', 'full_time', 'after_extra_time', 'after_penalties']) {
+    assert.equal(isConfirmedFinishedResult({ matchId: 'match-' + status, status }), true);
+  }
+  for (const status of ['canceled', 'cancelled', 'abandoned', 'postponed', 'live', 'halftime', '']) {
+    assert.equal(isConfirmedFinishedResult({ matchId: 'match-' + status, status }), false);
+  }
+  assert.equal(isConfirmedFinishedResult({ matchId: null, status: 'finished' }), false);
+});
+
 test('sonuç geçmişi aynı maç kimliğini tekilleştirir, farklı maçları korur', () => {
   const { dedupeResultsByMatchId } = require('../server');
   const rows = dedupeResultsByMatchId([
