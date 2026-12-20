@@ -46,7 +46,8 @@ small{color:#a8b4be}
 <h2>API-Football · Güvenli test alanı</h2>
 <p>Bu sayfa yalnızca ayrı test servisini sorgular. Üretim Gol Pusula sistemine bağlı değildir.</p>
 <section><label>TEST_GATE_KEY<br><input id="gate" type="password" autocomplete="off" placeholder="Render'daki TEST_GATE_KEY değerini gir"></label>
-<p><small>API-Football API anahtarını buraya yazma. Güvenlik anahtarı sayfada saklanmaz; yalnızca istek başlığında kullanılır.</small></p></section>
+<p><small>API-Football API anahtarını buraya yazma. Güvenlik anahtarı sayfada saklanmaz; yalnızca istek başlığında kullanılır.</small></p>
+<button type="button" onclick="run('/test/coverage/turkey?season=2026')">Anahtarı doğrula ve Türkiye lig kapsamını getir</button></section>
 <section>
 <button onclick="run('/health')">Sunucu kontrolü</button>
 <button onclick="run('/test/coverage/turkey?season=2026')">Türkiye lig kapsamı</button>
@@ -71,6 +72,9 @@ async function run(path){
   out.textContent='HTTP '+r.status+'\n'+(typeof parsed==='string'?parsed:JSON.stringify(parsed,null,2));
  }catch(e){out.textContent='Bağlantı hatası: '+e.message;}
 }
+document.getElementById('gate').addEventListener('keydown',event=>{
+ if(event.key==='Enter'){event.preventDefault();run('/test/coverage/turkey?season=2026');}
+});
 </script></main></body></html>`);
 });
 
