@@ -25,6 +25,19 @@ function createBoundedRetryQueue(options = {}) {
     return 'queued';
   }
 
+  function enqueueIfAbsent(key, value) {
+    const id = String(key ?? '');
+    if (!id) throw new TypeError('retry queue key is required');
+    if (pending.has(id)) return 'existing';
+    if (pending.size >= maxItems) {
+      rejected += 1;
+      return 'full';
+    }
+    pending.set(id, value);
+    accepted += 1;
+    return 'queued';
+  }
+
   function takeBatch(limit = 50) {
     const size = Math.max(1, Math.floor(Number(limit) || 1));
     const batch = [];
@@ -57,7 +70,7 @@ function createBoundedRetryQueue(options = {}) {
     };
   }
 
-  return { enqueue, takeBatch, restore, stats };
+  return { enqueue, enqueueIfAbsent, takeBatch, restore, stats };
 }
 
 module.exports = { createBoundedRetryQueue };
