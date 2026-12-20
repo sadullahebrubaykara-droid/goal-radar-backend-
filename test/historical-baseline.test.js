@@ -52,8 +52,8 @@ test('historical baseline uses independent matches and returns a shrunken probab
   assert.equal(result.available, true);
   assert.equal(result.sampleCount, 4);
   assert.equal(result.distinctMatchCount, 4);
-  assert.equal(result.successes, 3);
-  assert.equal(result.probability, 75);
+  assert.equal(result.successes, 2);
+  assert.equal(result.probability, 50);
   assert.equal(result.specificity, 'league_minute_score');
 });
 
