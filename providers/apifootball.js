@@ -21,8 +21,9 @@ function normalizeFixture(row, fetchedAt = new Date().toISOString()) {
   const finished = ['FT', 'AET', 'PEN'].includes(statusCode);
   const postponed = ['PST', 'CANC', 'ABD', 'AWD', 'WO'].includes(statusCode);
   const scheduled = ['NS', 'TBD'].includes(statusCode);
+  const liveStatus = ['1H', 'HT', '2H', 'ET', 'BT', 'P', 'SUSP', 'INT', 'LIVE'].includes(statusCode);
   const status = finished ? 'finished' : postponed ? 'postponed' :
-    scheduled ? 'scheduled' : 'live';
+    scheduled ? 'scheduled' : liveStatus ? 'live' : 'unknown';
   const elapsed = numberOrNull(fixture.status?.elapsed);
   const extra = numberOrNull(fixture.status?.extra);
   const minute = status === 'live' && elapsed !== null ? elapsed + (extra || 0) : null;
@@ -35,7 +36,8 @@ function normalizeFixture(row, fetchedAt = new Date().toISOString()) {
     away: away.name.trim(),
     league: row?.league?.name || 'Bilinmeyen Lig',
     country: row?.league?.country || '',
-    kickoff: fixture.date ? new Date(fixture.date).toISOString() : null,
+    kickoff: fixture.date && Number.isFinite(Date.parse(fixture.date))
+      ? new Date(fixture.date).toISOString() : null,
     status,
     minute,
     minuteLabel: status === 'live' && elapsed !== null
@@ -146,6 +148,10 @@ function createApiFootballAdapter(options = {}) {
   }
 
   return {
+    async getLeagues(country = 'Turkey', season) {
+      const result = await get('/leagues', { country, season });
+      return Array.isArray(result.payload?.response) ? result.payload.response : [];
+    },
     async getLiveFixtures() {
       const result = await get('/fixtures', { live: 'all' });
       return normalizeFixtures(result.payload, result.fetchedAt);
