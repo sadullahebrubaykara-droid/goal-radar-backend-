@@ -118,13 +118,18 @@ function normalizeStatistics(payload) {
   // Prefer an explicit whole-match aggregate. With multiple periods and no
   // unique aggregate, avoid silently using first-half figures as full-match data.
   let selectedPeriods = periods;
+  const aggregateLabels = new Set(['match', 'full time', 'full match', 'all']);
+  const periodLabels = periods.map(period => normalizeLabel(period?.period || period?.name));
+  const aggregatePeriods = periods.filter(period =>
+    aggregateLabels.has(normalizeLabel(period?.period || period?.name))
+  );
+
   if (periods.length > 1) {
-    const aggregateLabels = new Set(['match', 'full time', 'full match', 'all']);
-    const aggregatePeriods = periods.filter(period =>
-      aggregateLabels.has(normalizeLabel(period?.period || period?.name))
-    );
     if (aggregatePeriods.length !== 1) return null;
     selectedPeriods = aggregatePeriods;
+  } else if (periodLabels.some(label => /^(1st|first|2nd|second) half$/.test(label))) {
+    // A lone half-period is still not a full-match aggregate.
+    return null;
   }
 
   const all = [];
