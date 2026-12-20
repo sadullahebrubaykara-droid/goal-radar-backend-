@@ -71,3 +71,15 @@ test('shutdown is bounded when an active task does not finish', async () => {
   assert.equal(result.completed, false);
   assert.equal(result.timedOut, true);
 });
+
+test('shutdown reports server close failures without claiming completion', async () => {
+  const controller = createGracefulShutdown({
+    closeServer: async () => { throw new Error('server close failed'); },
+    timeoutMs: 100
+  });
+
+  const result = await controller.shutdown();
+  assert.equal(result.completed, false);
+  assert.equal(result.timedOut, false);
+  assert.equal(result.error, 'server close failed');
+});
