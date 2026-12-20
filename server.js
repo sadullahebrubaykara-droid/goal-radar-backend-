@@ -523,9 +523,20 @@ const durableResultQueue = createDurableResultQueue({
       { method: 'POST', body: [row], prefer: 'resolution=merge-duplicates,return=minimal' }
     )),
     listDue: (timestamp, limit) => retrySnapshotWrite(() => supabaseRequest(
-      'goal_radar_result_write_queue?select=match_id,payload,attempt_count,next_attempt_at,revision&next_attempt_at=lte.' +
-      encodeURIComponent(timestamp) + '&order=next_attempt_at.asc&limit=' + limit
+      'goal_radar_result_write_queue?select=match_id,payload,attempt_count,next_attempt_at,revision,lease_until&next_attempt_at=lte.' +
+      encodeURIComponent(timestamp) + '&or=' + encodeURIComponent('(lease_until.is.null,lease_until.lt.' + timestamp + ')') +
+      '&order=next_attempt_at.asc&limit=' + limit
     )),
+    claimIfUnchanged: async claim => {
+      const rows = await retrySnapshotWrite(() => supabaseRequest(
+        'goal_radar_result_write_queue?match_id=eq.' + encodeURIComponent(claim.match_id) +
+        '&revision=eq.' + encodeURIComponent(claim.revision) +
+        '&next_attempt_at=lte.' + encodeURIComponent(claim.due_at) +
+        '&or=' + encodeURIComponent('(lease_until.is.null,lease_until.lt.' + claim.due_at + ')'),
+        { method: 'PATCH', body: [{ revision: claim.new_revision, lease_until: claim.lease_until }], prefer: 'return=representation' }
+      ));
+      return Array.isArray(rows) ? rows[0] || null : null;
+    },
     removeIfUnchanged: (matchId, revision) => retrySnapshotWrite(() => supabaseRequest(
       'goal_radar_result_write_queue?match_id=eq.' + encodeURIComponent(matchId) +
       '&revision=eq.' + encodeURIComponent(revision),
@@ -541,7 +552,8 @@ const durableResultQueue = createDurableResultQueue({
           next_attempt_at: patch.next_attempt_at,
           last_error: patch.last_error,
           updated_at: patch.new_updated_at,
-          revision: patch.new_revision
+          revision: patch.new_revision,
+          lease_until: null
         }],
         prefer: 'return=minimal'
       }
