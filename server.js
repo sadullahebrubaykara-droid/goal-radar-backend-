@@ -570,6 +570,10 @@ function normalizeMatchEvents(events, match = {}) {
     const assist = event.assist && typeof event.assist === 'object'
       ? event.assist
       : { name: pick(event.assist_name, event.assistName, '') };
+    const subInPlayer = event.sub_in_player && typeof event.sub_in_player === 'object'
+      ? event.sub_in_player
+      : event.subInPlayer && typeof event.subInPlayer === 'object'
+        ? event.subInPlayer : null;
     const clock = event.time && typeof event.time === 'object'
       ? event.time : {};
     const minute = pick(
@@ -592,6 +596,7 @@ function normalizeMatchEvents(events, match = {}) {
       ...(detail ? { detail: String(detail) } : {}),
       ...(player.name ? { player } : {}),
       ...(assist.name ? { assist } : {}),
+      ...(subInPlayer ? { subInPlayer } : {}),
       ...(minute == null ? {} : { minute: String(minute) }),
       ...(added == null ? {} : { addedMinute: String(added) }),
       _eventOrder: index
