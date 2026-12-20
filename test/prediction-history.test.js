@@ -347,6 +347,50 @@ test('canlı maçın mevcut skoru tahmin geçmişini erken çözümlemez', () =>
   }
 });
 
+test('aynı maç kimliğinde takım eşleşmiyorsa bitmiş sonuç devre arası tahminlerini çözmez', () => {
+  const {
+    reconcilePredictionsWithResults,
+    halfTimeScores,
+    halfTimeIdentity
+  } = require('../server');
+  resetHistory();
+  const id = 'finished-result-team-identity-mismatch';
+
+  for (const predictionType of ['remaining_match', 'first_half_total', 'second_half_total']) {
+    predictionHistory.push({
+      id: id + ':' + predictionType,
+      matchId: id,
+      predictionType,
+      goalsSoFar: 0,
+      probability: 60,
+      outcome: null,
+      resolved: false,
+      createdAt: '2026-12-20T10:00:00.000Z'
+    });
+  }
+
+  halfTimeScores.set(id, { home: 1, away: 0, total: 1 });
+  halfTimeIdentity.set(id, { home: 'originalhome', away: 'originalaway' });
+
+  reconcilePredictionsWithResults([{
+    matchId: id,
+    home: 'Different Home',
+    away: 'Different Away',
+    homeScore: 2,
+    awayScore: 1,
+    status: 'finished'
+  }]);
+
+  const remaining = predictionHistory.find(row => row.predictionType === 'remaining_match');
+  const firstHalf = predictionHistory.find(row => row.predictionType === 'first_half_total');
+  const secondHalf = predictionHistory.find(row => row.predictionType === 'second_half_total');
+  assert.equal(remaining.resolved, true);
+  assert.equal(firstHalf.resolved, false);
+  assert.equal(secondHalf.resolved, false);
+  assert.equal(firstHalf.outcome, null);
+  assert.equal(secondHalf.outcome, null);
+});
+
 test('resolved=false olan eski outcome=false kayıtları gerçek maç sonucuyla çözümlenir', () => {
   const { reconcilePredictionsWithResults } = require('../server');
   resetHistory();
