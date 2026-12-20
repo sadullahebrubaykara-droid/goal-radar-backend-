@@ -3277,7 +3277,10 @@ function finishMatch(m) {
     finishedAt: now()
   });
 
-  if (goals != null) {
+  const confirmedFinished = FINISHED.some(status => squash(m.status) === squash(status));
+  if (goals != null && confirmedFinished) {
+    // DEAD statuses (canceled/abandoned/postponed) may carry a score, but it
+    // is not a valid final outcome for prediction resolution.
     resolvePredictions(m.id, 'remaining_match', goals);
     const ht = halfTimeScores.get(m.id);
     if (ht) resolveHalfTimePredictions(m.id, m.homeScore, m.awayScore, ht);
@@ -4413,16 +4416,20 @@ function sameFixtureTeams(a, b) {
   return ah === bh && aa === ba;
 }
 
+function sameFixtureKickoffWindow(a, b) {
+  const aStart = startOf(a);
+  const bStart = startOf(b);
+  // Never infer cross-provider identity from team names when either kickoff
+  // is missing: the same clubs can meet again in another competition/date.
+  return aStart != null && bStart != null &&
+    Math.abs(aStart - bStart) <= 6 * 60 * 60 * 1000;
+}
+
 function findBackupFixtureMatch(candidates, normalized, currentTime = Date.now()) {
-  const start = startOf(normalized);
-  const eligible = candidates.filter(candidate => {
-    if (!sameFixtureTeams(candidate, normalized)) return false;
-    const oldStart = startOf(candidate);
-    // Cross-provider identity requires two known kickoff times. Team names
-    // alone are insufficient: the same clubs can meet more than once.
-    if (start == null || oldStart == null) return false;
-    return Math.abs(start - oldStart) <= 6 * 60 * 60 * 1000;
-  });
+  const eligible = candidates.filter(candidate =>
+    sameFixtureTeams(candidate, normalized) &&
+    sameFixtureKickoffWindow(candidate, normalized)
+  );
 
   return eligible.length === 1 ? eligible[0] : null;
 }
@@ -4655,7 +4662,7 @@ async function refreshFixtures() {
       const duplicate = [...matches.values()].find(candidate => {
         if (!candidate.backupOnly || !sameFixtureTeams(candidate, match)) return false;
         const a = startOf(candidate), b = startOf(match);
-        return a == null || b == null || Math.abs(a - b) <= 6 * 60 * 60 * 1000;
+        return sameFixtureKickoffWindow(candidate, match);
       });
       if (duplicate) {
         const providerMatchIds = { ...(duplicate.providerMatchIds || {}), pitchapi: String(match.providerMatchId || match.id) };
