@@ -4461,6 +4461,15 @@ function findBackupFixtureMatch(candidates, normalized, currentTime = Date.now()
   return eligible.length === 1 ? eligible[0] : null;
 }
 
+function findLivePrimaryAliasMatch(candidates, normalized) {
+  return findBackupFixtureMatch(
+    candidates.filter(candidate =>
+      !candidate.backupOnly && isLive(candidate) && candidate.id !== normalized.id
+    ),
+    normalized
+  );
+}
+
 function mergeBackupMatch(raw, provider) {
   const normalized = normalizeMatch({ ...raw, __provider: provider });
   if (!normalized || !normalized.home || !normalized.away) return null;
@@ -4672,6 +4681,12 @@ async function refreshFixtures() {
 
   for (const match of found.values()) {
     let old = matches.get(match.id);
+    if (!old) {
+      // PitchAPI can occasionally rotate a fixture ID during a live match.
+      // Preserve the existing in-memory canonical ID only when exactly one
+      // live primary fixture matches both teams and the kickoff window.
+      old = findLivePrimaryAliasMatch([...matches.values()], match);
+    }
 
     // A fixture refresh can briefly report a false terminal status for a
     // match that the live feed has already confirmed as in progress.
@@ -4704,13 +4719,14 @@ async function refreshFixtures() {
         matches.delete(duplicate.id);
       }
     }
+    const canonicalId = old?.id || match.id;
     const primary = {
-      ...(old && isLive(old) ? old : match), id: match.id, provider: 'pitchapi',
+      ...(old && isLive(old) ? old : match), id: canonicalId, provider: 'pitchapi',
       providerMatchId: String(match.providerMatchId || match.id),
       providerMatchIds: { ...(old?.providerMatchIds || {}), pitchapi: String(match.providerMatchId || match.id) },
       sources: [...new Set([...(old?.sources || []), 'pitchapi'])], backupOnly: false
     };
-    matches.set(match.id, primary);
+    matches.set(canonicalId, primary);
   }
 
   // Match backup providers against the now-loaded PitchAPI fixtures.
@@ -6593,6 +6609,7 @@ module.exports = {
   sameFixtureTeams,
   sameFixtureKickoffWindow,
   findBackupFixtureMatch,
+  findLivePrimaryAliasMatch,
   parseClock,
   dateInTimeZone,
   normalizeGoalApiStats,
