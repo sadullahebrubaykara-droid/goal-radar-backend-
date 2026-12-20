@@ -3,8 +3,13 @@
 const MODEL_VERSION = 'historical-minute-score-v1';
 
 function finiteNumber(value) {
-  if (value == null || value === '') return null;
-  const number = Number(value);
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value !== 'string') return null;
+  const normalized = value.trim();
+  if (!normalized) return null;
+  const number = Number(normalized);
   return Number.isFinite(number) ? number : null;
 }
 
