@@ -217,10 +217,171 @@ function estimateHistoricalGoalProbability({
   };
 }
 
+
+/**
+ * Estimate whether a goal occurred inside a fixed future interval by pairing
+ * resolved start/end snapshots from the same completed historical match.
+ * The endpoint must be close to the requested interval; long gaps are abstentions.
+ */
+function estimateHistoricalIntervalGoalProbability({
+  observations,
+  results,
+  query,
+  intervalMinutes,
+  minDistinctMatches,
+  priorStrength
+} = {}) {
+  if (!Array.isArray(observations) || !Array.isArray(results) ||
+      !query || typeof query !== 'object') {
+    return { available: false, probability: null, reason: 'Geçmiş gözlem, sonuç ve sorgu gerekli.', modelVersion: MODEL_VERSION };
+  }
+  const asOfMs = timestamp(query.asOf);
+  const targetMinute = finiteNumber(query.minute);
+  const targetAdded = finiteNumber(query.addedMinute ?? 0);
+  const targetElapsed = targetMinute == null || targetAdded == null
+    ? null : targetMinute + targetAdded;
+  const targetBucket = minuteBucket(query.minute, query.addedMinute ?? 0);
+  const targetScore = parseScoreState(query.score ?? query);
+  const interval = finiteNumber(intervalMinutes);
+  const minimum = Math.floor(Number(minDistinctMatches));
+  const prior = Number(priorStrength);
+  const predictionType = String(query.predictionType || '');
+  const targetMatchId = query.matchId == null ? null : String(query.matchId);
+  const targetLeague = String(query.league || '').trim().toLowerCase();
+
+  if (asOfMs == null || targetElapsed == null || targetElapsed < 0 ||
+      targetBucket == null || !targetScore || !predictionType ||
+      interval == null || interval <= 0 || !Number.isFinite(minimum) || minimum < 1 ||
+      !Number.isFinite(prior) || prior < 0) {
+    return { available: false, probability: null, reason: 'asOf, dakika, skor, pazar veya aralık geçersiz.', modelVersion: MODEL_VERSION };
+  }
+
+  const finished = new Set(
+    results.filter(result => {
+      const status = String(result?.status || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      return result?.matchId != null &&
+        ['finished', 'ft', 'fulltime', 'afterextratime', 'afterpenalties'].includes(status);
+    }).map(result => String(result.matchId))
+  );
+  const byMatch = new Map();
+  for (const row of observations) {
+    if (!row || row.predictionType !== predictionType || row.matchId == null ||
+        String(row.matchId) === targetMatchId ||
+        !finished.has(String(row.matchId)) || row.resolved !== true ||
+        typeof row.outcome !== 'boolean') continue;
+    const createdAtMs = timestamp(row.createdAt);
+    const resolvedAtMs = timestamp(row.resolvedAt);
+    const minute = finiteNumber(row.minute);
+    const added = finiteNumber(row.addedMinute ?? 0);
+    const goals = finiteNumber(row.goalsSoFar);
+    const score = parseScoreState(row.score);
+    if (createdAtMs == null || resolvedAtMs == null ||
+        createdAtMs >= asOfMs || resolvedAtMs >= asOfMs ||
+        resolvedAtMs < createdAtMs || minute == null || added == null ||
+        minute < 0 || added < 0 || goals == null || !Number.isSafeInteger(goals) ||
+        goals < 0 || !score) continue;
+    const item = {
+      ...row,
+      matchId: String(row.matchId),
+      minute,
+      addedMinute: added,
+      elapsed: minute + added,
+      bucket: minuteBucket(minute, added),
+      goalsSoFar: goals,
+      scoreState: score,
+      leagueKey: String(row.league || '').trim().toLowerCase(),
+      createdAtMs
+    };
+    const rows = byMatch.get(item.matchId) || [];
+    rows.push(item);
+    byMatch.set(item.matchId, rows);
+  }
+
+  const tolerance = Math.min(3, Math.max(1, interval / 4));
+  const pairs = [];
+  for (const rows of byMatch.values()) {
+    rows.sort((a, b) => a.elapsed - b.elapsed || a.createdAtMs - b.createdAtMs);
+    const starts = rows.filter(row => row.bucket === targetBucket &&
+      row.scoreState.home === targetScore.home &&
+      row.scoreState.away === targetScore.away &&
+      (!targetLeague || row.leagueKey === targetLeague));
+    if (!starts.length) continue;
+    const start = starts.reduce((best, row) =>
+      Math.abs(row.elapsed - targetElapsed) < Math.abs(best.elapsed - targetElapsed)
+        ? row : best
+    );
+    const expectedEnd = start.elapsed + interval;
+    const endpoints = rows.filter(row =>
+      row.elapsed > start.elapsed &&
+      Math.abs(row.elapsed - expectedEnd) <= tolerance
+    );
+    if (!endpoints.length) continue;
+    const end = endpoints.reduce((best, row) =>
+      Math.abs(row.elapsed - expectedEnd) < Math.abs(best.elapsed - expectedEnd)
+        ? row : best
+    );
+    pairs.push({
+      matchId: start.matchId,
+      leagueKey: start.leagueKey,
+      bucket: start.bucket,
+      scoreState: start.scoreState,
+      outcome: end.goalsSoFar > start.goalsSoFar,
+      distance: Math.abs(start.elapsed - targetElapsed)
+    });
+  }
+
+  if (!pairs.length) {
+    return { available: false, probability: null, sampleCount: 0, distinctMatchCount: 0, reason: 'Bu zaman aralığı için doğrulanmış geçmiş örnek yok.', modelVersion: MODEL_VERSION };
+  }
+  const levels = [
+    { specificity: 'league_minute_score', rows: pairs.filter(row =>
+      targetLeague && row.leagueKey === targetLeague && row.bucket === targetBucket &&
+      row.scoreState.home === targetScore.home && row.scoreState.away === targetScore.away) },
+    { specificity: 'minute_score', rows: pairs.filter(row =>
+      row.bucket === targetBucket && row.scoreState.home === targetScore.home &&
+      row.scoreState.away === targetScore.away) },
+    { specificity: 'minute', rows: pairs.filter(row => row.bucket === targetBucket) },
+    { specificity: 'market_period', rows: pairs }
+  ];
+  let selected = null;
+  for (const level of levels) {
+    const unique = new Map();
+    for (const row of level.rows) {
+      const previous = unique.get(row.matchId);
+      if (!previous || row.distance < previous.distance) unique.set(row.matchId, row);
+    }
+    const rows = [...unique.values()];
+    if (!selected || rows.length > selected.rows.length) {
+      selected = { specificity: level.specificity, rows };
+    }
+    if (rows.length >= minimum) {
+      selected = { specificity: level.specificity, rows };
+      break;
+    }
+  }
+  const sampleCount = selected.rows.length;
+  const successes = selected.rows.filter(row => row.outcome).length;
+  const priorMean = (successes + 1) / (sampleCount + 2);
+  const posterior = (successes + prior * priorMean) / (sampleCount + prior);
+  const available = sampleCount >= minimum;
+  return {
+    available,
+    probability: available ? Math.round(posterior * 1000) / 10 : null,
+    intervalMinutes: interval,
+    sampleCount,
+    distinctMatchCount: sampleCount,
+    successes,
+    specificity: selected.specificity,
+    modelVersion: MODEL_VERSION,
+    reason: available ? null : 'Bağımsız maç örneklemi yetersiz; aralık tahmini yayınlanmadı.'
+  };
+}
+
 module.exports = {
   MODEL_VERSION,
   buildExcludedMatchIds,
   estimateHistoricalGoalProbability,
+  estimateHistoricalIntervalGoalProbability,
   minuteBucket,
   parseScoreDiff,
   parseScoreState
