@@ -218,6 +218,8 @@ test('eski sonuç metadatası uzlaştırılır, iptal edilen maçlar puanlamaya 
   assert.equal(missingScore.resolved, false);
   halfTimeScores.delete(row.matchId);
   halfTimeIdentity.delete(row.matchId);
+  halfTimeScores.delete(mismatchedHalfOutcome.matchId);
+  halfTimeIdentity.delete(mismatchedHalfOutcome.matchId);
   assert.equal(reconcileSnapshotResolutionMetadata(predictionHistory, [
     { matchId: row.matchId, status: 'finished' },
     { matchId: canceled.matchId, status: 'canceled' }
