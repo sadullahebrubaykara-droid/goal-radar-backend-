@@ -9,9 +9,10 @@ function createDurableResultQueue({
   now = () => new Date().toISOString(),
   baseDelayMs = 30000,
   maxDelayMs = 300000,
+  leaseMs = 90000,
   batchSize = 50
 } = {}) {
-  for (const method of ['upsert', 'listDue', 'removeIfUnchanged', 'rescheduleIfUnchanged']) {
+  for (const method of ['upsert', 'listDue', 'claimIfUnchanged', 'removeIfUnchanged', 'rescheduleIfUnchanged']) {
     if (typeof store?.[method] !== 'function') {
       throw new TypeError('store.' + method + ' is required');
     }
@@ -21,6 +22,7 @@ function createDurableResultQueue({
   const baseDelay = Math.max(0, Number(baseDelayMs) || 0);
   const maxDelay = Math.max(baseDelay, Number(maxDelayMs) || 0);
   const limit = Math.max(1, Math.min(500, Number(batchSize) || 50));
+  const leaseDuration = Math.max(30000, Number(leaseMs) || 90000);
   let flushing = null;
 
   async function enqueue(result) {
@@ -33,7 +35,8 @@ function createDurableResultQueue({
       next_attempt_at: timestamp,
       last_error: null,
       updated_at: timestamp,
-      revision: randomUUID()
+      revision: randomUUID(),
+      lease_until: null
     });
     return true;
   }
@@ -46,29 +49,39 @@ function createDurableResultQueue({
       let succeeded = 0;
       for (const row of Array.isArray(due) ? due : []) {
         if (!row || !row.match_id || !row.revision || !row.payload) continue;
+        const claimedAt = now();
+        const claimed = await store.claimIfUnchanged({
+          match_id: row.match_id,
+          revision: row.revision,
+          due_at: claimedAt,
+          lease_until: new Date(Date.parse(claimedAt) + leaseDuration).toISOString(),
+          new_revision: randomUUID()
+        });
+        if (!claimed || !claimed.revision) continue;
         attempted += 1;
         try {
-          await writeResult(row.payload);
-          await store.removeIfUnchanged(row.match_id, row.revision);
+          await writeResult(claimed.payload);
+          await store.removeIfUnchanged(claimed.match_id, claimed.revision);
           succeeded += 1;
         } catch (error) {
-          const attempts = Math.max(0, Number(row.attempt_count) || 0) + 1;
+          const attempts = Math.max(0, Number(claimed.attempt_count) || 0) + 1;
           const delay = Math.min(maxDelay, baseDelay * (2 ** Math.min(attempts - 1, 20)));
           const nextAttempt = new Date(Date.parse(now()) + delay).toISOString();
           try {
             await store.rescheduleIfUnchanged({
-              match_id: row.match_id,
-              revision: row.revision,
+              match_id: claimed.match_id,
+              revision: claimed.revision,
               attempt_count: attempts,
               next_attempt_at: nextAttempt,
               last_error: String(error?.message || error).slice(0, 500),
               new_updated_at: now(),
-              new_revision: randomUUID()
+              new_revision: randomUUID(),
+              clear_lease: true
             });
           } catch (storeError) {
-            try { onError(storeError, row.payload); } catch (_) {}
+            try { onError(storeError, claimed.payload); } catch (_) {}
           }
-          try { onError(error, row.payload); } catch (_) {}
+          try { onError(error, claimed.payload); } catch (_) {}
         }
       }
       return { attempted, succeeded, failed: attempted - succeeded };
