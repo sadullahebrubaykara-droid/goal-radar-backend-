@@ -180,3 +180,28 @@ test('PitchAPI big chances are parsed as optional context without entering the s
   assert.equal(stats.bigChancesAway, 1);
   assert.equal(stats.bigChances, 3);
 });
+
+
+test('GOAL API nested statistics envelope with values.home/away is normalized', () => {
+  const payload = {
+    success: true,
+    fixtureId: 'goal-fixture-1',
+    source: 'goal-api',
+    data: {
+      statistics: [
+        { name: 'Total Shots', values: { home: { value: 14 }, away: { value: 9 } } },
+        { name: 'Shots on Target', values: { home: 6, away: 3 } },
+        { name: 'Expected Goals', values: { home: 1.35, away: 0.72 } },
+        { name: 'Ball Possession', values: { home: '58%', away: '42%' } }
+      ]
+    }
+  };
+
+  const normalized = normalizeGoalApiStats(payload.data, match, 0);
+  const stats = summarizeMatchStats([normalized], match);
+  assert.equal(stats.shots, 23);
+  assert.equal(stats.shotsOnTarget, 9);
+  assert.ok(Math.abs(stats.xg - 2.07) < 1e-9);
+  assert.equal(stats.possessionHome, 58);
+  assert.equal(stats.possessionAway, 42);
+});
