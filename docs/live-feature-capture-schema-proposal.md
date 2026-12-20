@@ -73,10 +73,10 @@ A pure, non-persistent builder now exists at `research/feature-observation.js`, 
 It validates match identity, period, clock, score and capture timestamp; preserves missing feature values as null; rejects invalid numeric values and possession outside 0–100; retains provider/source timestamps and stale flags; reports base-feature coverage; and builds a stable five-minute deduplication key from match, period, score and schema version.
 
 Important limits:
-- This helper is not imported by `server.js` and is not connected to the live analysis path.
-- It does not fetch providers, persist rows, or modify the six-factor model.
-- Its input feature object must be the already-normalized values actually visible at capture time. Callers must not populate it from final match statistics.
-- Provider provenance is currently supplied as metadata by the caller; field-level provider attribution still needs to be wired from the existing source merge path before production use.
+- The builder is now called from `server.js` after the existing merge and forecast stages. Its result is attached to the in-memory analysis as `featureObservation` only when match identity, period, clock and score pass validation.
+- The observation is shadow-only and in-memory: it does not fetch providers, persist rows, or modify the six-factor model.
+- Its feature vector is the already-merged live statistics object; it is not populated from final match statistics.
+- Field-level provider provenance is built from independently normalized copies of the already-fetched provider payloads, in existing priority order. Unmatched fields remain unattributed.
 - The proposed database table/link strategy and RLS policy remain design-only and require review before any migration.
 
 
@@ -84,7 +84,7 @@ Important limits:
 
 The research builder now also exports `buildFeatureProvenance(features, featureSources)`. The caller supplies already-normalized per-provider feature maps in priority order. Each final feature is attributed only when a provider's supplied value exactly matches the merged value; the first matching provider wins, preserving the existing source-priority order. Missing or unmatched values remain unattributed rather than guessed. The metadata records provider, provider update timestamp, stale flag, and known cache age.
 
-This is deliberately not yet wired into `analyze()`: the current merge functions parse provider payloads internally and do not expose per-provider normalized feature maps. The next integration task is to extract those maps alongside the existing merge without changing its values or provider request behavior. This helper does not itself prove the correctness of source attribution until that caller wiring is tested against real captured payloads.
+The existing `analyze()` path now builds per-provider normalized feature maps from the payloads already in memory, then attaches the field-level attribution to its analysis object. Provider requests and merge priority are unchanged. This remains research instrumentation; source attribution still needs comparison against real provider payload samples before it can be trusted for model training.
 
 
 ## Forecast-stage trace — research integration
@@ -104,3 +104,10 @@ Remaining integration gap:
 - No provider requests, database schema, stored snapshots, calibration rules, weights, or user-visible probability values are changed by this trace instrumentation.
 
 Next safe step: expose normalized per-provider feature maps alongside the existing merge and prove that the merged values remain byte-for-byte equivalent before wiring any shadow capture.
+
+
+## In-memory shadow observation wiring (2026-12-20)
+
+After the existing statistics merge and forecast calculations, `analyze()` now calls the pure observation builder and attaches a validated `featureObservation` object to the in-memory analysis response. It carries the live feature vector, field-level provenance, freshness metadata, deduplication key, and six raw/calibrated/displayed market traces. Invalid or unverified match clock/score/period yields `null` rather than a fabricated observation. This path makes no additional provider calls and performs no database writes. It does not alter forecast inputs, weights, calibration, or displayed probabilities.
+
+Next validation gate: CI plus a controlled comparison showing the original merged statistics and forecast outputs are byte-for-byte unchanged with observation instrumentation enabled; then inspect real provider payload samples for source attribution. No production persistence or deployment is enabled.
