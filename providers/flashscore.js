@@ -112,7 +112,7 @@ function normalizeStatistics(payload) {
   const normalizeLabel = value => String(value || '')
     .toLowerCase()
     .replace(/[_-]/g, ' ')
-    .replace(/\\s+/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim();
 
   for (const [key, aliases] of Object.entries(STAT_ALIASES)) {
@@ -126,8 +126,8 @@ function normalizeStatistics(payload) {
 }
 
 function normalizeIncidents(payload) {
-  // The upstream /matches/summary endpoint returns a top-level summary array
-  // (period -> incidents), while some compatible responses wrap it in periods.
+  // The upstream /matches/summary endpoint returns an object with periods;
+  // also accept compatible summary-array and direct-incident response shapes.
   const root = payload?.data ?? payload;
   const periods = Array.isArray(root)
     ? root
@@ -144,7 +144,7 @@ function normalizeIncidents(payload) {
   return incidents.map(event => ({
     id: event.id || null,
     team: event.team === 'home' || event.team === 'away' ? event.team : null,
-    minute: parseMinute(event.minute_number ?? event.minute),
+    minute: parseMinute(event.minute ?? event.minute_number),
     type: String(event.type || '').toLowerCase(),
     player: event.player?.name || null,
     assist: event.assist_player?.name || null,
