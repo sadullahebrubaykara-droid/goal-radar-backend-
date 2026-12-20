@@ -93,7 +93,8 @@ create table if not exists public.goal_radar_result_write_queue (
   next_attempt_at timestamptz not null default now(),
   last_error text,
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  revision text not null default gen_random_uuid()::text
 );
 
 create index if not exists goal_radar_result_write_queue_due_idx
