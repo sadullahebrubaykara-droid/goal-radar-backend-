@@ -99,6 +99,36 @@ function buildFeatureProvenance(features = {}, sources = []) {
   return provenance;
 }
 
+function cleanForecastContext(input = {}) {
+  const numberOrNull = value => {
+    if (value == null || value === '') return null;
+    const number = Number(value);
+    return Number.isFinite(number) ? number : null;
+  };
+  const read = (market, keys) => {
+    const source = market && typeof market === 'object' ? market : {};
+    return Object.fromEntries(keys.map(key => [key, numberOrNull(source[key])]));
+  };
+  const period = value => {
+    const source = value && typeof value === 'object' ? value : {};
+    return {
+      total: read(source.total, [
+        'momentumAdjustment', 'momentumWindowMinutes', 'remainingMinutes', 'metricCoverage'
+      ]),
+      home: read(source.home, [
+        'eventAdjustment', 'leagueShareAdjustment', 'metricCoverage'
+      ]),
+      away: read(source.away, [
+        'eventAdjustment', 'leagueShareAdjustment', 'metricCoverage'
+      ])
+    };
+  };
+  return {
+    firstHalf: period(input.firstHalf),
+    secondHalf: period(input.secondHalf)
+  };
+}
+
 function probabilityPercent(value) {
   if (value == null || value === '') return null;
   const number = Number(value);
@@ -233,6 +263,7 @@ function buildFeatureObservation(input = {}) {
     : null;
   const provenance = buildFeatureProvenance(features, input.featureSources);
   const forecastTrace = buildForecastTrace(input.forecastTrace);
+  const forecastContext = cleanForecastContext(input.forecastContext);
   const availableBaseFeatures = BASE_FEATURES.filter(key => features[key] != null);
   const sources = Array.isArray(input.sources) ? input.sources.map(source => ({
     provider: typeof source?.provider === 'string' ? source.provider : null,
@@ -266,6 +297,7 @@ function buildFeatureObservation(input = {}) {
       availableBaseFeatures,
       features,
       forecastInputs,
+      forecastContext,
       featureProvenance: provenance,
       forecastTrace,
       sources
