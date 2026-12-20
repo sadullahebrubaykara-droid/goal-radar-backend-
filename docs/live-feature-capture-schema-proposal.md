@@ -99,8 +99,8 @@ The pure helper exports `buildForecastTrace()`, which keeps raw model probabilit
 This trace is attached to the in-memory analysis object only. It is not yet persisted to Supabase or included in the historical snapshot ledger. The latest null-guard correction ensures an unavailable raw value stays null instead of becoming numeric zero.
 
 Remaining integration gap:
-- The provider merge still returns only merged statistics; it does not expose the normalized per-provider feature maps needed to populate field-level provenance in the observation builder.
-- The observation builder is still not called by `analyze()`, and no feature-observation rows are written.
+- The live `analyze()` path now independently normalizes the already-fetched PitchAPI, SportAPI, and GOAL API payloads and attaches `statisticsProvenance` to the in-memory analysis object. Each field is attributed only when its normalized source value exactly matches the final merged value; source priority follows the existing source order.
+- This is shadow-only instrumentation: it adds no provider requests and does not feed provenance back into prediction inputs. The observation builder is still not called by `analyze()`, and no feature-observation rows are written.
 - No provider requests, database schema, stored snapshots, calibration rules, weights, or user-visible probability values are changed by this trace instrumentation.
 
 Next safe step: expose normalized per-provider feature maps alongside the existing merge and prove that the merged values remain byte-for-byte equivalent before wiring any shadow capture.
