@@ -2310,9 +2310,10 @@ test('kalibrasyon ve performans aynı maç-pazar için yalnızca en yeni çözü
 });
 
 test('skoru eksik FT yanıtı düzeltilince sonuçlar ve yarı tahminleri sonradan çözülür', () => {
-  const { finishMatch, predictionHistory, halfTimeScores } = require('../server');
+  const { finishMatch, predictionHistory, halfTimeScores, resultHistory } = require('../server');
   const matchId = 'late-final-score-recovery';
   const originalLength = predictionHistory.length;
+  const originalResultLength = resultHistory.length;
   const nowIso = '2026-12-19T11:00:00.000Z';
   const row = (predictionType, goalsSoFar) => ({
     id: matchId + ':' + predictionType,
@@ -2345,6 +2346,7 @@ test('skoru eksik FT yanıtı düzeltilince sonuçlar ve yarı tahminleri sonrad
 
     assert.equal(predictionHistory.find(r => r.id.endsWith('remaining_match')).outcome, null);
     assert.equal(halfTimeScores.has(matchId), true);
+    assert.equal(resultHistory.some(r => r.matchId === matchId), false);
 
     finishMatch({
       id: matchId,
@@ -2359,6 +2361,9 @@ test('skoru eksik FT yanıtı düzeltilince sonuçlar ve yarı tahminleri sonrad
     assert.equal(predictionHistory.find(r => r.id.endsWith('first_half_total')).outcome, false);
     assert.equal(predictionHistory.find(r => r.id.endsWith('second_half_total')).outcome, true);
     assert.equal(halfTimeScores.has(matchId), false);
+    const storedResult = resultHistory.find(r => r.matchId === matchId);
+    assert.equal(storedResult.homeScore, 2);
+    assert.equal(storedResult.awayScore, 0);
 
     // Geçerli sonuçtan sonra yinelenen FT yanıtı kayıtları tekrar çözmez.
     finishMatch({
@@ -2372,6 +2377,7 @@ test('skoru eksik FT yanıtı düzeltilince sonuçlar ve yarı tahminleri sonrad
     assert.equal(predictionHistory.find(r => r.id.endsWith('remaining_match')).outcome, true);
   } finally {
     predictionHistory.splice(originalLength);
+    resultHistory.splice(originalResultLength);
     halfTimeScores.delete(matchId);
   }
 });
