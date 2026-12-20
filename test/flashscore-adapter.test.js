@@ -67,6 +67,25 @@ test('maps statistics by label and preserves missing values as null', () => {
   assert.equal(stats.awayDangerousAttacks, null);
 });
 
+test('matches statistic labels independent of underscore and hyphen formatting', () => {
+  const stats = normalizeStatistics({
+    periods: [{
+      groups: [{
+        statistics: [
+          { name: 'expected_goals', home: '0.81', away: '0.22' },
+          { name: 'shots-on-target', home: '5', away: '2' },
+          { name: 'dangerous_attacks', home: '31', away: '18' }
+        ]
+      }]
+    }]
+  });
+  assert.equal(stats.homeXg, 0.81);
+  assert.equal(stats.awayXg, 0.22);
+  assert.equal(stats.homeShotsOnTarget, 5);
+  assert.equal(stats.awayShotsOnTarget, 2);
+  assert.equal(stats.homeDangerousAttacks, 31);
+  assert.equal(stats.awayDangerousAttacks, 18);
+});
 test('normalizes match incidents without inventing missing fields', () => {
   const events = normalizeIncidents({
     periods: [{
