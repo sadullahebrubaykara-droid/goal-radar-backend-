@@ -196,10 +196,6 @@ function reconcileSnapshotResolutionMetadata(rows = predictionHistory, results =
         totalGoals(result) !== null)
       .map(result => [String(result.matchId), result])
   );
-  const halftimeMarkets = new Set([
-    'first_half_total', 'first_half_home', 'first_half_away',
-    'second_half_total', 'second_half_home', 'second_half_away'
-  ]);
   let repaired = 0;
   for (const row of rows) {
     if (!row || row.resolved === true ||
@@ -207,22 +203,44 @@ function reconcileSnapshotResolutionMetadata(rows = predictionHistory, results =
     const result = scorableResults.get(String(row.matchId));
     if (!result) continue;
 
-    // Half-market metadata is repairable only when its independently
-    // persisted halftime boundary is present and consistent with the FT score.
-    // A final score alone cannot establish either half's outcome.
-    if (halftimeMarkets.has(row.predictionType)) {
+    const finalTotal = totalGoals(result);
+    let marketGoals = null;
+    if (row.predictionType === 'remaining_match') {
+      marketGoals = finalTotal;
+    } else {
+      // Half markets require an independently persisted, identity-validated
+      // halftime boundary. Final score alone cannot establish either half.
       const ht = getValidatedHalfTimeState({ ...result, id: row.matchId })?.score;
       if (!ht) continue;
-      const values = [result.homeScore, result.awayScore, ht.home, ht.away, ht.total]
-        .map(value => value == null || (typeof value === 'string' && value.trim() === '')
-          ? NaN : Number(value));
-      const [home, away, htHome, htAway, htTotal] = values;
-      if (!values.every(Number.isFinite) ||
-          values.some(value => value < 0 || !Number.isInteger(value)) ||
+      const home = Number(result.homeScore);
+      const away = Number(result.awayScore);
+      const htHome = Number(ht.home);
+      const htAway = Number(ht.away);
+      const htTotal = Number(ht.total);
+      const values = [home, away, htHome, htAway, htTotal];
+      if (!values.every(Number.isSafeInteger) ||
+          values.some(value => value < 0) ||
           htTotal !== htHome + htAway || home < htHome || away < htAway) continue;
-    } else if (row.predictionType !== 'remaining_match') {
-      continue;
+
+      switch (row.predictionType) {
+        case 'first_half_total': marketGoals = htTotal; break;
+        case 'first_half_home': marketGoals = htHome; break;
+        case 'first_half_away': marketGoals = htAway; break;
+        case 'second_half_total': marketGoals = finalTotal - htTotal; break;
+        case 'second_half_home': marketGoals = home - htHome; break;
+        case 'second_half_away': marketGoals = away - htAway; break;
+        default: continue;
+      }
     }
+
+    const baseline = Number(row.goalsSoFar);
+    if (!Number.isSafeInteger(marketGoals) || marketGoals < 0 ||
+        !Number.isSafeInteger(baseline) || baseline < 0) continue;
+
+    // Repair only the missing resolved flag when the stored outcome already
+    // agrees with the independently reconstructed market result. If it does
+    // not agree, leave it unresolved so normal reconciliation can recompute it.
+    if (row.outcome !== (marketGoals > baseline)) continue;
 
     row.resolved = true;
     persistSnapshot(row);
