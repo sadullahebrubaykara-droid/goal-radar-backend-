@@ -183,10 +183,7 @@ function reconcileSnapshotResolutionMetadata(rows = predictionHistory, results =
     (Array.isArray(results) ? results : [])
       .filter(result => result?.matchId &&
         FINISHED.some(status => squash(result.status) === squash(status)) &&
-        result.homeScore !== null && result.homeScore !== undefined &&
-        result.awayScore !== null && result.awayScore !== undefined &&
-        Number.isFinite(Number(result.homeScore)) &&
-        Number.isFinite(Number(result.awayScore)))
+        totalGoals(result) !== null)
       .map(result => String(result.matchId))
   );
   let repaired = 0;
