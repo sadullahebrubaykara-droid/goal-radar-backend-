@@ -186,8 +186,8 @@ test('sonuç geçmişi aynı maç kimliğini tekilleştirir, farklı maçları k
   assert.equal(rows[1].matchId, 'fixture-b');
 });
 
-test('iptal edilmiş maç finishMatch yolundan da tahminleri çözümlemez', () => {
-  const { finishMatch } = require('../server');
+test('iptal edilmiş maç sonuç geçmişine veya tamamlanan maçlara eklenmez', () => {
+  const { finishMatch, resultHistory } = require('../server');
   resetHistory();
   const id = 'canceled-finish-match-path';
   predictionHistory.push({
@@ -201,7 +201,8 @@ test('iptal edilmiş maç finishMatch yolundan da tahminleri çözümlemez', () 
     createdAt: '2026-12-20T10:00:00.000Z'
   });
 
-  finishMatch({
+  const resultHistoryLength = resultHistory.length;
+  const returned = finishMatch({
     id,
     home: 'Ev Sahibi',
     away: 'Deplasman',
@@ -210,6 +211,9 @@ test('iptal edilmiş maç finishMatch yolundan da tahminleri çözümlemez', () 
     status: 'canceled'
   });
 
+  assert.equal(returned, false);
+  assert.equal(resultHistory.length, resultHistoryLength);
+  assert.equal(resultHistory.some(item => item.matchId === id), false);
   const row = predictionHistory.find(item => item.matchId === id);
   assert.equal(row.resolved, false);
   assert.equal(row.outcome, null);
