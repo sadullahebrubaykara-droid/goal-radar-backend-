@@ -84,8 +84,8 @@ function normalizeMatch(raw) {
 }
 
 const STAT_ALIASES = {
-  homeXg: ['xg', 'expected goals', 'expected_goals'],
-  awayXg: ['xg', 'expected goals', 'expected_goals'],
+  homeXg: ['xg', 'expected goals', 'expected_goals', 'expected goals (xg)'],
+  awayXg: ['xg', 'expected goals', 'expected_goals', 'expected goals (xg)'],
   homeShots: ['total shots', 'shots', 'total_shots'],
   awayShots: ['total shots', 'shots', 'total_shots'],
   homeShotsOnTarget: ['shots on target', 'shots_on_target'],
