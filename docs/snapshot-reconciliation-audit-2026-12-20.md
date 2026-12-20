@@ -18,11 +18,11 @@ It does **not** store the raw live-stat feature vector used for each forecast. T
 
 Counts can move while production continues receiving matches; these are point-in-time observations.
 
-- Results table query: 198 rows in the initial count. A subsequent grouped status query returned 195 finished, 2 canceled and 2 postponed rows (199 total), indicating the live table changed between reads or a count discrepancy that should be rechecked in a single consistent transaction before any repair.
-- Snapshot records cover 39 distinct matches in the six half markets.
+- Single-statement consistent count: 199 result rows — 195 finished, 2 canceled and 2 postponed.
+- Snapshot records cover 33 distinct matches in the six half markets at the consistent-count query.
 - 722 six-market snapshots had `resolved = true` and non-null `outcome`.
 - 405 snapshots had non-null `outcome`, non-null `resolved_at`, but `resolved` not true.
-- 75 snapshots had no outcome and `resolved` not true despite a matching result row.
+- 150 snapshots had no outcome and `resolved` not true: 75 had a matching result row and 75 had no result row. Of the 75 with a result, 32 belonged to finished matches with no halftime-state snapshot, and 43 belonged to canceled/postponed matches.
 - The 405 inconsistent rows span 12 matches in the grouped market breakdown. Examples include Osasuna–Villarreal, Ascoli–Modena, Club Brugge NXT–Francs Borains, and others.
 - The pending rows include matches with no result record yet, canceled matches, and finished matches where a halftime-state snapshot is missing or the result/score data is incomplete.
 
@@ -44,13 +44,12 @@ The database has final match stats, but not the live stats at each snapshot's mi
 
 ## Safe next actions
 
-1. Re-run counts in one consistent SQL statement/transaction.
-2. Export a read-only row-level reconciliation report for the 405 and 75 groups.
-3. Confirm the exact halftime-state data source and coverage for each finished match.
-4. Add a deterministic unit test for stale write ordering and the persisted `resolved` flag.
-5. Only after approval, repair the 405 boolean flags where `outcome` and `resolved_at` are both present and row-level checks pass.
-6. Keep all 75 unresolved rows pending until a valid result boundary exists.
-7. Start capturing versioned in-play feature snapshots for new forecasts, using already-fetched provider data only.
+1. Export a read-only row-level reconciliation report for the 405 mismatched rows and the 150 no-outcome rows.
+2. Confirm the exact halftime-state data source and coverage for each of the 32 finished matches without a halftime snapshot.
+3. Add a deterministic unit test for stale write ordering and the persisted `resolved` flag.
+4. Only after approval, repair the 405 boolean flags where `outcome` and `resolved_at` are both present and row-level checks pass.
+5. Keep all 150 no-outcome rows pending: do not convert missing results, missing halftime boundaries, canceled or postponed fixtures into misses.
+6. Start capturing versioned in-play feature snapshots for new forecasts, using already-fetched provider data only.
 
 ## Guardrails
 
