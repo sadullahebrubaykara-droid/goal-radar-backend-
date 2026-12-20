@@ -872,6 +872,23 @@ test('aynı maçın ilk ve ikinci yarı pazarları ayrı kayıt oluşturur', () 
   );
 });
 
+test('snapshot dedupe tam uzatma dakikasını kullanır ve yeniden başlatma anahtarıyla uyumludur', () => {
+  resetHistory();
+  const first = { ...match('stoppage-bucket-1', 0, 0, 45), addedMinute: 5 };
+  const sameElapsedBucket = { ...match('stoppage-bucket-1', 0, 0, 50), addedMinute: 0 };
+
+  saveSnapshot(first, 'first_half_total', { available: true, olur: 55 }, 0);
+  saveSnapshot(sameElapsedBucket, 'first_half_total', { available: true, olur: 54 }, 0);
+  assert.equal(predictionHistory.length, 1);
+
+  resetHistory();
+  const carriedClock = { ...match('stoppage-bucket-2', 0, 0, 44), addedMinute: 17 };
+  const normalizedClock = { ...match('stoppage-bucket-2', 0, 0, 61), addedMinute: 0 };
+  saveSnapshot(carriedClock, 'second_half_total', { available: true, olur: 55 }, 0);
+  saveSnapshot(normalizedClock, 'second_half_total', { available: true, olur: 54 }, 0);
+  assert.equal(predictionHistory.length, 1);
+});
+
 test('canlı tahminler aynı skor ve beş dakikalık aralıkta tek, skor değişince yeni kayıt olur', () => {
   resetHistory();
   saveSnapshot(match('goal-reset-1', 0, 0, 35), 'first_half_total', {
