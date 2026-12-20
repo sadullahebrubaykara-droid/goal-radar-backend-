@@ -2329,19 +2329,19 @@ test('geçerli skoru bekleyen bitmiş fikstürler temizlik için korunur, iptal 
   const { isRecoverableUnscorableFinishedMatch } = require('../server');
 
   assert.equal(isRecoverableUnscorableFinishedMatch({
-    id: 'pending-score', status: 'FT', homeScore: null, awayScore: null
+    id: 'pending-score', matchId: 'pending-score', status: 'FT', homeScore: null, awayScore: null
   }), true);
   assert.equal(isRecoverableUnscorableFinishedMatch({
-    id: 'fractional-score', status: 'finished', homeScore: 1.5, awayScore: 0
+    id: 'fractional-score', matchId: 'fractional-score', status: 'finished', homeScore: 1.5, awayScore: 0
   }), true);
   assert.equal(isRecoverableUnscorableFinishedMatch({
-    id: 'valid-score', status: 'FT', homeScore: 1, awayScore: 0
+    id: 'valid-score', matchId: 'valid-score', status: 'FT', homeScore: 1, awayScore: 0
   }), false);
   assert.equal(isRecoverableUnscorableFinishedMatch({
-    id: 'canceled-score', status: 'canceled', homeScore: 1, awayScore: 0
+    id: 'canceled-score', matchId: 'canceled-score', status: 'canceled', homeScore: 1, awayScore: 0
   }), false);
   assert.equal(isRecoverableUnscorableFinishedMatch({
-    id: 'live-score', status: 'live', homeScore: 1, awayScore: 0
+    id: 'live-score', matchId: 'live-score', status: 'live', homeScore: 1, awayScore: 0
   }), false);
 });
 
