@@ -1,0 +1,114 @@
+# Forecast Engine V2 — Research Plan
+
+## Status
+
+Research-only plan. This branch is isolated from `main`. No production code, live prediction behavior, provider configuration, or database rows are changed by this document.
+
+## Audit findings (2026-12-20)
+
+Read-only inspection of the current backend and Supabase data found:
+
+- The current live half-market implementation is a Poisson-style hazard calculation driven by the six existing weighted live-stat factors. It is not yet a historical minute/score baseline model.
+- The six existing weights are preserved: xG 50%, shots on target 25%, shots 15%, dangerous attacks 7%, attacks 2%, possession 1%.
+- Current snapshots store minute, added time, score, goals-so-far, probability, outcome and resolution state, but do not store the raw in-play statistics used to generate the probability. The results table stores final statistics, which cannot reconstruct the exact in-play state at earlier minutes.
+- Read-only database counts: 198 result rows; snapshots span 39 distinct matches. Across the six half markets, 722 rows are marked resolved, 405 rows have a non-null outcome while `resolved` is not true, and 75 rows have neither a resolved outcome nor an outcome despite a matching final-result row.
+- This means calibration metrics calculated directly from the current records would be unreliable until resolution-state consistency and missing halftime/final-result reconciliation are understood.
+- Preliminary probability-bin checks show instability, but repeated snapshots from the same matches are not independent observations. These figures must not be presented as model accuracy or used to tune thresholds.
+
+## Target architecture
+
+### 1. Historical baseline model
+
+Estimate the probability of at least one additional goal in the remaining period from historical observations conditioned on:
+
+- competition / league;
+- match minute and added time;
+- current score and score difference;
+- home/away context and team-strength priors;
+- period (first half or second half);
+- remaining time.
+
+Use a hierarchical approach: competition-level priors first, then team-specific adjustments only when sample counts support them. Shrink sparse team estimates toward the competition prior. Do not use future match information or final statistics as if they were known at forecast time.
+
+### 2. Live-statistics adjustment
+
+Keep the existing six weights unchanged. Treat live statistics as a bounded adjustment to the historical baseline hazard, not as an unrelated second probability that is averaged blindly with it.
+
+- Use only provider fields actually available at forecast time.
+- Track metric coverage and freshness.
+- Do not synthesize xG from shots.
+- Avoid double-counting correlated signals.
+- Keep the existing event/context adjustments bounded and separately measurable.
+
+### 3. Confidence and abstention gate
+
+Do not publish a directional OLUR/OLMAZ signal unless all configured checks pass:
+
+- sufficient historical sample size for the relevant period/score/minute context;
+- adequate and fresh live-stat coverage;
+- validated out-of-sample calibration in the applicable probability band;
+- acceptable model stability since the previous snapshot;
+- no unresolved score/clock/event inconsistency.
+
+Otherwise return a neutral state such as “Güvenilir tahmin için veri yetersiz.” Thresholds must be learned and validated from data, not guessed.
+
+### 4. Immutable forecast ledger
+
+Every published forecast is an immutable observation containing:
+
+- model/version identifier;
+- match, period, minute and added time;
+- score and goals-so-far baseline;
+- raw probability and displayed probability;
+- raw live-stat payload or a versioned compact feature snapshot;
+- data source, freshness and metric coverage;
+- confidence/abstention decision;
+- creation timestamp.
+
+A goal or material event creates a new forecast record. It never edits the probability or baseline of an earlier published forecast.
+
+### 5. Outcome resolution and auditability
+
+Resolve each forecast against the correct remaining-period outcome using its own baseline score. Resolution must be idempotent. A row with a non-null outcome must never remain logically unresolved; a missing final or halftime score must remain pending rather than being labelled a miss.
+
+Before repairing historical rows, produce a dry-run reconciliation report and verify each market's halftime/final score source. Do not bulk-update production rows until the mapping is proven.
+
+### 6. Evaluation
+
+Evaluate on chronological, match-disjoint holdouts. Keep all snapshots from a match in the same split to prevent leakage.
+
+Report, separately by market and probability band:
+
+- Brier score and log loss;
+- reliability / calibration curve;
+- observed event rate versus predicted probability;
+- sample count and distinct match count;
+- abstention rate and coverage;
+- comparison against a simple historical baseline and the current model.
+
+Do not claim a target accuracy such as 90% unless it is independently demonstrated on a sufficiently large untouched test set.
+
+## Data collection prerequisite
+
+The current historical data cannot reconstruct old in-play feature states. Starting with a future capture window, persist the live statistics already fetched by the backend alongside each forecast (or in a linked observation table). Reuse existing provider responses; do not add provider calls or increase API spend just for research.
+
+A minimum capture window must be accumulated before training a feature-rich historical live model. In the meantime, a simpler minute/score/competition baseline may be tested using only fields genuinely available in historical snapshots and completed results.
+
+## Implementation sequence
+
+1. Build a read-only reconciliation report for snapshot/result consistency.
+2. Verify halftime score capture and fix resolution-state logic in tests.
+3. Add versioned in-play feature capture using already-fetched live data.
+4. Implement the historical baseline as a separate, shadow-only module.
+5. Add chronological, match-disjoint backtests and calibration reports.
+6. Compare baseline, current model and combined model without changing live output.
+7. Add an abstention gate only after its thresholds pass out-of-sample tests.
+8. Enable shadow monitoring, then request explicit approval before any production rollout.
+
+## Non-goals and invariants
+
+- No OpenAI/LLM predictions.
+- No provider replacement or new paid API.
+- No change to the six existing factor weights.
+- No redesign of the current Android UI.
+- No production database repair or live behavior change as part of this research branch.
