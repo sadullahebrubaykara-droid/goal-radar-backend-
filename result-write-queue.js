@@ -1,0 +1,52 @@
+'use strict';
+
+function createResultWriteQueue({ write, onError = () => {}, maxPending = 500 } = {}) {
+  if (typeof write !== 'function') throw new TypeError('write function is required');
+  const pending = new Map();
+  const inFlight = new Map();
+  const limit = Math.max(1, Number(maxPending) || 500);
+
+  async function persist(result) {
+    if (!result || result.matchId == null) return false;
+    const id = String(result.matchId);
+    pending.delete(id);
+    pending.set(id, result);
+    while (pending.size > limit) pending.delete(pending.keys().next().value);
+
+    if (inFlight.has(id)) return inFlight.get(id);
+    const operation = Promise.resolve()
+      .then(() => write(result))
+      .then(() => {
+        if (pending.get(id) === result) pending.delete(id);
+        return true;
+      })
+      .catch(error => {
+        try { onError(error, result); } catch (_) {}
+        return false;
+      })
+      .finally(() => inFlight.delete(id));
+    inFlight.set(id, operation);
+    return operation;
+  }
+
+  async function flush() {
+    let succeeded = 0;
+    for (const [id, result] of [...pending.entries()]) {
+      if (inFlight.has(id)) {
+        if (await inFlight.get(id)) succeeded += 1;
+        continue;
+      }
+      if (await persist(result)) succeeded += 1;
+    }
+    return { attempted: pending.size + succeeded, succeeded, pending: pending.size };
+  }
+
+  return {
+    persist,
+    flush,
+    getPendingCount: () => pending.size,
+    getPendingIds: () => [...pending.keys()]
+  };
+}
+
+module.exports = { createResultWriteQueue };
