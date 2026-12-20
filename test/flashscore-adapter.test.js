@@ -459,3 +459,55 @@ test('labels adapter fetch time without claiming upstream update freshness', () 
   assert.equal(match.stale, true);
   assert.equal(match.backupOnly, true);
 });
+
+test('requests statistics and incidents only with the exact source match ID', async () => {
+  const originalFetch = global.fetch;
+  const requests = [];
+  global.fetch = async url => {
+    requests.push(new URL(String(url)));
+    return {
+      ok: true,
+      json: async () => ({ periods: [] })
+    };
+  };
+
+  try {
+    const adapter = createFlashscoreAdapter({
+      baseUrl: 'https://scraper.example.test',
+      apiKey: 'test-key',
+      cacheMs: 0
+    });
+    await adapter.getStatistics('flashscore-id-123');
+    await adapter.getSummary('flashscore-id-123');
+
+    assert.equal(requests.length, 2);
+    assert.equal(requests[0].pathname, '/matches/statistics');
+    assert.equal(requests[0].searchParams.get('match'), 'flashscore-id-123');
+    assert.equal(requests[1].pathname, '/matches/summary');
+    assert.equal(requests[1].searchParams.get('match'), 'flashscore-id-123');
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('rejects missing source match IDs before making statistics or summary requests', async () => {
+  const originalFetch = global.fetch;
+  let calls = 0;
+  global.fetch = async () => {
+    calls += 1;
+    throw new Error('fetch must not run');
+  };
+
+  try {
+    const adapter = createFlashscoreAdapter({
+      baseUrl: 'https://scraper.example.test',
+      apiKey: 'test-key',
+      cacheMs: 0
+    });
+    await assert.rejects(adapter.getStatistics(''), /matchId is required/);
+    await assert.rejects(adapter.getSummary(null), /matchId is required/);
+    assert.equal(calls, 0);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
