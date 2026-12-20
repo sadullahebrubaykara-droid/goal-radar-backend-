@@ -165,7 +165,9 @@ function estimateHistoricalGoalProbability({
     },
     {
       specificity: 'minute_score',
-      rows: eligible.filter(row => row.bucket === targetBucket && row.scoreDiff === targetScoreDiff)
+      rows: eligible.filter(row => row.bucket === targetBucket &&
+        row.scoreState.home === targetScore.home &&
+        row.scoreState.away === targetScore.away)
     },
     {
       specificity: 'minute',
