@@ -1292,9 +1292,10 @@ test('ilk yarı uzatma dakikalarında kalan süre hesaplanır', () => {
 });
 
 test('devre arası baseline ile ikinci yarı kümülatif istatistik farkı hesaplanır', () => {
-  const { marketStatsForHalf, halfTimeStats, halfTimeIdentity } = require('../server');
+  const { marketStatsForHalf, halfTimeStats, halfTimeIdentity, halfTimeScores } = require('../server');
   const m = match('second-half-baseline-delta');
   halfTimeIdentity.set(m.id, { home: 'evsahibi', away: 'deplasman' });
+  halfTimeScores.set(m.id, { home: 0, away: 0, total: 0 });
   const previous = halfTimeStats.get(m.id);
   halfTimeStats.set(m.id, {
     shots: 10, shotsHome: 6, shotsAway: 4,
@@ -1326,9 +1327,10 @@ test('devre arası baseline ile ikinci yarı kümülatif istatistik farkı hesap
 });
 
 test('devre arası baseline değerinden düşük maç toplamı sıfır değil bilinmiyor sayılır', () => {
-  const { marketStatsForHalf, halfTimeStats, halfTimeIdentity } = require('../server');
+  const { marketStatsForHalf, halfTimeStats, halfTimeIdentity, halfTimeScores } = require('../server');
   const m = match('provider-counter-reset');
   halfTimeIdentity.set(m.id, { home: 'evsahibi', away: 'deplasman' });
+  halfTimeScores.set(m.id, { home: 0, away: 0, total: 0 });
   const previous = halfTimeStats.get(m.id);
   halfTimeStats.set(m.id, {
     shots: 10, shotsHome: 6, shotsAway: 4,
