@@ -584,20 +584,7 @@ const durableResultQueue = createDurableResultQueue({
 async function persistResult(result) {
   if (!supabaseConfigured()) return false;
   if (durableResultQueueEnabled) {
-    try {
-      await durableResultQueue.enqueue(result);
-    } catch (error) {
-      console.error('Kalıcı sonuç kuyruğuna yazılamadı:', result?.matchId, error.message);
-      return false;
-    }
-    // The durable enqueue is the acceptance point. A later read/claim/write
-    // failure must not turn an already-persisted result into a reported loss.
-    try {
-      await durableResultQueue.flush();
-    } catch (error) {
-      console.warn('Kalıcı sonuç kuyruğa alındı; gönderim sonraki denemeye bırakıldı:', result?.matchId, error.message);
-    }
-    return true;
+    return durableResultQueue.persist(result);
   }
   return resultWriteQueue.persist(result);
 }
