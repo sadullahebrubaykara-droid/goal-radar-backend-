@@ -586,14 +586,18 @@ async function persistResult(result) {
   if (durableResultQueueEnabled) {
     try {
       await durableResultQueue.enqueue(result);
-      // Enqueued is durable even when another worker currently holds the lease.
-      // Do not report failure merely because this process could not flush it now.
-      await durableResultQueue.flush();
-      return true;
     } catch (error) {
       console.error('Kalıcı sonuç kuyruğuna yazılamadı:', result?.matchId, error.message);
       return false;
     }
+    // The durable enqueue is the acceptance point. A later read/claim/write
+    // failure must not turn an already-persisted result into a reported loss.
+    try {
+      await durableResultQueue.flush();
+    } catch (error) {
+      console.warn('Kalıcı sonuç kuyruğa alındı; gönderim sonraki denemeye bırakıldı:', result?.matchId, error.message);
+    }
+    return true;
   }
   return resultWriteQueue.persist(result);
 }
