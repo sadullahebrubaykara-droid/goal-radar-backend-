@@ -101,6 +101,12 @@ function buildFeatureObservation(input = {}) {
   }
 
   const features = cleanFeatures(input.features);
+  const forecastInputs = input.forecastInputs && typeof input.forecastInputs === 'object'
+    ? {
+        firstHalf: cleanFeatures(input.forecastInputs.firstHalf),
+        secondHalf: cleanFeatures(input.forecastInputs.secondHalf)
+      }
+    : null;
   const provenance = buildFeatureProvenance(features, input.featureSources);
   const forecastTrace = buildForecastTrace(input.forecastTrace);
   const availableBaseFeatures = BASE_FEATURES.filter(key => features[key] != null);
@@ -136,6 +142,7 @@ function buildFeatureObservation(input = {}) {
       metricCoverage: availableBaseFeatures.length / BASE_FEATURES.length,
       availableBaseFeatures,
       features,
+      forecastInputs,
       featureProvenance: provenance,
       forecastTrace,
       sources
