@@ -16,6 +16,14 @@ function memoryStore() {
         .slice(0, limit)
         .map(row => ({ ...row }));
     },
+    async claimIfUnchanged(claim) {
+      const current = rows.get(claim.match_id);
+      if (!current || current.revision !== claim.revision || current.next_attempt_at > claim.due_at ||
+          (current.lease_until && current.lease_until >= claim.due_at)) return null;
+      const claimed = { ...current, revision: claim.new_revision, lease_until: claim.lease_until };
+      rows.set(claim.match_id, claimed);
+      return { ...claimed };
+    },
     async removeIfUnchanged(id, revision) {
       if (rows.get(id)?.revision === revision) rows.delete(id);
     },
@@ -28,7 +36,8 @@ function memoryStore() {
         next_attempt_at: patch.next_attempt_at,
         last_error: patch.last_error,
         updated_at: patch.new_updated_at,
-        revision: patch.new_revision
+        revision: patch.new_revision,
+        lease_until: null
       });
     }
   };
@@ -107,4 +116,43 @@ test('aynı süreçte eşzamanlı flush tek bir işlem başlatır', async () => 
   const [a, b] = await Promise.all([first, second]);
   assert.equal(writes, 1);
   assert.deepEqual(a, b);
+});
+
+test('iki backend örneği aynı kuyruk kaydını aynı anda sahiplenemez', async () => {
+  const store = memoryStore();
+  let release;
+  let writes = 0;
+  const options = {
+    store,
+    now: () => '2026-12-20T10:00:00.000Z',
+    writeResult: async () => { writes += 1; await new Promise(resolve => { release = resolve; }); }
+  };
+  const workerA = createDurableResultQueue(options);
+  const workerB = createDurableResultQueue(options);
+  await workerA.enqueue({ matchId: 'm-5', homeScore: 1, awayScore: 0 });
+  const first = workerA.flush();
+  await new Promise(resolve => setImmediate(resolve));
+  const second = await workerB.flush();
+  assert.equal(second.attempted, 0);
+  assert.equal(writes, 1);
+  release();
+  await first;
+  assert.equal(store.rows.size, 0);
+});
+
+test('süresi dolan sahiplenme çöken worker sonrasında yeniden denenebilir', async () => {
+  const store = memoryStore();
+  const worker = createDurableResultQueue({ store, now: () => '2026-12-20T10:00:00.000Z', writeResult: async () => {} });
+  await worker.enqueue({ matchId: 'm-6', homeScore: 0, awayScore: 0 });
+  const original = [...store.rows.values()][0];
+  const claim = await store.claimIfUnchanged({
+    match_id: original.match_id, revision: original.revision, due_at: '2026-12-20T10:00:00.000Z',
+    lease_until: '2026-12-20T10:01:30.000Z', new_revision: 'claimed-revision'
+  });
+  assert.ok(claim);
+  assert.equal((await worker.flush()).attempted, 0);
+  store.rows.set('m-6', { ...store.rows.get('m-6'), lease_until: '2026-12-20T09:59:59.000Z' });
+  const result = await worker.flush();
+  assert.equal(result.succeeded, 1);
+  assert.equal(store.rows.size, 0);
 });
