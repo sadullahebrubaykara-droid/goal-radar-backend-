@@ -23,9 +23,14 @@ create table if not exists public.goal_radar_prediction_snapshots (
   prediction_phase text not null default 'pre_goal' check (prediction_phase in ('pre_goal', 'post_goal')),
   probability numeric(5,2) not null check (probability >= 0 and probability <= 100),
   outcome boolean,
+  resolved boolean not null default false,
   created_at timestamptz not null default now(),
   resolved_at timestamptz
 );
+
+-- Existing deployments: keep the persisted resolution flag aligned with backend writes.
+alter table public.goal_radar_prediction_snapshots
+  add column if not exists resolved boolean not null default false;
 
 create index if not exists goal_radar_snapshots_match_type_idx
   on public.goal_radar_prediction_snapshots (match_id, prediction_type);
