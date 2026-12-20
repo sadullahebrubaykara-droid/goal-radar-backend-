@@ -3,6 +3,7 @@
 const express = require('express');
 const cors = require('cors');
 const crypto = require('crypto');
+const { estimateHistoricalGoalProbability, estimateHistoricalIntervalGoalProbability } = require('./historical-baseline');
 const { resolveClockTimestamp, applyEstimatedClock, unwrapLiveSnapshot, extractClock } = require('./live-clock');
 
 const env = process.env;
@@ -3419,9 +3420,70 @@ async function analyze(m, live) {
     resolvePredictions(m.id, 'first_half_away', ht.away);
   }
 
+  // Betpractice-inspired NextGoal reference: compare minute + exact score
+  // with resolved historical matches, including fixed future time windows.
+  // This remains a shadow benchmark until chronological validation proves value.
+  const historicalBaselineFor = predictionType => estimateHistoricalGoalProbability({
+    observations: predictionHistory,
+    results: resultHistory,
+    query: {
+      matchId: m.id,
+      predictionType,
+      minute: m.minute,
+      addedMinute: m.addedMinute || 0,
+      score: `${m.homeScore}-${m.awayScore}`,
+      league: m.league,
+      asOf: now()
+    },
+    minDistinctMatches: 100,
+    priorStrength: 20
+  });
+  const activeHistoricalPredictionType = half === 1
+    ? 'first_half_total'
+    : half === 2
+      ? 'second_half_total'
+      : 'remaining_match';
+  const historicalIntervalFor = intervalMinutes => estimateHistoricalIntervalGoalProbability({
+    observations: predictionHistory,
+    results: resultHistory,
+    query: {
+      matchId: m.id,
+      predictionType: activeHistoricalPredictionType,
+      minute: m.minute,
+      addedMinute: m.addedMinute || 0,
+      score: `${m.homeScore}-${m.awayScore}`,
+      league: m.league,
+      asOf: now()
+    },
+    intervalMinutes,
+    minDistinctMatches: 100,
+    priorStrength: 20
+  });
+  const historicalBaseline = {
+    model: 'Betpractice-inspired NextGoal historical minute/score baseline',
+    minuteBucketWidth: 5,
+    predictionHorizon: 'current period end',
+    minimumDistinctMatches: 100,
+    remainingMatch: historicalBaselineFor('remaining_match'),
+    firstHalf: half === 1
+      ? historicalBaselineFor('first_half_total')
+      : { available: false, probability: null, reason: 'İlk yarı tahmin dönemi etkin değil.' },
+    secondHalf: half === 2
+      ? historicalBaselineFor('second_half_total')
+      : { available: false, probability: null, reason: 'İkinci yarı tahmin dönemi etkin değil.' },
+    nextGoalIntervals: [10, 20, 30].map(intervalMinutes => ({
+      ...historicalIntervalFor(intervalMinutes),
+      intervalMinutes
+    }))
+  };
+  remainingMatch.historicalBaseline = historicalBaseline.remainingMatch;
+  calibratedFirstHalf.total.historicalBaseline = historicalBaseline.firstHalf;
+  calibratedSecondHalf.total.historicalBaseline = historicalBaseline.secondHalf;
+
   const analysis = {
     matchId: m.id,
     currentHalf: half,
+    historicalBaseline,
     firstHalf: calibratedFirstHalf,
     secondHalf: calibratedSecondHalf,
     remainingMatch,
