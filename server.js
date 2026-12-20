@@ -9,6 +9,7 @@ const { createLiveObservationWriter } = require('./research/live-observation-sto
 const { createResultWriteQueue } = require('./result-write-queue');
 const { createDurableResultQueue } = require('./durable-result-queue');
 const { createConcurrencyLimiter } = require('./snapshot-write-limiter');
+const { createBoundedRetryQueue } = require('./snapshot-write-recovery');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
@@ -119,7 +120,7 @@ function backupProviderKey(label) {
   return null;
 }
 
-const providerStatus = { goal: 'not_checked', sportapi: 'not_checked', bigballsdata: 'not_checked', pitchStats: 'not_checked', pitchStatsOk: 0, pitchLiveStatsOk: 0, pitchStatsErrors: 0, pitchStatsEmpty: 0, goalStats: 'not_checked', sportapiStats: 'not_checked', pitchFixtures: { status: 'not_checked', lastAttemptAt: null, successfulDates: 0, emptyDates: 0, matchCount: 0, error: null }, snapshotWrites: 0, snapshotWriteErrors: 0, snapshotWriteQueueOverflows: 0 };
+const providerStatus = { goal: 'not_checked', sportapi: 'not_checked', bigballsdata: 'not_checked', pitchStats: 'not_checked', pitchStatsOk: 0, pitchLiveStatsOk: 0, pitchStatsErrors: 0, pitchStatsEmpty: 0, goalStats: 'not_checked', sportapiStats: 'not_checked', pitchFixtures: { status: 'not_checked', lastAttemptAt: null, successfulDates: 0, emptyDates: 0, matchCount: 0, error: null }, snapshotWrites: 0, snapshotWriteErrors: 0, snapshotWriteQueueOverflows: 0, snapshotRecoveryQueueRejected: 0 };
 
 const state = {
   fixtureAt: null,
@@ -271,6 +272,28 @@ function isRetryableSnapshotWriteError(error) {
 }
 
 const snapshotWriteLimiter = createConcurrencyLimiter(4);
+const snapshotRecoveryQueue = createBoundedRetryQueue({ maxItems: 1000 });
+let snapshotRecoveryFlushBusy = false;
+
+function enqueueSnapshotRecovery(rows) {
+  for (const row of rows) {
+    if (!row?.id) continue;
+    if (snapshotRecoveryQueue.enqueue(row.id, row) === 'full') {
+      providerStatus.snapshotRecoveryQueueRejected += 1;
+    }
+  }
+}
+
+async function flushPendingSnapshotRecovery() {
+  if (snapshotRecoveryFlushBusy || !supabaseConfigured()) return;
+  snapshotRecoveryFlushBusy = true;
+  try {
+    const batch = snapshotRecoveryQueue.takeBatch(50);
+    if (batch.length) await persistSnapshotBatch(batch.map(item => item.value));
+  } finally {
+    snapshotRecoveryFlushBusy = false;
+  }
+}
 
 async function retrySnapshotWrite(operation, options = {}) {
   const maxAttempts = Math.max(1, Number(options.maxAttempts) || 3);
@@ -313,6 +336,7 @@ async function persistSnapshotBatch(rows) {
       providerStatus.snapshotWrites += chunk.length;
     } catch (error) {
       providerStatus.snapshotWriteErrors += chunk.length;
+      enqueueSnapshotRecovery(chunk);
       console.warn('Toplu tahmin Supabase kaydı başarısız:', error.message);
     }
   }
@@ -356,6 +380,7 @@ function persistSnapshot(row) {
     })
     .catch(error => {
       providerStatus.snapshotWriteErrors += 1;
+      enqueueSnapshotRecovery([row]);
       console.warn('Tahmin Supabase kaydı başarısız:', error.message);
     });
 
@@ -4692,6 +4717,7 @@ async function refreshBackupProviders() {
 }
 
 async function refreshFixtures() {
+  await flushPendingSnapshotRecovery();
   await retryPendingResultWrites();
   const found = new Map();
   const dates = [-1, 0, 1].map(offset =>
@@ -4934,6 +4960,7 @@ async function refreshLive() {
   let hadError = false;
 
   try {
+    await flushPendingSnapshotRecovery();
     await retryPendingResultWrites();
     // PitchAPI is the sole live-state source of truth. Backup fixture discovery
     // runs from refreshFixtures; do not block or delay the primary live poll here.
@@ -5432,6 +5459,10 @@ app.get('/health', (req, res) => {
       successful_writes: providerStatus.snapshotWrites,
       failed_writes: providerStatus.snapshotWriteErrors,
       queue_overflow_events: providerStatus.snapshotWriteQueueOverflows,
+      recovery_queue_pending: snapshotRecoveryQueue.stats().pending,
+      recovery_queue_capacity: snapshotRecoveryQueue.stats().capacity,
+      recovery_queue_rejected: providerStatus.snapshotRecoveryQueueRejected,
+      recovery_queue_scope: 'process_memory_only_not_durable_across_restart',
       active_write_limit: 4,
       pending_write_limit: 1000
     },
