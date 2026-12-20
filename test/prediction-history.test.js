@@ -2529,7 +2529,6 @@ test('gecikmiş geçerli FT skoru yeni sağlayıcı kimliğiyle yalnızca tekil 
   };
   const pending = {
     id: 'pitch-old-ft-id',
-    matchId: 'pitch-old-ft-id',
     home: 'Amedspor FC',
     away: 'Sakaryaspor',
     kickoff: '2026-12-19T12:20:00.000Z',
