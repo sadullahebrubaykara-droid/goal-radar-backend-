@@ -46,13 +46,17 @@ test('aynı maçın daha yeni sonucu, eski yazım tamamlanınca kuyruktan silinm
   assert.equal(calls, 2);
 });
 
-test('sonuç yazma kuyruğu sınırlı kalır', async () => {
+test('sonuç kuyruğu sınır aşımını sessiz bırakmaz ve düşen kaydı raporlar', async () => {
+  const dropped = [];
   const queue = createResultWriteQueue({
     maxPending: 2,
-    write: async () => { throw new Error('offline'); }
+    write: async () => { throw new Error('offline'); },
+    onDrop: (result, id, count) => dropped.push({ id, count, result })
   });
   await queue.persist({ matchId: 'a' });
   await queue.persist({ matchId: 'b' });
   await queue.persist({ matchId: 'c' });
   assert.deepEqual(queue.getPendingIds(), ['b', 'c']);
+  assert.equal(queue.getDroppedCount(), 1);
+  assert.deepEqual(dropped.map(item => item.id), ['a']);
 });
