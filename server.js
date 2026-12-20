@@ -351,6 +351,18 @@ function persistSnapshot(row) {
   });
 }
 
+function dedupeResultsByMatchId(results = []) {
+  const latestByMatchId = new Map();
+  for (const result of (Array.isArray(results) ? results : [])) {
+    const matchId = result?.matchId == null ? '' : String(result.matchId);
+    if (!matchId) continue;
+    // Input is ordered oldest-to-newest during restore; later records replace
+    // earlier duplicates while distinct fixtures remain separate.
+    latestByMatchId.set(matchId, { ...result, matchId });
+  }
+  return [...latestByMatchId.values()];
+}
+
 function reconcilePredictionsWithResults(results = resultHistory) {
   let resolvedCount = 0;
   for (const result of results) {
@@ -429,19 +441,19 @@ async function restorePersistentState() {
     }
 
     if (Array.isArray(results)) {
-      for (const row of [...results].reverse()) {
-        const result = {
-          matchId: row.match_id,
-          home: row.home,
-          away: row.away,
-          league: row.league || row.statistics?._modelMeta?.league || '',
-          homeScore: row.home_score,
-          awayScore: row.away_score,
-          status: row.status,
-          statistics: row.statistics || null,
-          events: Array.isArray(row.events) ? row.events : [],
-          finishedAt: row.finished_at
-        };
+      const restoredResults = [...results].reverse().map(row => ({
+        matchId: row.match_id,
+        home: row.home,
+        away: row.away,
+        league: row.league || row.statistics?._modelMeta?.league || '',
+        homeScore: row.home_score,
+        awayScore: row.away_score,
+        status: row.status,
+        statistics: row.statistics || null,
+        events: Array.isArray(row.events) ? row.events : [],
+        finishedAt: row.finished_at
+      }));
+      for (const result of dedupeResultsByMatchId(restoredResults)) {
         resultHistory.push(result);
         completed.set(result.matchId, result);
       }
@@ -6615,6 +6627,7 @@ module.exports = {
   halfTimeGoals,
   halfTimeStats,
   resolvePredictions,
+  dedupeResultsByMatchId,
   reconcilePredictionsWithResults,
   reconcileSnapshotResolutionMetadata,
   snapshotChunks,
