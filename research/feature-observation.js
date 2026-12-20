@@ -20,8 +20,14 @@ const CONTEXT_FEATURES = [
 ];
 
 function finiteMetric(value, key) {
-  if (value == null || value === '') return null;
-  const number = Number(value);
+  let number;
+  if (typeof value === 'number') {
+    number = value;
+  } else if (typeof value === 'string' && value.trim()) {
+    number = Number(value.trim());
+  } else {
+    return null;
+  }
   if (!Number.isFinite(number) || number < 0) return null;
   if (key.toLowerCase().includes('possession') && number > 100) return null;
   return number;
