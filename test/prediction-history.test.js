@@ -97,6 +97,12 @@ test('eski sonuç metadatası uzlaştırılır, iptal edilen maçlar puanlamaya 
     matchId: 'canceled-match',
     resolved: false
   };
+  const orphan = {
+    ...row,
+    id: 'legacy-outcome-without-result-row',
+    matchId: 'legacy-outcome-without-result-row',
+    resolved: false
+  };
   const incomplete = {
     id: 'legacy-outcome-without-resolution-time',
     matchId: 'legacy-outcome-without-resolution-time',
@@ -105,11 +111,11 @@ test('eski sonuç metadatası uzlaştırılır, iptal edilen maçlar puanlamaya 
     resolved: false,
     resolvedAt: null
   };
-  predictionHistory.push(row, canceled, incomplete);
+  predictionHistory.push(row, canceled, orphan, incomplete);
 
   const repaired = reconcileSnapshotResolutionMetadata(predictionHistory, [
-    { matchId: row.matchId, status: 'finished' },
-    { matchId: canceled.matchId, status: 'canceled' }
+    { matchId: row.matchId, status: 'finished', homeScore: 1, awayScore: 0 },
+    { matchId: canceled.matchId, status: 'canceled', homeScore: 1, awayScore: 0 }
   ]);
 
   assert.equal(repaired, 1);
@@ -118,6 +124,7 @@ test('eski sonuç metadatası uzlaştırılır, iptal edilen maçlar puanlamaya 
   assert.equal(row.goalsSoFar, 1);
   assert.equal(row.probability, 35);
   assert.equal(canceled.resolved, false);
+  assert.equal(orphan.resolved, false);
   assert.equal(incomplete.resolved, false);
   assert.equal(reconcileSnapshotResolutionMetadata(predictionHistory, [
     { matchId: row.matchId, status: 'finished' },
