@@ -300,3 +300,26 @@ test('bounds the response cache when match IDs rotate', async () => {
     global.fetch = originalFetch;
   }
 });
+
+test('fails closed when the private scraper API key is missing', async () => {
+  const originalFetch = global.fetch;
+  let called = false;
+  global.fetch = async () => {
+    called = true;
+    throw new Error('fetch should not run without credentials');
+  };
+
+  try {
+    const adapter = createFlashscoreAdapter({
+      baseUrl: 'https://scraper.example.test',
+      cacheMs: 0
+    });
+    await assert.rejects(
+      adapter.getStatistics('match-a'),
+      /FLASHSCORE_API_KEY is not configured/
+    );
+    assert.equal(called, false, 'request must not leave the process without credentials');
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
