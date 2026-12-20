@@ -347,6 +347,85 @@ test('canlı maçın mevcut skoru tahmin geçmişini erken çözümlemez', () =>
   }
 });
 
+test('gecikmeli devre arası kaydı geri yüklenince bitmiş maçın yarı tahminleri güvenle uzlaştırılır', () => {
+  const {
+    predictionHistory,
+    reconcilePredictionsWithResults,
+    createHalfTimeStateSnapshot,
+    restoreHalfTimeState,
+    halfTimeScores,
+    halfTimeStats,
+    halfTimeIdentity
+  } = require('../server');
+  const matchId = 'late-halftime-restore-after-finish';
+  const fixture = {
+    id: matchId,
+    home: 'Late Home FC',
+    away: 'Late Away FC',
+    league: 'Restore Regression'
+  };
+  const markets = [
+    'remaining_match',
+    'first_half_total',
+    'first_half_home',
+    'second_half_total',
+    'second_half_home'
+  ];
+  const rows = markets.map(predictionType => ({
+    id: matchId + ':' + predictionType,
+    matchId,
+    home: fixture.home,
+    away: fixture.away,
+    predictionType,
+    goalsSoFar: 0,
+    probability: 55,
+    outcome: null,
+    resolved: false,
+    createdAt: '2026-12-20T18:00:00.000Z'
+  }));
+  const result = {
+    matchId,
+    home: fixture.home,
+    away: fixture.away,
+    status: 'finished',
+    homeScore: 2,
+    awayScore: 1
+  };
+  const originalLength = predictionHistory.length;
+
+  try {
+    halfTimeScores.delete(matchId);
+    halfTimeStats.delete(matchId);
+    halfTimeIdentity.delete(matchId);
+    predictionHistory.push(...rows);
+
+    // FT is known, but no verified HT boundary exists yet.
+    reconcilePredictionsWithResults([result]);
+    assert.equal(rows[0].resolved, true);
+    assert.equal(rows[0].outcome, true);
+    for (const row of rows.slice(1)) {
+      assert.equal(row.resolved, false);
+      assert.equal(row.outcome, null);
+    }
+
+    // A delayed, identity-bound HT snapshot arrives from persistent storage.
+    const snapshot = createHalfTimeStateSnapshot(fixture, {}, 1, 0);
+    assert.ok(snapshot);
+    assert.equal(restoreHalfTimeState(snapshot), true);
+
+    reconcilePredictionsWithResults([result]);
+    assert.deepEqual(rows.map(row => row.outcome), [
+      true, true, true, true, true
+    ]);
+    assert.ok(rows.every(row => row.resolved === true));
+  } finally {
+    predictionHistory.splice(originalLength);
+    halfTimeScores.delete(matchId);
+    halfTimeStats.delete(matchId);
+    halfTimeIdentity.delete(matchId);
+  }
+});
+
 test('aynı maç kimliğinde takım eşleşmiyorsa bitmiş sonuç devre arası tahminlerini çözmez', () => {
   const {
     reconcilePredictionsWithResults,
