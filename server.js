@@ -4615,7 +4615,11 @@ function getValidatedHalfTimeState(fixture) {
     rawScore.total === rawScore.home + rawScore.away
       ? rawScore
       : null;
-  return { score, stats: halfTimeStats.get(fixture.id) || null };
+  const stats = halfTimeStats.get(fixture.id) || null;
+  // A remembered team identity alone is not a halftime boundary. Treat an
+  // empty score/stats entry as absent so callers cannot mistake it for state.
+  if (!score && !stats) return null;
+  return { score, stats };
 }
 
 function sameFixtureTeams(a, b) {
