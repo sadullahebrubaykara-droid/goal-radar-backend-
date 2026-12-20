@@ -253,6 +253,19 @@ async function persistSnapshotBatch(rows) {
   }
 }
 
+async function flushSnapshotBatchCollector(collector, persistBatch = persistSnapshotBatch) {
+  // Drain writes that started before collection, then repeatedly flush any
+  // updates queued while a batch is in flight. This prevents an older
+  // single-row upsert from overwriting a newer resolved snapshot.
+  while (true) {
+    await Promise.all([...snapshotWriteChains.values()]);
+    const rows = [...collector.values()];
+    collector.clear();
+    if (!rows.length) return;
+    await persistBatch(rows);
+  }
+}
+
 function persistSnapshot(row) {
   if (!supabaseConfigured()) return Promise.resolve();
   if (snapshotBatchCollector) {
@@ -376,10 +389,10 @@ async function restorePersistentState() {
     snapshotBatchCollector = reconciliationWrites;
     try {
       reconcilePredictionsWithResults(resultHistory);
+      await flushSnapshotBatchCollector(reconciliationWrites);
     } finally {
       snapshotBatchCollector = null;
     }
-    await persistSnapshotBatch([...reconciliationWrites.values()]);
     await Promise.all([...snapshotWriteChains.values()]);
 
     if (Array.isArray(devices)) {
@@ -6203,6 +6216,7 @@ module.exports = {
   resolvePredictions,
   reconcilePredictionsWithResults,
   snapshotChunks,
+  flushSnapshotBatchCollector,
   resolveHalfTimePredictions,
   totalGoals,
   finishMatch,
