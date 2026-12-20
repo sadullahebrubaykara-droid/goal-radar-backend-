@@ -228,3 +228,27 @@ test('kalıcı kuyruğa yazma başarısızsa persist false döner', async () => 
 
   assert.equal(await queue.persist({ matchId: 'm-persist-enqueue-error', homeScore: 0, awayScore: 1 }), false);
 });
+
+test('kalıcı kuyruk kabulü, claim hatası sonrası da başarılı kalır ve tekrar denenir', async () => {
+  const store = memoryStore();
+  const originalClaim = store.claimIfUnchanged;
+  let errors = 0;
+  const queue = createDurableResultQueue({
+    store,
+    now: () => '2026-12-20T10:00:00.000Z',
+    onError: () => { errors += 1; },
+    writeResult: async () => {}
+  });
+  store.claimIfUnchanged = async () => { throw new Error('temporary claim timeout'); };
+
+  const accepted = await queue.persist({ matchId: 'm-persist-claim-error', homeScore: 2, awayScore: 1 });
+
+  assert.equal(accepted, true);
+  assert.equal(store.rows.size, 1);
+  assert.equal(errors, 1);
+
+  store.claimIfUnchanged = originalClaim;
+  const retry = await queue.flush();
+  assert.equal(retry.succeeded, 1);
+  assert.equal(store.rows.size, 0);
+});
