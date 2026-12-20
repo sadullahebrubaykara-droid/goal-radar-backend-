@@ -109,6 +109,23 @@ Report, separately by market and probability band:
 
 Do not claim a target accuracy such as 90% unless it is independently demonstrated on a sufficiently large untouched test set.
 
+## Shadow baseline prototype status (2026-12-20)
+
+A standalone research module now exists at `historical-baseline.js`. It is not imported by the production server and cannot affect live predictions.
+
+The prototype:
+- Uses the same prediction market only; it does not mix first-half, second-half, or remaining-match outcomes.
+- Requires an explicit forecast `asOf` timestamp and excludes observations whose forecast or resolution occurred at/after that time.
+- Excludes the target match from its own reference sample.
+- Deduplicates repeated snapshots to one observation per match and context, choosing the observation closest to the queried minute.
+- Falls back from league + minute bucket + score difference to broader minute/market groups.
+- Applies a caller-supplied shrinkage strength and minimum distinct-match count; neither parameter has an unvalidated default.
+- Returns no probability when the chosen sample does not meet the caller's minimum.
+
+The current archive has only 18 distinct matches with first-half resolved forecasts, 22 with second-half resolved forecasts, and 27 with remaining-match resolved forecasts. The module is therefore a logic prototype, not evidence of predictive performance. It must be evaluated with chronological, match-disjoint splits before any threshold is selected.
+
+CI run 479 passed JavaScript syntax checks and the complete backend test suite. Production smoke was skipped because this is a research-only branch.
+
 ## Data collection prerequisite
 
 The current historical data cannot reconstruct old in-play feature states. Starting with a future capture window, persist the live statistics already fetched by the backend alongside each forecast (or in a linked observation table). Reuse existing provider responses; do not add provider calls or increase API spend just for research.
