@@ -1,0 +1,139 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  estimateHistoricalGoalProbability,
+  minuteBucket,
+  parseScoreDiff
+} = require('../historical-baseline');
+
+const AS_OF = '2026-12-20T15:00:00.000Z';
+
+function observation(matchId, outcome, overrides = {}) {
+  return {
+    matchId,
+    predictionType: 'first_half_total',
+    minute: 30,
+    addedMinute: 0,
+    score: '1-0',
+    league: 'Test League',
+    outcome,
+    resolved: true,
+    createdAt: '2026-12-20T10:00:00.000Z',
+    resolvedAt: '2026-12-20T12:00:00.000Z',
+    ...overrides
+  };
+}
+
+test('historical baseline uses independent matches and returns a shrunken probability', () => {
+  const rows = [
+    observation('m1', true),
+    observation('m2', true),
+    observation('m3', false),
+    observation('m4', true),
+    observation('m4', false, { minute: 31, createdAt: '2026-12-20T10:01:00.000Z' })
+  ];
+
+  const result = estimateHistoricalGoalProbability({
+    observations: rows,
+    query: {
+      matchId: 'target',
+      predictionType: 'first_half_total',
+      minute: 32,
+      score: '1-0',
+      league: 'Test League',
+      asOf: AS_OF
+    },
+    minDistinctMatches: 4,
+    priorStrength: 0
+  });
+
+  assert.equal(result.available, true);
+  assert.equal(result.sampleCount, 4);
+  assert.equal(result.distinctMatchCount, 4);
+  assert.equal(result.successes, 3);
+  assert.equal(result.probability, 75);
+  assert.equal(result.specificity, 'league_minute_score');
+});
+
+test('future outcomes and the target match are excluded to prevent leakage', () => {
+  const rows = [
+    observation('m1', true),
+    observation('m2', true, { resolvedAt: '2026-12-20T16:00:00.000Z' }),
+    observation('target', false)
+  ];
+
+  const result = estimateHistoricalGoalProbability({
+    observations: rows,
+    query: {
+      matchId: 'target',
+      predictionType: 'first_half_total',
+      minute: 30,
+      score: '1-0',
+      league: 'Test League',
+      asOf: AS_OF
+    },
+    minDistinctMatches: 2
+  });
+
+  assert.equal(result.available, false);
+  assert.equal(result.probability, null);
+  assert.equal(result.sampleCount, 1);
+});
+
+test('legacy outcome plus resolved timestamp is accepted even if the stale flag is false', () => {
+  const rows = [
+    observation('m1', true, { resolved: false }),
+    observation('m2', false, { resolved: false })
+  ];
+
+  const result = estimateHistoricalGoalProbability({
+    observations: rows,
+    query: {
+      matchId: 'target',
+      predictionType: 'first_half_total',
+      minute: 30,
+      score: '1-0',
+      league: 'Test League',
+      asOf: AS_OF
+    },
+    minDistinctMatches: 2,
+    priorStrength: 0
+  });
+
+  assert.equal(result.available, true);
+  assert.equal(result.sampleCount, 2);
+  assert.equal(result.probability, 50);
+});
+
+test('sparse history never publishes a percentage', () => {
+  const result = estimateHistoricalGoalProbability({
+    observations: [observation('m1', true), observation('m2', false)],
+    query: {
+      matchId: 'target',
+      predictionType: 'first_half_total',
+      minute: 30,
+      score: '1-0',
+      league: 'Test League',
+      asOf: AS_OF
+    },
+    minDistinctMatches: 25
+  });
+
+  assert.equal(result.available, false);
+  assert.equal(result.probability, null);
+  assert.match(result.reason, /örneklemi yetersiz/);
+});
+
+test('asOf is mandatory and utility parsers preserve score and stoppage buckets', () => {
+  const missingTime = estimateHistoricalGoalProbability({
+    observations: [observation('m1', true)],
+    query: { predictionType: 'first_half_total', minute: 30, score: '1-0' }
+  });
+  assert.equal(missingTime.available, false);
+  assert.match(missingTime.reason, /asOf/);
+  assert.equal(minuteBucket(45, 2), 9);
+  assert.equal(parseScoreDiff('2-1'), 1);
+  assert.equal(parseScoreDiff({ homeScore: 0, awayScore: 2 }), -2);
+});
