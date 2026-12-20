@@ -66,6 +66,25 @@ test('same match repeated in one minute and score context is one evaluation targ
   assert.equal(result.distinctTargetMatches, 2);
 });
 
+test('unreconciled outcome rows are excluded from evaluation targets', () => {
+  const observations = [
+    row('legacy-unresolved', true, '2026-12-01T08:00:00Z', '2026-12-01T09:00:00Z', {
+      resolved: false
+    }),
+    row('verified-finished', false, '2026-12-01T08:00:00Z', '2026-12-01T09:00:00Z', {
+      resolved: true
+    })
+  ];
+  const result = walkForwardHistoricalBacktest({
+    observations,
+    results: [],
+    minDistinctMatches: 1,
+    priorStrength: 0
+  });
+  assert.equal(result.targetObservationCount, 1);
+  assert.equal(result.distinctTargetMatches, 1);
+});
+
 test('backtest refuses to run without explicit validation parameters', () => {
   const result = walkForwardHistoricalBacktest({ observations: [], results: [] });
   assert.equal(result.available, false);
