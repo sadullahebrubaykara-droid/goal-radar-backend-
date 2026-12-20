@@ -5547,6 +5547,13 @@ app.get('/health', (req, res) => {
       goal_api_stats_calls_today: goalApiStatsCalls
     },
     persistence: persistenceMode(),
+    live_observation_persistence: {
+      pending: liveObservationWriter.pendingCount,
+      capacity: liveObservationWriter.pendingCapacity,
+      rejected: liveObservationWriter.rejectedPendingCount,
+      recovered: liveObservationWriter.recoveredCount,
+      scope: 'process_memory_only_not_durable_across_restart'
+    },
     snapshot_persistence: {
       successful_writes: providerStatus.snapshotWrites,
       failed_writes: providerStatus.snapshotWriteErrors,
@@ -6845,12 +6852,13 @@ const gracefulShutdown = createGracefulShutdown({
     await liveObservationWriter.waitForIdle();
   },
   flushPendingWrites: async () => {
+    await liveObservationWriter.flushPending(50);
     await flushPendingSnapshotRecovery();
     await Promise.allSettled([...snapshotWriteChains.values()]);
   },
   getPendingCount: () =>
     snapshotRecoveryQueue.stats().pending + snapshotWriteChains.size +
-    liveObservationWriter.inFlightCount
+    liveObservationWriter.inFlightCount + liveObservationWriter.pendingCount
 });
 
 async function handleShutdown(signal) {
