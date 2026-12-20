@@ -28,6 +28,7 @@ test('walk-forward backtest only uses earlier resolved matches and excludes targ
   ];
 
   const result = walkForwardHistoricalBacktest({
+    excludedMatchIds: new Set(),
     observations,
     minDistinctMatches: 2,
     priorStrength: 0
@@ -55,6 +56,7 @@ test('same match repeated in one minute and score context is one evaluation targ
   ];
 
   const result = walkForwardHistoricalBacktest({
+    excludedMatchIds: new Set(),
     observations,
     minDistinctMatches: 5,
     priorStrength: 10
@@ -65,7 +67,7 @@ test('same match repeated in one minute and score context is one evaluation targ
 });
 
 test('backtest refuses to run without explicit validation parameters', () => {
-  const result = walkForwardHistoricalBacktest({ observations: [] });
+  const result = walkForwardHistoricalBacktest({ observations: [], excludedMatchIds: new Set() });
   assert.equal(result.available, false);
   assert.match(result.reason, /parametreleri gerekli/);
 });
@@ -83,6 +85,7 @@ test('headline metrics give each distinct match equal weight across minute bucke
   ];
 
   const result = walkForwardHistoricalBacktest({
+    excludedMatchIds: new Set(),
     observations,
     minDistinctMatches: 1,
     priorStrength: 0
@@ -110,6 +113,7 @@ test('clustered proper scores average snapshot losses within each match before m
     row('target-b', false, '2026-12-01T10:00:00Z', '2026-12-01T12:00:00Z', { minute: 30 })
   ];
   const result = walkForwardHistoricalBacktest({
+    excludedMatchIds: new Set(),
     observations,
     minDistinctMatches: 1,
     priorStrength: 0
@@ -138,6 +142,7 @@ test('backtest deduplication ranks observations using full stoppage-time minute'
     })
   ];
   const result = walkForwardHistoricalBacktest({
+    excludedMatchIds: new Set(),
     observations,
     minDistinctMatches: 1,
     priorStrength: 0
@@ -147,4 +152,20 @@ test('backtest deduplication ranks observations using full stoppage-time minute'
   assert.equal(market.forecastCount, 1);
   assert.equal(market.distinctMatches, 1);
   assert.equal(market.observedRate, 1);
+});
+
+
+test('walk-forward excludes canceled matches even when snapshots are marked resolved', () => {
+  const observations = [
+    row('canceled-match', true, '2026-12-01T08:00:00Z', '2026-12-01T09:00:00Z'),
+    row('finished-match', false, '2026-12-01T08:00:00Z', '2026-12-01T09:00:00Z')
+  ];
+  const result = walkForwardHistoricalBacktest({
+    observations,
+    excludedMatchIds: new Set(['canceled-match']),
+    minDistinctMatches: 1,
+    priorStrength: 0
+  });
+  assert.equal(result.targetObservationCount, 1);
+  assert.equal(result.distinctTargetMatches, 1);
 });
