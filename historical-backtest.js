@@ -106,14 +106,17 @@ function summarize(items) {
 function walkForwardHistoricalBacktest({
   observations,
   minDistinctMatches,
-  priorStrength
+  priorStrength,
+  excludedMatchIds
 } = {}) {
-  if (!Array.isArray(observations) || minDistinctMatches == null || priorStrength == null) {
-    return { available: false, reason: 'Gözlem listesi ve doğrulama parametreleri gerekli.', markets: [] };
+  if (!Array.isArray(observations) || minDistinctMatches == null || priorStrength == null ||
+      !(excludedMatchIds instanceof Set)) {
+    return { available: false, reason: 'Gözlem listesi, doğrulama parametreleri ve excludedMatchIds kümesi gerekli.', markets: [] };
   }
+  const excluded = new Set([...excludedMatchIds].map(String));
 
   const targets = dedupeEvaluationTargets(observations.filter(row =>
-    row && typeof row.outcome === 'boolean' &&
+    row && !excluded.has(String(row.matchId)) && typeof row.outcome === 'boolean' &&
     row.matchId != null &&
     validTimestamp(row.createdAt) != null &&
     validTimestamp(row.resolvedAt) != null &&
@@ -128,6 +131,7 @@ function walkForwardHistoricalBacktest({
   for (const target of targets) {
     const estimate = estimateHistoricalGoalProbability({
       observations,
+      excludedMatchIds: excluded,
       query: {
         matchId: target.matchId,
         predictionType: target.predictionType,
