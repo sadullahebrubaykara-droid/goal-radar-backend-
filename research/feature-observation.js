@@ -50,16 +50,33 @@ function buildFeatureProvenance(features = {}, sources = []) {
       provenance[key] = null;
       continue;
     }
-    const match = sources.find(source => {
+    // A merged value may be present in multiple providers. Prefer a fresh
+    // exact-value source, then the youngest known stats age; preserve input
+    // order only as the final tie-breaker (normally primary-provider priority).
+    const matches = sources.filter(source => {
       const sourceValue = finiteMetric(source?.features?.[key], key);
       return sourceValue != null && sourceValue === finalValue;
     });
+    matches.sort((a, b) => {
+      const staleOrder = Number(a?.stale === true) - Number(b?.stale === true);
+      if (staleOrder !== 0) return staleOrder;
+      const ageA = Number.isFinite(Number(a?.statsAgeMs)) && Number(a.statsAgeMs) >= 0
+        ? Number(a.statsAgeMs) : Infinity;
+      const ageB = Number.isFinite(Number(b?.statsAgeMs)) && Number(b.statsAgeMs) >= 0
+        ? Number(b.statsAgeMs) : Infinity;
+      return ageA - ageB;
+    });
+    const match = matches[0];
+    const updatedAt = typeof match?.updatedAt === 'string' &&
+      Number.isFinite(Date.parse(match.updatedAt))
+      ? new Date(Date.parse(match.updatedAt)).toISOString() : null;
+    const statsAgeMs = Number.isFinite(Number(match?.statsAgeMs)) && Number(match.statsAgeMs) >= 0
+      ? Number(match.statsAgeMs) : null;
     provenance[key] = match ? {
       provider: typeof match.provider === 'string' ? match.provider : null,
-      updatedAt: typeof match.updatedAt === 'string' ? match.updatedAt : null,
+      updatedAt,
       stale: match.stale === true,
-      statsAgeMs: Number.isFinite(Number(match.statsAgeMs))
-        ? Number(match.statsAgeMs) : null
+      statsAgeMs
     } : null;
   }
   return provenance;
