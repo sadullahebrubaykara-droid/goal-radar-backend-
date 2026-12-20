@@ -1435,6 +1435,18 @@ test('devre arası skor ve istatistik anlık görüntüsü yeniden başlatma iç
     score: '{"home":2,"away":1,"total":3,"stats":[]}'
   }), false);
   assert.equal(halfTimeScores.has('array-stats-halftime'), false);
+  assert.equal(restoreHalfTimeState({
+    ...saved,
+    matchId: 'fractional-score-halftime',
+    score: '{"home":1.5,"away":0,"total":1.5,"stats":{}}'
+  }), false);
+  assert.equal(halfTimeScores.has('fractional-score-halftime'), false);
+
+  assert.equal(restoreHalfTimeState({
+    ...saved,
+    score: JSON.stringify({ home: 2, away: 1, total: 3, stats: null })
+  }), true);
+  assert.equal(halfTimeStats.has(fixture.id), false);
 
   halfTimeScores.delete(fixture.id);
   halfTimeStats.delete(fixture.id);
