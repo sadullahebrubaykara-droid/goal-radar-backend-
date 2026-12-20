@@ -3397,7 +3397,7 @@ async function analyze(m, live) {
       const calibratedProbability = calibratedMarkets?.[side]?.olur;
       const displayedProbability = displayedMarkets?.[side]?.olur;
       trace[side] = {
-        rawProbability: Number.isFinite(Number(rawProbability)) ? Number(rawProbability) : null,
+        rawProbability: rawProbability != null && Number.isFinite(Number(rawProbability)) ? Number(rawProbability) : null,
         calibratedProbability: calibratedMarkets?.[side]?.available && Number.isFinite(Number(calibratedProbability))
           ? Number(calibratedProbability) : null,
         displayedProbability: displayedMarkets?.[side]?.available && Number.isFinite(Number(displayedProbability))
