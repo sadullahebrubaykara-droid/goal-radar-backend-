@@ -1203,7 +1203,8 @@ function currentHalf(m, live) {
   // applyEstimatedClock may already flatten a malformed 44+17 clock to
   // minute 61. A stale first-half period must not override that normalized
   // minute on the analysis path.
-  const clearlyCarriedPastHalf = minute >= 46 ||
+  const clearlyCarriedPastHalf =
+    (minute >= 46 && m.clockEstimated === true) ||
     (minute < 46 && elapsedMinute >= 60);
 
   if (
