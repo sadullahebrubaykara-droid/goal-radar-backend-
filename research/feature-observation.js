@@ -40,6 +40,30 @@ function cleanFeatures(input = {}) {
   return output;
 }
 
+function buildFeatureProvenance(features = {}, sources = []) {
+  const keys = [...BASE_FEATURES, ...SIDE_FEATURES, ...CONTEXT_FEATURES];
+  const provenance = {};
+  for (const key of keys) {
+    const finalValue = finiteMetric(features[key], key);
+    if (finalValue == null) {
+      provenance[key] = null;
+      continue;
+    }
+    const match = sources.find(source => {
+      const sourceValue = finiteMetric(source?.features?.[key], key);
+      return sourceValue != null && sourceValue === finalValue;
+    });
+    provenance[key] = match ? {
+      provider: typeof match.provider === 'string' ? match.provider : null,
+      updatedAt: typeof match.updatedAt === 'string' ? match.updatedAt : null,
+      stale: match.stale === true,
+      statsAgeMs: Number.isFinite(Number(match.statsAgeMs))
+        ? Number(match.statsAgeMs) : null
+    } : null;
+  }
+  return provenance;
+}
+
 function buildFeatureObservation(input) {
   const match = input?.match || {};
   const period = Number(input?.period);
@@ -59,7 +83,7 @@ function buildFeatureObservation(input) {
     return { available: false, reason: 'Unverified match clock, period, score, or capture timestamp.' };
   }
 
-  const features = cleanFeatures(input.features);
+  const features = cleanFeatures(input.features);\n  const provenance = buildFeatureProvenance(features, input.featureSources);
   const availableBaseFeatures = BASE_FEATURES.filter(key => features[key] != null);
   const sources = Array.isArray(input.sources) ? input.sources.map(source => ({
     provider: typeof source?.provider === 'string' ? source.provider : null,
