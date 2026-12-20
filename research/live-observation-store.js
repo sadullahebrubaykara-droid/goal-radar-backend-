@@ -47,4 +47,71 @@ async function persistLiveObservation({ rpc, observationKey, observation } = {})
   };
 }
 
-module.exports = { persistLiveObservation };
+/**
+ * Per-process deduplicating writer. Successful hashes are cached only in
+ * memory; after a restart the database RPC safely acknowledges the same hash.
+ * Failed writes are never cached and therefore remain eligible for retry.
+ */
+function createLiveObservationWriter({ rpc, maxKeys = 5000 } = {}) {
+  if (typeof rpc !== 'function') {
+    throw new TypeError('A Supabase RPC transport function is required.');
+  }
+  if (!Number.isSafeInteger(maxKeys) || maxKeys < 1) {
+    throw new TypeError('maxKeys must be a positive safe integer.');
+  }
+
+  const persistedHashes = new Map();
+  const inFlight = new Map();
+
+  async function persist(input = {}) {
+    const envelope = buildObservationEnvelope(input.observationKey, input.observation);
+    if (!envelope.available) return envelope;
+
+    if (persistedHashes.get(envelope.observationKey) === envelope.payloadHash) {
+      return {
+        available: true,
+        persisted: false,
+        skipped: true,
+        reason: 'unchanged_payload',
+        payloadHash: envelope.payloadHash
+      };
+    }
+
+    const active = inFlight.get(envelope.observationKey);
+    if (active) {
+      if (active.payloadHash === envelope.payloadHash) return active.promise;
+      await active.promise.catch(() => {});
+      return persist(input);
+    }
+
+    const promise = persistLiveObservation({
+      rpc,
+      observationKey: envelope.observationKey,
+      observation: input.observation
+    }).then(result => {
+      persistedHashes.delete(envelope.observationKey);
+      persistedHashes.set(envelope.observationKey, envelope.payloadHash);
+      while (persistedHashes.size > maxKeys) {
+        persistedHashes.delete(persistedHashes.keys().next().value);
+      }
+      return result;
+    }).finally(() => {
+      const current = inFlight.get(envelope.observationKey);
+      if (current?.promise === promise) inFlight.delete(envelope.observationKey);
+    });
+
+    inFlight.set(envelope.observationKey, {
+      payloadHash: envelope.payloadHash,
+      promise
+    });
+    return promise;
+  }
+
+  return {
+    persist,
+    get cachedKeyCount() { return persistedHashes.size; },
+    get inFlightCount() { return inFlight.size; }
+  };
+}
+
+module.exports = { persistLiveObservation, createLiveObservationWriter };
