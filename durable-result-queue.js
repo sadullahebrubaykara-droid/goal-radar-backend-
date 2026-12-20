@@ -35,8 +35,7 @@ function createDurableResultQueue({
       next_attempt_at: timestamp,
       last_error: null,
       updated_at: timestamp,
-      revision: randomUUID(),
-      lease_until: null
+      revision: randomUUID()
     });
     return true;
   }
