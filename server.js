@@ -1200,7 +1200,11 @@ function currentHalf(m, live) {
   const elapsedMinute = Number.isFinite(minute) && Number.isFinite(addedMinute)
     ? minute + Math.max(0, addedMinute)
     : minute;
-  const clearlyCarriedPastHalf = minute < 46 && elapsedMinute >= 60;
+  // applyEstimatedClock may already flatten a malformed 44+17 clock to
+  // minute 61. A stale first-half period must not override that normalized
+  // minute on the analysis path.
+  const clearlyCarriedPastHalf = minute >= 46 ||
+    (minute < 46 && elapsedMinute >= 60);
 
   if (
     p.includes('first') ||
