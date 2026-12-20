@@ -1,5 +1,7 @@
 'use strict';
 
+const { createHash } = require('node:crypto');
+
 const FEATURE_SCHEMA_VERSION = 'live-features-v1';
 const BASE_FEATURES = [
   'xg', 'shotsOnTarget', 'shots', 'dangerousAttacks', 'attacks', 'possession'
@@ -103,6 +105,38 @@ function buildForecastTrace(input = {}) {
   return trace;
 }
 
+
+function stableJson(value) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return '[' + value.map(stableJson).join(',') + ']';
+  const keys = Object.keys(value).sort();
+  return '{' + keys.map(key =>
+    JSON.stringify(key) + ':' + stableJson(value[key])
+  ).join(',') + '}';
+}
+
+function buildObservationEnvelope(observationKey, observation) {
+  if (typeof observationKey !== 'string' || !observationKey.trim() ||
+      !observation || typeof observation !== 'object' || Array.isArray(observation)) {
+    return { available: false, reason: 'Observation key and object payload are required.' };
+  }
+
+  // Capture time records first observation, not a semantic feature revision.
+  // Excluding it makes retries of unchanged data idempotent across polling cycles.
+  const { capturedAt, ...revisionContent } = observation;
+  const canonicalPayload = stableJson(revisionContent);
+  const payloadHash = createHash('sha256').update(canonicalPayload).digest('hex');
+
+  return {
+    available: true,
+    observationKey,
+    payloadHash,
+    capturedAt: typeof capturedAt === 'string' ? capturedAt : null,
+    revisionContent,
+    canonicalPayload
+  };
+}
+
 function buildFeatureObservation(input = {}) {
   const match = input.match || {};
   const requiredInteger = value => {
@@ -190,5 +224,7 @@ module.exports = {
   BASE_FEATURES,
   buildFeatureObservation,
   buildFeatureProvenance,
-  buildForecastTrace
+  buildForecastTrace,
+  buildObservationEnvelope,
+  stableJson
 };
