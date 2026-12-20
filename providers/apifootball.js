@@ -113,6 +113,11 @@ function createApiFootballAdapter(options = {}) {
   const timeoutMs = Math.max(1000, Number(options.timeoutMs || 10000));
   const cacheMs = Math.max(0, Number(options.cacheMs ?? 15000));
   const cache = new Map();
+  const requestTimestamps = [];
+  let requestDay = new Date().toISOString().slice(0, 10);
+  let requestsToday = 0;
+  const maxRequestsPerDay = Math.min(100, Math.max(1, Number(options.maxRequestsPerDay || 90)));
+  const maxRequestsPerMinute = Math.min(10, Math.max(1, Number(options.maxRequestsPerMinute || 9)));
 
   async function get(path, params = {}) {
     if (!apiKey) throw new Error('APIFOOTBALL_API_KEY is not configured');
@@ -124,6 +129,16 @@ function createApiFootballAdapter(options = {}) {
     const cached = cache.get(cacheKey);
     if (cached && Date.now() - cached.at < cacheMs) return cached.payload;
     if (cached) cache.delete(cacheKey);
+
+    // Keep a safety margin below the provider's published free-plan limits.
+    const now = Date.now();
+    const today = new Date(now).toISOString().slice(0, 10);
+    if (today !== requestDay) { requestDay = today; requestsToday = 0; }
+    while (requestTimestamps.length && now - requestTimestamps[0] >= 60000) requestTimestamps.shift();
+    if (requestsToday >= maxRequestsPerDay) throw new Error('API-Football local daily safety limit reached');
+    if (requestTimestamps.length >= maxRequestsPerMinute) throw new Error('API-Football local per-minute safety limit reached');
+    requestsToday += 1;
+    requestTimestamps.push(now);
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
