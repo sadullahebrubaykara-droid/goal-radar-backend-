@@ -66,6 +66,30 @@ test('marks stale observations and rejects out-of-range metrics', () => {
   assert.equal(result.features.xg, null);
 });
 
+test('source-level staleness is retained without mutating the supplied feature vector', () => {
+  const input = validInput();
+  const originalFeatures = structuredClone(input.features);
+  input.featureSources = [{
+    provider: 'sportapi',
+    updatedAt: '2026-12-20T09:58:00.000Z',
+    stale: true,
+    statsAgeMs: 120000,
+    features: { xg: input.features.xg }
+  }];
+  input.sources = [{
+    provider: 'sportapi',
+    updatedAt: '2026-12-20T09:58:00.000Z',
+    stale: true
+  }];
+
+  const result = buildFeatureObservation(input);
+  assert.equal(result.available, true);
+  assert.equal(result.observation.isStale, true);
+  assert.equal(result.observation.featureProvenance.xg.provider, 'sportapi');
+  assert.equal(result.observation.featureProvenance.xg.stale, true);
+  assert.deepEqual(input.features, originalFeatures);
+});
+
 test('deduplication key is stable within the same five-minute score bucket', () => {
   const first = buildFeatureObservation(validInput());
   const secondInput = validInput();
