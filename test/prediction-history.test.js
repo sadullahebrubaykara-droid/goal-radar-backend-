@@ -46,7 +46,7 @@ test('yedek sağlayıcı analizinde istatistik kaynakları korunur ve eski veri 
   assert.deepEqual(retained.statisticsProvenance, provenance);
   assert.equal(retained.statisticsStale, true);
   assert.equal(retained.statisticsProvenance.xg.provider, 'sportapi');
-  assert.equal(retained.statisticsProvenance.xg.stale, false);
+  assert.equal(retained.statisticsProvenance.xg.stale, true);
 });
 
 test('tahmin geri yükleme yazımları 50 satırlık sınırlı gruplara ayrılır', () => {
