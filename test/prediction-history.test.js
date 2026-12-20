@@ -158,6 +158,24 @@ test('eski sonuç metadatası uzlaştırılır, iptal edilen maçlar puanlamaya 
     resolved: false,
     resolvedAt: null
   };
+  const mismatchedHalfOutcome = {
+    ...row,
+    id: 'legacy-mismatched-half-outcome',
+    matchId: 'legacy-mismatched-half-outcome',
+    outcome: true,
+    resolved: false
+  };
+  const mismatchedRemainingOutcome = {
+    ...row,
+    id: 'legacy-mismatched-remaining-outcome',
+    matchId: 'legacy-mismatched-remaining-outcome',
+    predictionType: 'remaining_match',
+    goalsSoFar: 0,
+    outcome: true,
+    resolved: false
+  };
+  halfTimeScores.set(mismatchedHalfOutcome.matchId, { home: 0, away: 0, total: 0 });
+  halfTimeIdentity.set(mismatchedHalfOutcome.matchId, { home: 'evsahibi', away: 'deplasman' });
   const fractionalScore = {
     ...row,
     id: 'legacy-fractional-final-score',
@@ -170,10 +188,15 @@ test('eski sonuç metadatası uzlaştırılır, iptal edilen maçlar puanlamaya 
     matchId: 'legacy-missing-final-score',
     resolved: false
   };
-  predictionHistory.push(row, missingHalftime, canceled, orphan, incomplete, fractionalScore, missingScore);
+  predictionHistory.push(
+    row, missingHalftime, canceled, orphan, incomplete,
+    mismatchedHalfOutcome, mismatchedRemainingOutcome, fractionalScore, missingScore
+  );
 
   const repaired = reconcileSnapshotResolutionMetadata(predictionHistory, [
     { matchId: row.matchId, home: 'Ev Sahibi', away: 'Deplasman', status: 'finished', homeScore: 1, awayScore: 0 },
+    { matchId: mismatchedHalfOutcome.matchId, home: 'Ev Sahibi', away: 'Deplasman', status: 'finished', homeScore: 1, awayScore: 0 },
+    { matchId: mismatchedRemainingOutcome.matchId, status: 'finished', homeScore: 0, awayScore: 0 },
     { matchId: missingHalftime.matchId, status: 'finished', homeScore: 2, awayScore: 1 },
     { matchId: canceled.matchId, status: 'canceled', homeScore: 1, awayScore: 0 },
     { matchId: fractionalScore.matchId, status: 'finished', homeScore: 1.5, awayScore: 0 },
@@ -186,6 +209,8 @@ test('eski sonuç metadatası uzlaştırılır, iptal edilen maçlar puanlamaya 
   assert.equal(row.goalsSoFar, 1);
   assert.equal(row.probability, 35);
   assert.equal(missingHalftime.resolved, false);
+  assert.equal(mismatchedHalfOutcome.resolved, false);
+  assert.equal(mismatchedRemainingOutcome.resolved, false);
   assert.equal(canceled.resolved, false);
   assert.equal(orphan.resolved, false);
   assert.equal(incomplete.resolved, false);
