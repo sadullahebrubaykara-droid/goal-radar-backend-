@@ -182,6 +182,7 @@ function createFlashscoreAdapter(options = {}) {
 
   async function get(path, params = {}) {
     if (!baseUrl) throw new Error('FLASHSCORE_BASE_URL is not configured');
+    if (!apiKey) throw new Error('FLASHSCORE_API_KEY is not configured');
     const url = new URL(path, `${baseUrl}/`);
     for (const [key, value] of Object.entries(params)) {
       if (value !== undefined && value !== null && value !== '') {
