@@ -1010,12 +1010,18 @@ test('44+17 gibi taşınmış canlı saat ikinci yarı görünümüne ilerletili
   assert.equal(advanced.minute, 62);
   assert.equal(advanced.addedMinute, 0);
 
-  const explicitFirstHalf = applyEstimatedClock({
+  const staleFirstHalfStatus = applyEstimatedClock({
     ...base,
     status: 'first_half'
   }, Date.parse('2026-12-20T12:00:00.000Z'));
-  assert.equal(explicitFirstHalf.minute, 44);
-  assert.equal(explicitFirstHalf.addedMinute, 17);
+  assert.equal(staleFirstHalfStatus.minute, 61);
+  assert.equal(staleFirstHalfStatus.addedMinute, 0);
+
+  const normalFirstHalfStoppage = applyEstimatedClock({
+    live: true, status: 'first_half', minute: 45, addedMinute: 3
+  });
+  assert.equal(normalFirstHalfStoppage.minute, 45);
+  assert.equal(normalFirstHalfStoppage.addedMinute, 3);
 });
 
 test('uzatma saati ikinci yarıyı doğru ayırt eder ve normal 45+ uzatmasını korur', () => {
@@ -1024,7 +1030,7 @@ test('uzatma saati ikinci yarıyı doğru ayırt eder ve normal 45+ uzatmasını
   assert.equal(currentHalf({ minute: 45, addedMinute: 6, status: 'live' }, null), 1);
   assert.equal(currentHalf({ minute: 44, addedMinute: 17, status: 'first_half' }, null), 2);
   assert.equal(currentHalf({ minute: 46, addedMinute: 0, status: 'live' }, null), 2);
-  // Explicit provider period remains authoritative over a malformed clock.
+  // A stale first-half label cannot override a clock carried beyond 60.
   assert.equal(currentHalf({ minute: 44, addedMinute: 17, status: 'first_half' }, null), 2);
 });
 
