@@ -19,7 +19,8 @@ function dedupeEvaluationTargets(rows) {
     if (bucket == null || scoreDiff == null) continue;
     const key = [row.matchId, row.predictionType, bucket, scoreDiff].join('|');
     const center = bucket * 5 + 2.5;
-    const distance = Math.abs(Number(row.minute) - center);
+    const elapsedMinute = Number(row.minute) + Number(row.addedMinute ?? 0);
+    const distance = Math.abs(elapsedMinute - center);
     const createdAt = validTimestamp(row.createdAt) ?? Infinity;
     const previous = chosen.get(key);
     if (!previous || distance < previous.distance ||
