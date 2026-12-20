@@ -139,3 +139,25 @@ test('asOf is mandatory and utility parsers preserve score and stoppage buckets'
   assert.equal(parseScoreDiff('2-1'), 1);
   assert.equal(parseScoreDiff({ homeScore: 0, awayScore: 2 }), -2);
 });
+
+test('historical baseline rejects boolean and whitespace numeric coercion', () => {
+  assert.equal(minuteBucket(true, 0), null);
+  assert.equal(minuteBucket('   ', 0), null);
+  assert.equal(parseScoreDiff({ homeScore: true, awayScore: 0 }), null);
+  assert.equal(parseScoreDiff({ homeScore: ' ', awayScore: 0 }), null);
+
+  const result = estimateHistoricalGoalProbability({
+    observations: [observation('m1', true)],
+    query: {
+      matchId: 'target',
+      predictionType: 'first_half_total',
+      minute: true,
+      score: '1-0',
+      asOf: AS_OF
+    },
+    minDistinctMatches: 1,
+    priorStrength: 0
+  });
+  assert.equal(result.available, false);
+  assert.equal(result.probability, null);
+});
