@@ -170,6 +170,12 @@ test('asOf is mandatory and utility parsers preserve score and stoppage buckets'
   assert.equal(parseScoreDiff({ homeScore: 0, awayScore: 2 }), -2);
 });
 
+test('historical score parser rejects integers outside the safe range', () => {
+  assert.equal(parseScoreDiff('9007199254740992-0'), null);
+  assert.equal(parseScoreDiff({ homeScore: Number.MAX_SAFE_INTEGER + 1, awayScore: 0 }), null);
+  assert.equal(parseScoreDiff('9007199254740991-0'), 9007199254740991);
+});
+
 test('historical baseline rejects boolean and whitespace numeric coercion', () => {
   assert.equal(minuteBucket(true, 0), null);
   assert.equal(minuteBucket('   ', 0), null);
