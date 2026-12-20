@@ -576,9 +576,13 @@ function normalizeMatchEvents(events, match = {}) {
       event.minute, event.elapsed, event.elapsed_time, event.elapsedTime,
       clock.minute, clock.elapsed, null
     );
-    const added = pick(event.added, event.added_time, event.addedTime,
+    const rawAdded = pick(event.added, event.added_time, event.addedTime,
       event.minute_added, event.minuteAdded,
       clock.added, clock.injury_time, null);
+    // PitchAPI sends minute_added: 0 for ordinary minutes. Keep the raw
+    // provider field, but do not render a misleading "+0" stoppage label.
+    const added = rawAdded != null && Number(rawAdded) > 0
+      ? rawAdded : null;
 
     return {
       ...event,
