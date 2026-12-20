@@ -4,7 +4,7 @@ const {
   estimateHistoricalGoalProbability,
   buildExcludedMatchIds,
   minuteBucket,
-  parseScoreDiff
+  parseScoreState
 } = require('./historical-baseline');
 
 function validTimestamp(value) {
@@ -16,9 +16,9 @@ function dedupeEvaluationTargets(rows) {
   const chosen = new Map();
   for (const row of rows) {
     const bucket = minuteBucket(row.minute, row.addedMinute ?? 0);
-    const scoreDiff = parseScoreDiff(row.score);
-    if (bucket == null || scoreDiff == null) continue;
-    const key = [row.matchId, row.predictionType, bucket, scoreDiff].join('|');
+    const score = parseScoreState(row.score);
+    if (bucket == null || score == null) continue;
+    const key = [row.matchId, row.predictionType, bucket, score.home, score.away].join('|');
     const center = bucket * 5 + 2.5;
     const elapsedMinute = Number(row.minute) + Number(row.addedMinute ?? 0);
     const distance = Math.abs(elapsedMinute - center);
