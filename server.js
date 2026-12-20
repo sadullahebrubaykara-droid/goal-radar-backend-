@@ -275,10 +275,13 @@ const snapshotWriteLimiter = createConcurrencyLimiter(4);
 const snapshotRecoveryQueue = createBoundedRetryQueue({ maxItems: 1000 });
 let snapshotRecoveryFlushBusy = false;
 
-function enqueueSnapshotRecovery(rows) {
+function enqueueSnapshotRecovery(rows, options = {}) {
+  const enqueue = options.preserveExisting
+    ? snapshotRecoveryQueue.enqueueIfAbsent
+    : snapshotRecoveryQueue.enqueue;
   for (const row of rows) {
     if (!row?.id) continue;
-    if (snapshotRecoveryQueue.enqueue(row.id, row) === 'full') {
+    if (enqueue(row.id, row) === 'full') {
       providerStatus.snapshotRecoveryQueueRejected += 1;
     }
   }
@@ -336,7 +339,9 @@ async function persistSnapshotBatch(rows) {
       providerStatus.snapshotWrites += chunk.length;
     } catch (error) {
       providerStatus.snapshotWriteErrors += chunk.length;
-      enqueueSnapshotRecovery(chunk);
+      // A newer state may have been queued while this batch was in flight.
+      // Do not let retrying the older failed payload overwrite that newer row.
+      enqueueSnapshotRecovery(chunk, { preserveExisting: true });
       console.warn('Toplu tahmin Supabase kaydı başarısız:', error.message);
     }
   }
