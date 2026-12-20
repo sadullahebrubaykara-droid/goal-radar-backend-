@@ -1,6 +1,6 @@
 """Authenticated launcher for the upstream Flashscore Scraper Bottle API.
 
-Only / and /health are public health probes. All data endpoints require
+Only /, /health, /flashscore, and /flashscore/health are public health probes. All data endpoints require
 Authorization: Bearer <SCRAPER_API_KEY>.
 """
 import hmac
