@@ -3416,6 +3416,9 @@ function finishMatch(m) {
     lastScore.delete(m.id);
     lastPeriod.delete(m.id);
     halfTimeGoals.delete(m.id);
+    halfTimeScores.delete(m.id);
+    halfTimeStats.delete(m.id);
+    halfTimeIdentity.delete(String(m.id));
     for (const key of lastSnapshot.keys()) {
       if (key.startsWith(m.id + ':')) lastSnapshot.delete(key);
     }
