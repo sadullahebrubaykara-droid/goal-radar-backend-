@@ -3115,11 +3115,33 @@ function restoreHalfTimeState(row) {
   }
 }
 
+function predictionPhaseGoals(m, predictionType) {
+  const home = parseValidGoalScore(m?.homeScore);
+  const away = parseValidGoalScore(m?.awayScore);
+  if (home == null || away == null) return null;
+  const total = home + away;
+  if (predictionType === 'first_half_home') return home;
+  if (predictionType === 'first_half_away') return away;
+  if (predictionType.startsWith('second_half_')) {
+    const halfTime = halfTimeScores.get(m.id);
+    if (!halfTime || typeof halfTime !== 'object') return null;
+    if (predictionType === 'second_half_home') {
+      return Math.max(0, home - Number(halfTime.home || 0));
+    }
+    if (predictionType === 'second_half_away') {
+      return Math.max(0, away - Number(halfTime.away || 0));
+    }
+    return Math.max(0, total - Number(halfTime.total || 0));
+  }
+  return total;
+}
+
 function saveSnapshot(m, predictionType, pred, baseline = null, stats = null, shadowShotXg = null) {
   if (!pred?.available) return;
   const half = predictionType.startsWith('first_half') ? 1
     : predictionType.startsWith('second_half') ? 2 : 3;
   const goals = baseline == null ? totalGoals(m) : baseline;
+  const phaseGoals = predictionPhaseGoals(m, predictionType) ?? goals;
   if (goals == null || !Number.isFinite(Number(goals))) return;
 
   // Record a fresh forecast every five match-minutes and immediately after
@@ -3153,7 +3175,7 @@ function saveSnapshot(m, predictionType, pred, baseline = null, stats = null, sh
     addedMinute: added,
     score,
     goalsSoFar: goals,
-    predictionPhase: Number(goals) > 0 ? 'post_goal' : 'pre_goal',
+    predictionPhase: Number(phaseGoals) > 0 ? 'post_goal' : 'pre_goal',
     modelFeatures: (() => {
       // Preserve shadow-only shot xG even when the regular stats provider
       // has not returned a usable team-stat object yet.
@@ -3908,13 +3930,13 @@ async function analyze(m, live) {
 
   const calibratedFirstHalf = enforceMarketCoherence({
     total: calibratePrediction(firstMarkets.total, 'first_half_total', m.league, totalGoals(m) ?? 0, calibrationClock),
-    home: calibratePrediction(firstMarkets.home, 'first_half_home', m.league, totalGoals(m) ?? 0, calibrationClock),
-    away: calibratePrediction(firstMarkets.away, 'first_half_away', m.league, totalGoals(m) ?? 0, calibrationClock)
+    home: calibratePrediction(firstMarkets.home, 'first_half_home', m.league, predictionPhaseGoals(m, 'first_half_home') ?? 0, calibrationClock),
+    away: calibratePrediction(firstMarkets.away, 'first_half_away', m.league, predictionPhaseGoals(m, 'first_half_away') ?? 0, calibrationClock)
   });
   const calibratedSecondHalf = enforceMarketCoherence({
-    total: calibratePrediction(secondMarkets.total, 'second_half_total', m.league, Math.max(0, (totalGoals(m) ?? 0) - (halfTimeScores.get(m.id)?.total ?? (totalGoals(m) ?? 0))), calibrationClock),
-    home: calibratePrediction(secondMarkets.home, 'second_half_home', m.league, Math.max(0, Number(m.homeScore || 0) - (halfTimeScores.get(m.id)?.home ?? Number(m.homeScore || 0))), calibrationClock),
-    away: calibratePrediction(secondMarkets.away, 'second_half_away', m.league, Math.max(0, Number(m.awayScore || 0) - (halfTimeScores.get(m.id)?.away ?? Number(m.awayScore || 0))), calibrationClock)
+    total: calibratePrediction(secondMarkets.total, 'second_half_total', m.league, predictionPhaseGoals(m, 'second_half_total') ?? 0, calibrationClock),
+    home: calibratePrediction(secondMarkets.home, 'second_half_home', m.league, predictionPhaseGoals(m, 'second_half_home') ?? 0, calibrationClock),
+    away: calibratePrediction(secondMarkets.away, 'second_half_away', m.league, predictionPhaseGoals(m, 'second_half_away') ?? 0, calibrationClock)
   });
 
   const goals = totalGoals(m);
@@ -7290,6 +7312,7 @@ module.exports = {
   predictRemainingMatch,
   combineMatchStats,
   saveSnapshot,
+  predictionPhaseGoals,
   createHalfTimeStateSnapshot,
   restoreHalfTimeState,
   halfTimeScores,
