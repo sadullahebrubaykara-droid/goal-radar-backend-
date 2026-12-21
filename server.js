@@ -3221,7 +3221,23 @@ function finishMatch(m) {
     const incomingScore = totalGoals(m) == null ? null : String(m.homeScore) + '-' + String(m.awayScore);
     if (incomingScore && incomingScore !== previousScore) {
       const existingIndex = resultHistory.findIndex(row => row.matchId === m.id);
-      const canonical = existingIndex >= 0 ? resultHistory[existingIndex] : null;
+      // A restored/in-memory completed marker can outlive a bounded history
+      // entry. Rebuild its canonical result rather than dropping a score conflict.
+      const canonical = existingIndex >= 0
+        ? resultHistory[existingIndex]
+        : {
+            matchId: m.id,
+            home: previousCompleted.home,
+            away: previousCompleted.away,
+            league: previousCompleted.league || '',
+            homeScore: previousCompleted.homeScore,
+            awayScore: previousCompleted.awayScore,
+            status: previousCompleted.status || 'FT',
+            statistics: previousCompleted.statistics || previousCompleted.finalStatistics || null,
+            events: normalizeMatchEvents(previousCompleted.events, previousCompleted),
+            finishedAt: previousCompleted.finishedAt || now()
+          };
+      if (existingIndex < 0) pushBounded(resultHistory, canonical, 1000);
       if (canonical) {
         const statistics = canonical.statistics && typeof canonical.statistics === 'object'
           ? { ...canonical.statistics }
