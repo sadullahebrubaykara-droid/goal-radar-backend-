@@ -32,6 +32,13 @@ function numberOrNull(value) {
   return Number.isFinite(valueNumber) ? valueNumber : null;
 }
 
+function liveModelProbabilityForRow(row) {
+  const stored = row?.modelFeatures?.liveModelProbability;
+  return stored == null
+    ? numberOrNull(row?.probability)
+    : numberOrNull(stored);
+}
+
 function marketSide(type) {
   return type.endsWith('_home') ? 'home'
     : type.endsWith('_away') ? 'away' : 'total';
@@ -183,9 +190,7 @@ function evaluateLiveDecisionPoints(history, options = {}) {
     for (const targetMinute of marketPoints) {
       const selected = new Map();
       for (const row of Array.isArray(history) ? history : []) {
-        const liveProbability = numberOrNull(
-          row?.modelFeatures?.liveModelProbability ?? row?.probability
-        );
+        const liveProbability = liveModelProbabilityForRow(row);
         if (row?.predictionType !== marketType || row.resolved !== true ||
             typeof row.outcome !== 'boolean' || row.matchId == null ||
             liveProbability == null || liveProbability < 0 ||
@@ -210,9 +215,14 @@ function evaluateLiveDecisionPoints(history, options = {}) {
         }
       }
       const rows = [...selected.values()];
-      const metrics = rows.length >= minimumMatches
-        ? scoreProbabilities(rows.map(item => Number(item.row.modelFeatures?.liveModelProbability ?? item.row.probability) / 100),
-          rows.map(item => item.row.outcome ? 1 : 0))
+      const validLiveRows = rows.filter(item =>
+        liveModelProbabilityForRow(item.row) != null
+      );
+      const metrics = validLiveRows.length >= minimumMatches
+        ? scoreProbabilities(
+          validLiveRows.map(item => liveModelProbabilityForRow(item.row) / 100),
+          validLiveRows.map(item => item.row.outcome ? 1 : 0)
+        )
         : null;
       byMarket[marketType][String(targetMinute)] = {
         targetMinute,
@@ -493,9 +503,13 @@ function evaluateChronologicalEnsemble(history, options = {}) {
     const testVectors = test.map(item => item.vector);
     const testLabels = test.map(item => item.row.outcome ? 1 : 0);
     const learned = scoreProbabilities(testVectors.map(vector => model.predict(vector)), testLabels);
-    const live = scoreProbabilities(test.map(item =>
-      Number(item.row.modelFeatures.liveModelProbability ?? item.row.probability) / 100
-    ), testLabels);
+    const liveRows = test.filter(item =>
+      liveModelProbabilityForRow(item.row) != null
+    );
+    const live = scoreProbabilities(
+      liveRows.map(item => liveModelProbabilityForRow(item.row) / 100),
+      liveRows.map(item => item.row.outcome ? 1 : 0)
+    );
     const historicalRows = test.filter(item =>
       numberOrNull(item.row.modelFeatures.historicalProbability) != null
     );
@@ -503,12 +517,19 @@ function evaluateChronologicalEnsemble(history, options = {}) {
       Number(item.row.modelFeatures.historicalProbability) / 100
     ), historicalRows.map(item => item.row.outcome ? 1 : 0));
     const historicalLabels = historicalRows.map(item => item.row.outcome ? 1 : 0);
-    const liveOnHistoricalSample = scoreProbabilities(historicalRows.map(item =>
-      Number(item.row.modelFeatures.liveModelProbability ?? item.row.probability) / 100
-    ), historicalLabels);
+    const liveHistoricalRows = historicalRows.filter(item =>
+      liveModelProbabilityForRow(item.row) != null
+    );
+    const liveOnHistoricalSample = scoreProbabilities(
+      liveHistoricalRows.map(item => liveModelProbabilityForRow(item.row) / 100),
+      liveHistoricalRows.map(item => item.row.outcome ? 1 : 0)
+    );
+    const learnedHistoricalRows = historicalRows.filter(item =>
+      liveModelProbabilityForRow(item.row) != null
+    );
     const learnedOnHistoricalSample = scoreProbabilities(
-      historicalRows.map(item => model.predict(item.vector)),
-      historicalLabels
+      learnedHistoricalRows.map(item => model.predict(item.vector)),
+      learnedHistoricalRows.map(item => item.row.outcome ? 1 : 0)
     );
     const groups = [...new Set(FEATURE_NAMES.map(featureGroup))];
     const ablationImpact = groups.map(group => {
