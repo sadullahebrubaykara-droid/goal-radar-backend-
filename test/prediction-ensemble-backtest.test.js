@@ -317,6 +317,10 @@ test('chronological backtest separates matches and never changes live output', (
   assert.equal(result.deploymentEligible, false);
   assert.equal(market.available, true);
   assert.equal(market.sampleMatches, 240);
+  assert.equal(market.historyRows, 241);
+  assert.equal(market.resolvedRows, 241);
+  assert.equal(market.featureRows, 241);
+  assert.equal(market.excludedMissingFeatures, 0);
   assert.equal(market.trainMatches + market.testMatches + market.purgedTrainMatches, 240);
   assert.ok(Date.parse(market.testFrom) > Date.parse(market.trainThrough));
   assert.ok(Date.parse(market.testFrom) > Date.parse(market.trainingOutcomeKnownThrough));
