@@ -574,8 +574,8 @@ async function restorePersistentState() {
 
 const resultWriteChains = new Map();
 
-async function persistResult(result) {
-  if (!supabaseConfigured() || !result?.matchId) return;
+async async function persistResult(result) {
+  if (!supabaseConfigured() || !result?.matchId) return false;
   const matchId = String(result.matchId);
   const previous = resultWriteChains.get(matchId) || Promise.resolve();
   const write = previous.catch(() => {}).then(async () => {
@@ -598,13 +598,14 @@ async function persistResult(result) {
   resultWriteChains.set(matchId, write);
   try {
     await write;
+    return true;
   } catch (error) {
     console.warn('Maç sonucu Supabase kaydı başarısız:', error.message);
+    return false;
   } finally {
     if (resultWriteChains.get(matchId) === write) resultWriteChains.delete(matchId);
   }
 }
-
 
 const now = () => new Date().toISOString();
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -4416,7 +4417,13 @@ async function refreshPostMatchShotXg() {
         }),
         lastOutcome: 'in_progress'
       });
-      await persistResult(result);
+      const attemptStatePersisted = await persistResult(result);
+      if (!attemptStatePersisted) {
+        console.warn('[POST_MATCH_SHOTS] attempt_state_not_persisted', JSON.stringify({
+          matchId: result.matchId
+        }));
+        continue;
+      }
 
       const context = buildPitchApiPostMatchContext(result);
       const key = context?.providerMatchId;
@@ -4491,7 +4498,22 @@ async function refreshPostMatchShotXg() {
           nextAttemptAt: result.statistics._postMatchShotIngestion.nextAttemptAt
         }));
       }
-      await persistResult(result);
+      const outcomePersisted = await persistResult(result);
+      if (!outcomePersisted) {
+        updatePostMatchShotState(result, {
+          status: 'retry',
+          nextAttemptAt: schedulePostMatchShotRetry({
+            finishedAt: result.finishedAt,
+            attempts: attempts + 1,
+            outcome: 'error',
+            nowMs: Date.now()
+          }),
+          lastOutcome: 'persistence_error'
+        });
+        console.warn('[POST_MATCH_SHOTS] outcome_not_persisted', JSON.stringify({
+          matchId: result.matchId
+        }));
+      }
     }
   } finally {
     postMatchShotLoopRunning = false;
