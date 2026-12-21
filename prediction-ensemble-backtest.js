@@ -19,7 +19,8 @@ const CONTEXT_SIGNALS = [
 const FEATURE_NAMES = [
   ...CORE_SIGNALS,
   ...CORE_SIGNALS.map(name => name + 'Missing'),
-  ...CONTEXT_SIGNALS
+  ...CONTEXT_SIGNALS,
+  ...CONTEXT_SIGNALS.map(name => name + 'Missing')
 ];
 
 function numberOrNull(value) {
@@ -131,8 +132,13 @@ function buildFeatureVector(row) {
   const values = raw.slice(0, CORE_SIGNALS.length);
   const missing = values.map(value => value == null ? 1 : 0);
   const context = raw.slice(CORE_SIGNALS.length);
-  return [...values.map(value => value == null ? 0 : value), ...missing, ...context]
-    .map(value => Number.isFinite(value) ? value : 0);
+  const contextMissing = context.map(value => value == null ? 1 : 0);
+  return [
+    ...values.map(value => value == null ? 0 : value),
+    ...missing,
+    ...context.map(value => value == null ? 0 : value),
+    ...contextMissing
+  ].map(value => Number.isFinite(value) ? value : 0);
 }
 
 function uniqueLatestRows(history, marketType) {
