@@ -3269,3 +3269,72 @@ test('result reconciliation accepts supported full-time and extra-time statuses'
     assert.equal(row.outcome, true, status);
   }
 });
+
+
+test('finishMatch does not save or resolve canceled, postponed or abandoned fixtures', () => {
+  const { finishMatch, predictionHistory, resultHistory } = require('../server');
+  for (const status of ['canceled', 'postponed', 'abandoned']) {
+    resetHistory();
+    resultHistory.splice(0, resultHistory.length);
+    const id = 'finish-non-final-' + status;
+    predictionHistory.push({
+      id: id + ':remaining_match:legacy',
+      matchId: id,
+      predictionType: 'remaining_match',
+      goalsSoFar: 0,
+      probability: 62,
+      outcome: null,
+      resolved: false,
+      createdAt: '2026-12-20T10:00:00.000Z'
+    });
+
+    assert.equal(finishMatch({
+      id,
+      home: 'Ev Sahibi',
+      away: 'Deplasman',
+      league: 'Test Ligi',
+      homeScore: 2,
+      awayScore: 1,
+      status
+    }), false, status);
+
+    const row = predictionHistory.find(item => item.matchId === id);
+    assert.equal(row.resolved, false, status);
+    assert.equal(row.outcome, null, status);
+    assert.equal(resultHistory.some(item => item.matchId === id), false, status);
+  }
+});
+
+test('finishMatch accepts full-time and AET statuses and resolves forecasts', () => {
+  const { finishMatch, predictionHistory, resultHistory } = require('../server');
+  for (const status of ['finished', 'FT', 'AET']) {
+    resetHistory();
+    resultHistory.splice(0, resultHistory.length);
+    const id = 'finish-final-' + status;
+    predictionHistory.push({
+      id: id + ':remaining_match:legacy',
+      matchId: id,
+      predictionType: 'remaining_match',
+      goalsSoFar: 0,
+      probability: 62,
+      outcome: null,
+      resolved: false,
+      createdAt: '2026-12-20T10:00:00.000Z'
+    });
+
+    assert.notEqual(finishMatch({
+      id,
+      home: 'Ev Sahibi',
+      away: 'Deplasman',
+      league: 'Test Ligi',
+      homeScore: 2,
+      awayScore: 1,
+      status
+    }), false, status);
+
+    const row = predictionHistory.find(item => item.matchId === id);
+    assert.equal(row.resolved, true, status);
+    assert.equal(row.outcome, true, status);
+    assert.equal(resultHistory.some(item => item.matchId === id), true, status);
+  }
+});
