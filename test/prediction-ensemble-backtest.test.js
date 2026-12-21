@@ -581,3 +581,28 @@ test('fixed-minute diagnostics deduplicate snapshots and score home and away mar
   assert.equal(away.liveModel.count, 2);
   assert.equal(away.liveModel.meanPredictedProbability, 0.3);
 });
+
+
+test('chronological selection skips unusable early snapshots and keeps the first valid feature row', () => {
+  const rows = Array.from({ length: 180 }, (_, index) => trainingRow(index));
+  const first = rows[0];
+  rows[0] = {
+    ...first,
+    modelFeatures: { schemaVersion: 0, metrics: {}, liveModelProbability: 50 }
+  };
+  rows.push({
+    ...first,
+    id: 'first-valid-feature-snapshot',
+    createdAt: new Date(Date.parse(first.createdAt) + 60000).toISOString()
+  });
+
+  const result = evaluateChronologicalEnsemble(rows, {
+    marketTypes: ['first_half_home'],
+    minimumTrainMatches: 30,
+    minimumTestMatches: 15
+  });
+  const market = result.byMarket.first_half_home;
+  assert.equal(market.available, true);
+  assert.equal(market.sampleMatches, 180);
+  assert.equal(market.trainMatches + market.testMatches + market.purgedTrainMatches, 180);
+});
