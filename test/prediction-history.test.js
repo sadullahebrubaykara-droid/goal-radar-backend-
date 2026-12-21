@@ -2269,3 +2269,38 @@ test('korner ve kart modelinde null istatistik sıfır sayılmaz', () => {
   assert.equal(model.available, false);
   assert.equal(model.samples.league, 20);
 });
+
+
+test('tahmin snapshotları canlı faktörleri ve takım ayrımını eğitim için saklar', () => {
+  resetHistory();
+  const id = 'model-feature-capture';
+  const stats = {
+    xg: 1.25, xgHome: 0.9, xgAway: 0.35,
+    shotsOnTarget: 6, shotsOnTargetHome: 4, shotsOnTargetAway: 2,
+    shots: 13, shotsHome: 8, shotsAway: 5,
+    dangerousAttacks: 42, dangerousAttacksHome: 25, dangerousAttacksAway: 17,
+    attacks: 88, attacksHome: 51, attacksAway: 37,
+    possession: 56, possessionHome: 56, possessionAway: 44,
+    bigChances: 3, corners: 7, redCardsHome: 1,
+    leagueStrengthTotalAdjustment: 0.02
+  };
+  saveSnapshot(
+    match(id, 1, 0, 37),
+    'first_half_total',
+    { available: true, olur: 68, raw: 0.64,
+      historicalBaseline: { available: true, probability: 61.5, distinctMatchCount: 120 } },
+    1,
+    stats
+  );
+  const row = predictionHistory.find(item =>
+    item.matchId === id && item.predictionType === 'first_half_total'
+  );
+  assert.equal(row.modelFeatures.schemaVersion, 1);
+  assert.equal(row.modelFeatures.metrics.xgHome, 0.9);
+  assert.equal(row.modelFeatures.metrics.xgAway, 0.35);
+  assert.equal(row.modelFeatures.metrics.possessionHome, 56);
+  assert.equal(row.modelFeatures.metrics.redCardsHome, 1);
+  assert.equal(row.modelFeatures.liveModelProbability, 64);
+  assert.equal(row.modelFeatures.historicalProbability, 61.5);
+  assert.equal(row.modelFeatures.historicalSampleCount, 120);
+});
