@@ -1598,18 +1598,10 @@ function eventAdjustedMetricValue(metric, value, stats, side = null) {
     if (corners != null) adjusted += Math.min(6, corners * 0.75);
   }
   if (metric === 'attacks') {
-    const reds = side ? read('redCards') : readEventTotal('redCards');
-    const opponentReds = side ? read('redCards', oppositeSuffix) : null;
+    // Red cards are handled once by redCardShareAdjustment(), which has
+    // event timing and side-aware pressure context. Applying a second
+    // attacks multiplier here would count the same dismissal twice.
     const yellows = side ? read('yellowCards') : readEventTotal('yellowCards');
-    if (side) {
-      // A sending-off changes the team's attacking capacity directionally.
-      // Multiplicative scaling remains visible even when attacks has a small
-      // model weight, while keeping the event bounded.
-      if (reds != null) adjusted *= Math.max(0.65, 1 - Math.min(1, reds) * 0.20);
-      if (opponentReds != null) adjusted *= Math.min(1.35, 1 + Math.min(1, opponentReds) * 0.20);
-    } else if (reds != null) {
-      adjusted += Math.min(2, reds);
-    }
     if (yellows != null) {
       adjusted *= Math.max(0.95, 1 - Math.min(0.05, Math.max(0, yellows - 3) * 0.01));
     }
