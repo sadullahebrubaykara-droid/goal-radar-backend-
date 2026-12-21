@@ -8,6 +8,12 @@ const crypto = require('crypto');
 const { estimateHistoricalGoalProbability, estimateHistoricalIntervalGoalProbability } = require('./historical-baseline');
 const { resolveClockTimestamp, applyEstimatedClock, unwrapLiveSnapshot, extractClock } = require('./live-clock');
 const { aggregatePitchShotXg } = require('./pitchapi-shots');
+const {
+  buildPitchApiPostMatchContext,
+  mergePostMatchShotXg,
+  getPostMatchShotRetryPlan,
+  schedulePostMatchShotRetry
+} = require('./postmatch-pitchapi-shots');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
@@ -569,7 +575,7 @@ async function restorePersistentState() {
 const resultWriteChains = new Map();
 
 async function persistResult(result) {
-  if (!supabaseConfigured() || !result?.matchId) return;
+  if (!supabaseConfigured() || !result?.matchId) return false;
   const matchId = String(result.matchId);
   const previous = resultWriteChains.get(matchId) || Promise.resolve();
   const write = previous.catch(() => {}).then(async () => {
@@ -592,13 +598,14 @@ async function persistResult(result) {
   resultWriteChains.set(matchId, write);
   try {
     await write;
+    return true;
   } catch (error) {
     console.warn('Maç sonucu Supabase kaydı başarısız:', error.message);
+    return false;
   } finally {
     if (resultWriteChains.get(matchId) === write) resultWriteChains.delete(matchId);
   }
 }
-
 
 const now = () => new Date().toISOString();
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -3739,19 +3746,11 @@ async function analyze(m, live) {
     total: unavailable(reason), home: unavailable(reason), away: unavailable(reason)
   });
   const currentMatchStats = summarizeMatchStats(sources, m);
-  // Shot-level xG is captured for shadow research only. It is deliberately
-  // not merged into currentMatchStats or any live probability calculation.
-  // Collect shot-level xG independently of aggregate team xG: the latter
-  // cannot replace the per-shot breakdown needed for shadow evaluation.
-  // Restrict requests to verified PitchAPI live fixtures; the per-match cache
-  // limits repeat calls and protects the daily provider quota.
-  let shadowShotXg = null;
-  if (isLive(m) && !m.backupOnly && pitchApiProviderId) {
-    shadowShotXg = await fetchPitchApiShotXg({
-      ...m,
-      providerMatchIds: { ...(m.providerMatchIds || {}), pitchapi: String(pitchApiProviderId) }
-    });
-  }
+  // PitchAPI confirms that /shots is a post-match dataset and returns
+  // an empty periods array while a fixture is live. Do not poll it from the
+  // live analysis loop: live aggregate xG and shots come from /live or SSE.
+  // Post-match shot-level ingestion will be added separately; it is not part of this live path.
+  const shadowShotXg = null;
   // Backup-only fixtures have no verified PitchAPI clock. Publish their
   // real statistics for the match card, then exit before any prediction,
   // notification, calibration, halftime, or snapshot side effects.
@@ -4370,6 +4369,161 @@ async function fetchPitchApiShotXg(match) {
     console.warn('PitchAPI şut xG verisi alınamadı:', key,
       error.status || 'network_error', error.message);
     return null;
+  }
+}
+
+
+const POST_MATCH_SHOT_LOOP_MS = 15 * 60 * 1000;
+const POST_MATCH_SHOT_BATCH_SIZE = 2;
+let postMatchShotLoopRunning = false;
+
+function updatePostMatchShotState(result, statePatch) {
+  const statistics = result.statistics && typeof result.statistics === 'object'
+    ? { ...result.statistics } : {};
+  statistics._postMatchShotIngestion = {
+    ...(statistics._postMatchShotIngestion || {}),
+    ...statePatch
+  };
+  result.statistics = statistics;
+}
+
+async function refreshPostMatchShotXg() {
+  if (postMatchShotLoopRunning || !API_KEY || !Array.isArray(resultHistory)) return;
+  postMatchShotLoopRunning = true;
+  try {
+    const currentTime = Date.now();
+    const candidates = resultHistory
+      .filter(result => buildPitchApiPostMatchContext(result))
+      .map(result => ({ result, plan: getPostMatchShotRetryPlan(result, currentTime) }))
+      .filter(item => item.plan?.due)
+      .sort((a, b) => Date.parse(a.result.finishedAt) - Date.parse(b.result.finishedAt))
+      .slice(0, POST_MATCH_SHOT_BATCH_SIZE);
+
+    for (const { result } of candidates) {
+      const previousState = result.statistics?._postMatchShotIngestion || {};
+      const attempts = Math.max(0, Number(previousState.attempts) || 0);
+      const attemptedAt = now();
+      // Persist a short crash-recovery backoff before the network call. The
+      // final outcome below replaces this provisional marker.
+      updatePostMatchShotState(result, {
+        status: 'retry',
+        attempts: attempts + 1,
+        lastAttemptAt: attemptedAt,
+        nextAttemptAt: schedulePostMatchShotRetry({
+          finishedAt: result.finishedAt,
+          attempts,
+          outcome: 'error',
+          nowMs: Date.now()
+        }),
+        lastOutcome: 'in_progress'
+      });
+      const attemptStatePersisted = await persistResult(result);
+      if (!attemptStatePersisted) {
+        console.warn('[POST_MATCH_SHOTS] attempt_state_not_persisted', JSON.stringify({
+          matchId: result.matchId
+        }));
+        continue;
+      }
+
+      const context = buildPitchApiPostMatchContext(result);
+      const key = context?.providerMatchId;
+      try {
+        const payload = await pitchGet('/matches/' + enc(key) + '/shots');
+        const payloadData = payload && typeof payload === 'object'
+          ? (payload.data ?? payload) : null;
+        const responseMatchId = payloadData?.match_id ?? payloadData?.matchId;
+        const responseMatchIdMatchesRequest = responseMatchId == null
+          ? null : String(responseMatchId) === String(key);
+        if (responseMatchIdMatchesRequest === false) {
+          throw new Error('PitchAPI shot response match identity mismatch');
+        }
+        console.info('[POST_MATCH_SHOTS] response_identity', JSON.stringify({
+          matchId: result.matchId,
+          responseMatchIdPresent: responseMatchId != null,
+          responseMatchIdMatchesRequest
+        }));
+        const shotXg = aggregatePitchShotXg(
+          payload,
+          context.providerTeamIds.pitchapi.home,
+          context.providerTeamIds.pitchapi.away,
+          now()
+        );
+        if (!shotXg) {
+          updatePostMatchShotState(result, {
+            status: 'retry',
+            attempts: attempts + 1,
+            lastAttemptAt: attemptedAt,
+            nextAttemptAt: schedulePostMatchShotRetry({
+              finishedAt: result.finishedAt,
+              attempts,
+              outcome: 'empty',
+              nowMs: Date.now()
+            }),
+            lastOutcome: 'empty_response'
+          });
+          console.info('[POST_MATCH_SHOTS] empty_response', JSON.stringify({
+            matchId: result.matchId,
+            attempts: attempts + 1,
+            nextAttemptAt: result.statistics._postMatchShotIngestion.nextAttemptAt
+          }));
+        } else {
+          const merged = mergePostMatchShotXg(result, shotXg, now());
+          if (!merged) throw new Error('Post-match shot xG validation failed');
+          result.statistics = merged.statistics;
+          updatePostMatchShotState(result, {
+            status: 'complete',
+            attempts: attempts + 1,
+            lastAttemptAt: attemptedAt,
+            completedAt: now(),
+            nextAttemptAt: null,
+            lastOutcome: 'success'
+          });
+          console.info('[POST_MATCH_SHOTS] success', JSON.stringify({
+            matchId: result.matchId,
+            shotsWithXg: shotXg.totalShotsWithXg,
+            totalXg: shotXg.totalXg
+          }));
+        }
+      } catch (error) {
+        const outcome = Number(error.status) === 429 ? 'rate_limit' : 'error';
+        updatePostMatchShotState(result, {
+          status: 'retry',
+          attempts: attempts + 1,
+          lastAttemptAt: attemptedAt,
+          nextAttemptAt: schedulePostMatchShotRetry({
+            finishedAt: result.finishedAt,
+            attempts,
+            outcome,
+            nowMs: Date.now()
+          }),
+          lastOutcome: outcome,
+          lastErrorStatus: Number(error.status) || null
+        });
+        console.warn('[POST_MATCH_SHOTS] request_failed', JSON.stringify({
+          matchId: result.matchId,
+          status: Number(error.status) || 'network_error',
+          nextAttemptAt: result.statistics._postMatchShotIngestion.nextAttemptAt
+        }));
+      }
+      const outcomePersisted = await persistResult(result);
+      if (!outcomePersisted) {
+        updatePostMatchShotState(result, {
+          status: 'retry',
+          nextAttemptAt: schedulePostMatchShotRetry({
+            finishedAt: result.finishedAt,
+            attempts,
+            outcome: 'error',
+            nowMs: Date.now()
+          }),
+          lastOutcome: 'persistence_error'
+        });
+        console.warn('[POST_MATCH_SHOTS] outcome_not_persisted', JSON.stringify({
+          matchId: result.matchId
+        }));
+      }
+    }
+  } finally {
+    postMatchShotLoopRunning = false;
   }
 }
 
@@ -5034,11 +5188,12 @@ async function refreshFixtures() {
       continue;
     }
     if (!old) {
-      const duplicate = [...matches.values()].find(candidate => {
-        if (!candidate.backupOnly || !sameFixtureTeams(candidate, match)) return false;
-        const a = startOf(candidate), b = startOf(match);
-        return a == null || b == null || Math.abs(a - b) <= 6 * 60 * 60 * 1000;
-      });
+      // Reuse the strict cross-provider identity matcher. Team names alone
+      // are not enough when kickoff is missing or multiple fixtures match.
+      const duplicate = findBackupFixtureMatch(
+        [...matches.values()].filter(candidate => candidate.backupOnly),
+        match
+      );
       if (duplicate) {
         const providerMatchIds = { ...(duplicate.providerMatchIds || {}), pitchapi: String(match.providerMatchId || match.id) };
         const providerLeagueIds = { ...(duplicate.providerLeagueIds || {}), ...(match.providerLeagueIds || {}) };
@@ -6924,6 +7079,7 @@ async function start() {
   await runLoop(refreshFixtures, FIXTURE_MS, 'fixtures');
   await runLoop(refreshLive, LIVE_MS, 'live');
   await runLoop(refreshPreMatch, PREMATCH_MS, 'prematch');
+  await runLoop(refreshPostMatchShotXg, POST_MATCH_SHOT_LOOP_MS, 'post_match_shots');
 }
 
 if (require.main === module) {
