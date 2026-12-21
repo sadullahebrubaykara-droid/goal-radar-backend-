@@ -60,20 +60,26 @@ test('period clock treats stoppage time as full minutes and second half separate
   const secondHalf = buildFeatureVector(trainingRow(2, {
     predictionType: 'second_half_home',
     half: 2,
+    minute: 60,
+    addedMinute: 0
+  }));
+  const secondHalfStoppage = buildFeatureVector(trainingRow(4, {
+    predictionType: 'second_half_home',
+    half: 2,
     minute: 90,
     addedMinute: 4
   }));
   const remainingMatch = buildFeatureVector(trainingRow(3, {
     predictionType: 'remaining_match',
     half: 2,
-    minute: 90,
-    addedMinute: 4
+    minute: 60,
+    addedMinute: 0
   }));
-  // elapsedRatio is the 18th feature after six signals and six missing flags.
+  // Six live factors + six missing flags precede the elapsed-ratio feature.
   assert.ok(Math.abs(firstHalf[22] - 1) < 1e-9);
-  assert.ok(Math.abs(secondHalf[22] - 1) < 1e-9);
-  assert.ok(Math.abs(remainingMatch[22] - (94 / 92)) < 1e-9 ||
-    remainingMatch[17] === 1);
+  assert.ok(Math.abs(secondHalf[22] - (15 / 47)) < 1e-9);
+  assert.ok(Math.abs(secondHalfStoppage[22] - 1) < 1e-9);
+  assert.ok(Math.abs(remainingMatch[22] - (60 / 92)) < 1e-9);
 });
 
 test('chronological backtest separates matches and never changes live output', () => {
