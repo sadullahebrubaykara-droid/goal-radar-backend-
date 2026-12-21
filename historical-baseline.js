@@ -312,6 +312,9 @@ function estimateHistoricalIntervalGoalProbability({
     const expectedEnd = start.elapsed + interval;
     const endpoints = rows.filter(row =>
       row.elapsed > start.elapsed &&
+      row.createdAtMs > start.createdAtMs &&
+      row.scoreState.home >= start.scoreState.home &&
+      row.scoreState.away >= start.scoreState.away &&
       Math.abs(row.elapsed - expectedEnd) <= tolerance
     );
     if (!endpoints.length) continue;
