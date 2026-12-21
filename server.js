@@ -2529,10 +2529,15 @@ function calibratePrediction(pred, predictionType, league = null, goalsAtSnapsho
     if (!key) continue;
     const minute = Math.max(0, Number(row.minute || 0)) +
       Math.max(0, Number(row.addedMinute || 0)) / 10;
-    const timestamp = Date.parse(row.resolvedAt || row.createdAt || '') || 0;
+    const parsedTimestamp = Date.parse(row.resolvedAt || row.createdAt || '');
+    const timestamp = Number.isFinite(parsedTimestamp) ? parsedTimestamp : 0;
     const previous = latestByMatch.get(key);
+    const rowId = String(row.id || '');
+    const previousId = String(previous?.row?.id || '');
     if (!previous || minute > previous.minute ||
-        (minute === previous.minute && timestamp > previous.timestamp)) {
+        (minute === previous.minute && timestamp > previous.timestamp) ||
+        (minute === previous.minute && timestamp === previous.timestamp &&
+          rowId && (!previousId || rowId < previousId))) {
       latestByMatch.set(key, { row, minute, timestamp });
     }
   }
