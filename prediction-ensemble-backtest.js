@@ -142,7 +142,7 @@ function buildFeatureVector(row) {
   ].map(value => Number.isFinite(value) ? value : 0);
 }
 
-function uniqueLatestRows(history, marketType) {
+function uniqueFirstRows(history, marketType) {
   const byMatch = new Map();
   for (const row of Array.isArray(history) ? history : []) {
     if (row?.predictionType !== marketType || row.resolved !== true ||
@@ -155,7 +155,7 @@ function uniqueLatestRows(history, marketType) {
     if (!Number.isFinite(createdAt) || !Number.isFinite(resolvedAt) ||
         resolvedAt < createdAt) continue;
     const previous = byMatch.get(String(row.matchId));
-    if (!previous || createdAt > previous.createdAtMs) {
+    if (!previous || createdAt < previous.createdAtMs) {
       byMatch.set(String(row.matchId), { row, createdAtMs: createdAt });
     }
   }
@@ -352,7 +352,7 @@ function evaluateChronologicalEnsemble(history, options = {}) {
   const marketTypes = options.marketTypes || MARKET_TYPES;
   const byMarket = {};
   for (const marketType of marketTypes) {
-    const selected = uniqueLatestRows(history, marketType)
+    const selected = uniqueFirstRows(history, marketType)
       .map(item => ({ ...item, vector: buildFeatureVector(item.row) }))
       .filter(item => item.vector);
     const splitAt = Math.floor(selected.length * 0.7);
