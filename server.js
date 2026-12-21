@@ -4456,6 +4456,55 @@ function findBackupFixtureMatch(candidates, normalized, currentTime = Date.now()
   return eligible.length === 1 ? eligible[0] : null;
 }
 
+function completedFixtureCandidates(results = [...completed.values()]) {
+  return results.map(result => {
+    const identity = result?.statistics?._fixtureIdentity || {};
+    return {
+      ...result,
+      kickoff: identity.kickoff || null,
+      country: identity.country || '',
+      season: identity.season || null,
+      providerMatchIds: identity.providerMatchIds || {},
+      providerLeagueIds: identity.providerLeagueIds || {},
+      providerTeamIds: identity.providerTeamIds || {}
+    };
+  });
+}
+
+function findCompletedFixtureMatch(normalized, results = [...completed.values()]) {
+  return findBackupFixtureMatch(completedFixtureCandidates(results), normalized);
+}
+
+function attachCompletedProviderIdentity(canonical, normalized, provider) {
+  if (!canonical || !normalized || !provider) return false;
+  const statistics = canonical.statistics && typeof canonical.statistics === 'object'
+    ? { ...canonical.statistics }
+    : {};
+  const identity = statistics._fixtureIdentity && typeof statistics._fixtureIdentity === 'object'
+    ? { ...statistics._fixtureIdentity }
+    : {};
+  identity.kickoff = identity.kickoff || normalized.kickoff || null;
+  identity.country = identity.country || normalized.country || '';
+  identity.season = identity.season == null
+    ? (normalized.season == null ? null : String(normalized.season))
+    : String(identity.season);
+  identity.providerMatchIds = {
+    ...(identity.providerMatchIds || {}),
+    [provider]: String(normalized.providerMatchId || normalized.id)
+  };
+  identity.providerLeagueIds = {
+    ...(identity.providerLeagueIds || {}),
+    ...(normalized.providerLeagueIds || {})
+  };
+  identity.providerTeamIds = {
+    ...(identity.providerTeamIds || {}),
+    ...(normalized.providerTeamIds || {})
+  };
+  statistics._fixtureIdentity = identity;
+  canonical.statistics = statistics;
+  return true;
+}
+
 function mergeBackupMatch(raw, provider) {
   const normalized = normalizeMatch({ ...raw, __provider: provider });
   if (!normalized || !normalized.home || !normalized.away) return null;
@@ -4466,6 +4515,42 @@ function mergeBackupMatch(raw, provider) {
   normalized.providerLeagueIds = { ...(normalized.providerLeagueIds || {}) };
   normalized.providerTeamIds = { ...(normalized.providerTeamIds || {}) };
   normalized.sources = [provider];
+
+  // Completed fixtures are not in the active match map. Match them separately
+  // using the same strict team/kickoff/competition checks so a backup provider
+  // cannot resurrect a finished fixture under a second internal ID.
+  const completedMatch = findCompletedFixtureMatch(normalized);
+  if (completedMatch) {
+    const canonical = resultHistory.find(row => row.matchId === completedMatch.matchId) || completedMatch;
+    const incomingGoals = totalGoals(normalized);
+    const canonicalGoals = totalGoals(canonical);
+    if (incomingGoals != null && canonicalGoals != null && incomingGoals !== canonicalGoals) {
+      const statistics = canonical.statistics && typeof canonical.statistics === 'object'
+        ? { ...canonical.statistics }
+        : {};
+      const audit = Array.isArray(statistics._resultAudit) ? [...statistics._resultAudit] : [];
+      const incomingScore = String(normalized.homeScore) + '-' + String(normalized.awayScore);
+      const auditKey = [incomingScore, norm(normalized.status), provider].join('|');
+      if (!audit.some(item => item.key === auditKey)) {
+        audit.push({
+          key: auditKey,
+          reportedHomeScore: normalized.homeScore,
+          reportedAwayScore: normalized.awayScore,
+          reportedStatus: normalized.status,
+          provider,
+          sources: [provider],
+          observedAt: now(),
+          reason: 'cross_provider_completed_fixture_score_conflict'
+        });
+        statistics._resultAudit = audit.slice(-10);
+        canonical.statistics = statistics;
+      }
+    }
+    attachCompletedProviderIdentity(canonical, normalized, provider);
+    persistResult(canonical);
+    return null;
+  }
+
   const old = findBackupFixtureMatch([...matches.values()], normalized);
   if (old) {
     const sources = [...new Set([...(old.sources || [old.provider || 'pitchapi']), provider])];
@@ -6577,6 +6662,9 @@ module.exports = {
   teamMatchKey,
   sameFixtureTeams,
   findBackupFixtureMatch,
+  findCompletedFixtureMatch,
+  completedFixtureCandidates,
+  attachCompletedProviderIdentity,
   parseClock,
   dateInTimeZone,
   normalizeGoalApiStats,
