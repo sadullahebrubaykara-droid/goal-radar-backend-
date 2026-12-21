@@ -135,6 +135,16 @@ function applyEstimatedClock(match, currentTime = Date.now()) {
   return view;
 }
 
+function hasScoreClockContradiction(match) {
+  if (!match || match.minute == null) return false;
+  const minute = Number(match.minute);
+  const added = Number(match.addedMinute ?? 0);
+  const homeScore = Number(match.homeScore ?? 0);
+  const awayScore = Number(match.awayScore ?? 0);
+  if (![minute, added, homeScore, awayScore].every(Number.isFinite)) return false;
+  return minute === 0 && added === 0 && homeScore + awayScore > 0;
+}
+
 function isLiveClockMatch(match) {
   const status = String(match?.status || '').toLowerCase().trim().replace(/[\s-]+/g, '_');
   return match?.live === true || [
@@ -151,5 +161,6 @@ module.exports = {
   unwrapLiveSnapshot,
   extractClock,
   resolveClockTimestamp,
-  applyEstimatedClock
+  applyEstimatedClock,
+  hasScoreClockContradiction
 };
