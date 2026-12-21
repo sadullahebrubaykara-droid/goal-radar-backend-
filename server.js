@@ -3207,10 +3207,41 @@ function finishMatch(m) {
     return false;
   }
 
-  // Skor daha önce doğrulanmışsa tekrarlanan FT yanıtını yok say.
-  // Eksik skorla gelen ilk FT kaydı ise sağlayıcı düzeltmesini kabul et.
+  // Doğrulanmış sonuç tahmin geçmişinin sabit referansıdır. Sonradan gelen
+  // farklı FT/AET skoru sessizce kaybolmasın; ana sonucu değiştirmeden denetim
+  // notuna ekle. Böylece geçmişte çözümlenen tahminler geriye dönük oynatılmaz.
   const previousCompleted = completed.get(m.id);
-  if (previousCompleted && totalGoals(previousCompleted) != null) return;
+  if (previousCompleted && totalGoals(previousCompleted) != null) {
+    const previousScore = String(previousCompleted.homeScore) + '-' + String(previousCompleted.awayScore);
+    const incomingScore = totalGoals(m) == null ? null : String(m.homeScore) + '-' + String(m.awayScore);
+    if (incomingScore && incomingScore !== previousScore) {
+      const existingIndex = resultHistory.findIndex(row => row.matchId === m.id);
+      const canonical = existingIndex >= 0 ? resultHistory[existingIndex] : null;
+      if (canonical) {
+        const statistics = canonical.statistics && typeof canonical.statistics === 'object'
+          ? { ...canonical.statistics }
+          : {};
+        const audit = Array.isArray(statistics._resultAudit) ? [...statistics._resultAudit] : [];
+        const auditKey = [incomingScore, norm(m.status), String(m.provider || '')].join('|');
+        if (!audit.some(item => item.key === auditKey)) {
+          audit.push({
+            key: auditKey,
+            reportedHomeScore: m.homeScore,
+            reportedAwayScore: m.awayScore,
+            reportedStatus: m.status,
+            provider: m.provider || null,
+            sources: Array.isArray(m.sources) ? m.sources : [],
+            observedAt: now(),
+            reason: 'final_score_conflicts_with_canonical_result'
+          });
+          statistics._resultAudit = audit.slice(-10);
+          canonical.statistics = statistics;
+          persistResult(canonical);
+        }
+      }
+    }
+    return;
+  }
 
   const goals = totalGoals(m);
   const finalAnalysis = analyses.get(m.id) || null;
