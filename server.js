@@ -2146,6 +2146,7 @@ function predictHalfMarkets(stats, m, half) {
         half,
         olur,
         olmaz: Math.round((100 - olur) * 10) / 10,
+        raw: probability,
         remainingMinutes: remaining,
         method: sideLabel + ' • ' + method +
           (eventAdjustment !== 0 ? ' + canlı olay düzeltmesi' : '') +
