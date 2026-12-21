@@ -1,8 +1,11 @@
 'use strict';
 
+const { evaluateChronologicalEnsemble, evaluateLiveDecisionPoints } = require('./prediction-ensemble-backtest');
+
 const express = require('express');
 const cors = require('cors');
 const crypto = require('crypto');
+const { estimateHistoricalGoalProbability, estimateHistoricalIntervalGoalProbability } = require('./historical-baseline');
 const { resolveClockTimestamp, applyEstimatedClock, unwrapLiveSnapshot, extractClock } = require('./live-clock');
 
 const env = process.env;
@@ -37,7 +40,7 @@ const HISTORY_LIMIT = 5000;
 
 const FINISHED = [
   'finished', 'ft', 'full_time', 'fulltime',
-  'after_extra_time', 'after_penalties'
+  'aet', 'after_extra_time', 'after_penalties'
 ];
 
 const DEAD = ['cancelled', 'canceled', 'abandoned', 'postponed'];
@@ -189,6 +192,7 @@ function snapshotToDatabase(row) {
     score: row.score,
     goals_so_far: row.goalsSoFar,
     prediction_phase: row.predictionPhase || (Number(row.goalsSoFar || 0) > 0 ? 'post_goal' : 'pre_goal'),
+    model_features: row.modelFeatures || null,
     probability: row.probability,
     outcome: row.outcome,
     resolved: isSnapshotResolved(row),
@@ -212,7 +216,15 @@ function snapshotFromDatabase(row) {
     goalsSoFar: row.goals_so_far,
     predictionPhase: row.prediction_phase ||
       (Number(row.goals_so_far || 0) > 0 ? 'post_goal' : 'pre_goal'),
-    probability: Number(row.probability),
+    ...(row.model_features && typeof row.model_features === 'object'
+      ? { modelFeatures: row.model_features } : {}),
+    probability: (() => {
+      const value = row.probability;
+      if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+      if (typeof value !== 'string' || !value.trim()) return null;
+      const parsed = Number(value);
+      return Number.isFinite(parsed) ? parsed : null;
+    })(),
     outcome: row.outcome,
     resolved: typeof row.resolved === 'boolean'
       ? row.resolved
@@ -302,33 +314,164 @@ function persistSnapshot(row) {
   });
 }
 
+function isExtraTimeFinalStatus(status) {
+  const normalized = String(status || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  return ['aet', 'afterextratime', 'afterpenalties'].includes(normalized);
+}
+
+function isFinalResultStatus(status) {
+  const normalized = String(status || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  return ['finished', 'ft', 'fulltime', 'aet', 'afterextratime', 'afterpenalties'].includes(normalized);
+}
+
 function reconcilePredictionsWithResults(results = resultHistory) {
   let resolvedCount = 0;
+  const grouped = new Map();
   for (const result of results) {
     if (!result?.matchId) continue;
+    if (!grouped.has(result.matchId)) grouped.set(result.matchId, []);
+    grouped.get(result.matchId).push(result);
+  }
+
+  for (const [matchId, candidates] of grouped) {
+    // Conflicting provider rows must not let a stale FT record override a
+    // cancellation, abandonment, or a different final score for the same match.
+    if (candidates.some(row => DEAD.includes(norm(row.status)))) continue;
+    const finalRows = candidates.filter(row =>
+      isFinalResultStatus(row.status) && totalGoals(row) != null
+    );
+    if (!finalRows.length) continue;
+    const scoreKeys = new Set(finalRows.map(row =>
+      String(row.homeScore) + '-' + String(row.awayScore)
+    ));
+    if (scoreKeys.size !== 1) continue;
+
+    const result = finalRows[0];
     const goals = totalGoals(result);
-    if (goals == null) continue;
     const before = predictionHistory.filter(row =>
-      row.matchId === result.matchId &&
+      row.matchId === matchId &&
       row.predictionType === 'remaining_match' &&
       !isSnapshotResolved(row)
     ).length;
-    resolvePredictions(result.matchId, 'remaining_match', goals);
-    resolvedCount += before;
-    const ht = halfTimeScores.get(result.matchId);
+    const isAet = finalRows.some(row => isExtraTimeFinalStatus(row.status));
+    // remaining_match is a 90-minute market; AET final scores include extra time.
+    if (!isAet) {
+      resolvePredictions(matchId, 'remaining_match', goals);
+      resolvedCount += before;
+    }
+    const ht = halfTimeScores.get(matchId);
     if (ht) {
+      // If any provider confirms extra time, the final score cannot safely resolve 90-minute second-half markets.
+      const resolvableHalfMarkets = isAet
+        ? ['first_half_total', 'first_half_home', 'first_half_away']
+        : ['first_half_total', 'first_half_home', 'first_half_away',
+          'second_half_total', 'second_half_home', 'second_half_away'];
       const beforeHalf = predictionHistory.filter(row =>
-        row.matchId === result.matchId &&
-        ['first_half_total', 'first_half_home', 'first_half_away',
-          'second_half_total', 'second_half_home', 'second_half_away'].includes(row.predictionType) &&
+        row.matchId === matchId &&
+        resolvableHalfMarkets.includes(row.predictionType) &&
         !isSnapshotResolved(row)
       ).length;
-      if (resolveHalfTimePredictions(result.matchId, result.homeScore, result.awayScore, ht)) {
+      if (resolveHalfTimePredictions(matchId, result.homeScore, result.awayScore, ht, {
+        includeSecondHalf: !isAet
+      })) {
         resolvedCount += beforeHalf;
       }
     }
   }
   return resolvedCount;
+}
+
+function restoreResultRows(rows) {
+  if (!Array.isArray(rows)) return [];
+  // The database query is newest-first. Keep the newest canonical row for
+  // each match_id and retain conflicting duplicate payloads as audit entries.
+  const canonicalById = new Map();
+  for (const row of rows) {
+    if (!row?.match_id) continue;
+    const matchId = String(row.match_id);
+    const result = {
+      matchId,
+      home: row.home,
+      away: row.away,
+      league: row.league || row.statistics?._modelMeta?.league || '',
+      homeScore: row.home_score,
+      awayScore: row.away_score,
+      status: row.status,
+      statistics: row.statistics && typeof row.statistics === 'object'
+        ? { ...row.statistics }
+        : null,
+      events: Array.isArray(row.events) ? row.events : [],
+      finishedAt: row.finished_at
+    };
+    // Only verified final football scores belong in completed history.
+    // Invalid or non-final rows must not occupy the canonical match key.
+    if (!isFinalResultStatus(result.status) || totalGoals(result) == null) continue;
+    if (!canonicalById.has(matchId)) {
+      canonicalById.set(matchId, result);
+      continue;
+    }
+    const canonical = canonicalById.get(matchId);
+    const incomingGoals = totalGoals(result);
+    // AET final scores include extra time. If any provider's persisted row
+    // confirms extra time, retain that conservative status regardless of
+    // database ordering so 90-minute markets cannot be resolved from it.
+    const canonicalIsAet = isExtraTimeFinalStatus(canonical.status);
+    const incomingIsAet = isExtraTimeFinalStatus(result.status);
+    if (canonicalIsAet || incomingIsAet) {
+      if (!canonicalIsAet) canonical.status = result.status;
+      if (norm(canonical.status) !== norm(result.status)) {
+        const statistics = canonical.statistics && typeof canonical.statistics === 'object'
+          ? { ...canonical.statistics }
+          : {};
+        const audit = Array.isArray(statistics._resultAudit) ? [...statistics._resultAudit] : [];
+        const identity = result.statistics?._fixtureIdentity || {};
+        const provider = identity.provider || 'restored_duplicate';
+        const key = ['status', norm(result.status), provider].join('|');
+        if (!audit.some(item => item.key === key)) {
+          audit.push({
+            key,
+            reportedStatus: result.status,
+            canonicalStatus: canonical.status,
+            provider,
+            sources: [provider],
+            observedAt: result.finishedAt || now(),
+            reason: 'duplicate_persisted_match_id_extra_time_status_conflict'
+          });
+          statistics._resultAudit = audit.slice(-10);
+          canonical.statistics = statistics;
+        }
+      }
+    }
+    const canonicalGoals = totalGoals(canonical);
+    if (isFinalResultStatus(result.status) &&
+        isFinalResultStatus(canonical.status) &&
+        incomingGoals != null && canonicalGoals != null &&
+        (parseValidGoalScore(result.homeScore) !== parseValidGoalScore(canonical.homeScore) ||
+         parseValidGoalScore(result.awayScore) !== parseValidGoalScore(canonical.awayScore))) {
+      const statistics = canonical.statistics && typeof canonical.statistics === 'object'
+        ? { ...canonical.statistics }
+        : {};
+      const audit = Array.isArray(statistics._resultAudit) ? [...statistics._resultAudit] : [];
+      const identity = result.statistics?._fixtureIdentity || {};
+      const provider = identity.provider || 'restored_duplicate';
+      const key = [result.homeScore, result.awayScore, norm(result.status), provider].join('|');
+      if (!audit.some(item => item.key === key)) {
+        audit.push({
+          key,
+          reportedHomeScore: result.homeScore,
+          reportedAwayScore: result.awayScore,
+          reportedStatus: result.status,
+          provider,
+          sources: [provider],
+          observedAt: result.finishedAt || now(),
+          reason: 'duplicate_persisted_match_id_score_conflict'
+        });
+        statistics._resultAudit = audit.slice(-10);
+        canonical.statistics = statistics;
+      }
+    }
+  }
+  return [...canonicalById.values()].reverse();
 }
 
 async function restorePersistentState() {
@@ -355,7 +498,7 @@ async function restorePersistentState() {
     for (const row of predictionHistory) {
       const minute = Math.max(0, Number(row.minute || 0));
       const added = Math.max(0, Number(row.addedMinute || 0));
-      const minuteBucket = Math.floor((minute + added / 10) / 5);
+      const minuteBucket = Math.floor((minute + added) / 5);
       const key = `${row.matchId}:${row.predictionType}:${minuteBucket}:${row.score}`;
       const timestamp = Date.parse(row.createdAt || '');
       if (Number.isFinite(timestamp)) {
@@ -364,19 +507,8 @@ async function restorePersistentState() {
     }
 
     if (Array.isArray(results)) {
-      for (const row of [...results].reverse()) {
-        const result = {
-          matchId: row.match_id,
-          home: row.home,
-          away: row.away,
-          league: row.league || row.statistics?._modelMeta?.league || '',
-          homeScore: row.home_score,
-          awayScore: row.away_score,
-          status: row.status,
-          statistics: row.statistics || null,
-          events: Array.isArray(row.events) ? row.events : [],
-          finishedAt: row.finished_at
-        };
+      const restoredResults = restoreResultRows(results);
+      for (const result of restoredResults) {
         resultHistory.push(result);
         completed.set(result.matchId, result);
       }
@@ -419,9 +551,13 @@ async function restorePersistentState() {
   }
 }
 
+const resultWriteChains = new Map();
+
 async function persistResult(result) {
-  if (!supabaseConfigured()) return;
-  try {
+  if (!supabaseConfigured() || !result?.matchId) return;
+  const matchId = String(result.matchId);
+  const previous = resultWriteChains.get(matchId) || Promise.resolve();
+  const write = previous.catch(() => {}).then(async () => {
     await supabaseRequest('goal_radar_results?on_conflict=match_id', {
       method: 'POST',
       body: [{
@@ -437,8 +573,14 @@ async function persistResult(result) {
       }],
       prefer: 'resolution=merge-duplicates,return=minimal'
     });
+  });
+  resultWriteChains.set(matchId, write);
+  try {
+    await write;
   } catch (error) {
     console.warn('Maç sonucu Supabase kaydı başarısız:', error.message);
+  } finally {
+    if (resultWriteChains.get(matchId) === write) resultWriteChains.delete(matchId);
   }
 }
 
@@ -1410,11 +1552,20 @@ function summarizeMatchStats(sources, match = null) {
         ? home + away
         : found[stat];
 
-      // Merge missing team splits from later providers even when an earlier
-      // source already supplied a match total (e.g. PitchAPI + SportAPI).
+      // A provider's team splits may only complement an earlier match
+      // total when both sides are present and reconcile to that total.
+      // Otherwise we'd combine observations from different snapshots and
+      // publish internally contradictory home/away and total values.
+      const hasExistingTotal = result[stat] != null;
+      const hasCompleteSplit = home != null && away != null;
+      const splitTolerance = stat === 'xg' ? 0.05 : 0;
+      const splitReconciles = hasCompleteSplit && hasExistingTotal &&
+        Math.abs((home + away) - result[stat]) <= splitTolerance + 1e-9;
       if (result[stat] == null && total != null) result[stat] = total;
-      if (result[stat + 'Home'] == null && home != null) result[stat + 'Home'] = home;
-      if (result[stat + 'Away'] == null && away != null) result[stat + 'Away'] = away;
+      if (result[stat + 'Home'] == null && home != null &&
+          (!hasExistingTotal || splitReconciles)) result[stat + 'Home'] = home;
+      if (result[stat + 'Away'] == null && away != null &&
+          (!hasExistingTotal || splitReconciles)) result[stat + 'Away'] = away;
       // A missing opponent split is unknown, not zero. Never synthesize
       // a match total from only the home or away value.
       if (result[stat] == null &&
@@ -1439,7 +1590,9 @@ function halfStats(sources, half, match = null) {
     corners: null, cornersHome: null, cornersAway: null,
     yellowCards: null, yellowCardsHome: null, yellowCardsAway: null,
     redCards: null, redCardsHome: null, redCardsAway: null,
-    bigChances: null, bigChancesHome: null, bigChancesAway: null
+    bigChances: null, bigChancesHome: null, bigChancesAway: null,
+    saves: null, savesHome: null, savesAway: null,
+    fouls: null, foulsHome: null, foulsAway: null
   };
 
   for (const source of sources) {
@@ -1456,7 +1609,8 @@ function halfStats(sources, half, match = null) {
 
     for (const stat of [
       'shots', 'shotsOnTarget', 'xg', 'dangerousAttacks', 'attacks',
-      'possession', 'corners', 'yellowCards', 'redCards', 'bigChances'
+      'possession', 'corners', 'yellowCards', 'redCards', 'bigChances',
+      'saves', 'fouls'
     ]) {
       const home = found[stat + 'Home'];
       const away = found[stat + 'Away'];
@@ -1493,7 +1647,9 @@ function marketStatsForHalf(sources, match, half) {
       'corners', 'cornersHome', 'cornersAway',
       'yellowCards', 'yellowCardsHome', 'yellowCardsAway',
       'redCards', 'redCardsHome', 'redCardsAway',
-      'bigChances', 'bigChancesHome', 'bigChancesAway']) {
+      'bigChances', 'bigChancesHome', 'bigChancesAway',
+      'saves', 'savesHome', 'savesAway',
+      'fouls', 'foulsHome', 'foulsAway']) {
       if (result[key] == null && overall[key] != null) {
         result[key] = overall[key];
       }
@@ -1517,7 +1673,9 @@ function marketStatsForHalf(sources, match, half) {
       'corners', 'cornersHome', 'cornersAway',
       'yellowCards', 'yellowCardsHome', 'yellowCardsAway',
       'redCards', 'redCardsHome', 'redCardsAway',
-      'bigChances', 'bigChancesHome', 'bigChancesAway']) {
+      'bigChances', 'bigChancesHome', 'bigChancesAway',
+      'saves', 'savesHome', 'savesAway',
+      'fouls', 'foulsHome', 'foulsAway']) {
         if (result[key] == null &&
             overall[key] != null &&
             atHalfTime[key] != null) {
@@ -1576,18 +1734,10 @@ function eventAdjustedMetricValue(metric, value, stats, side = null) {
     if (corners != null) adjusted += Math.min(6, corners * 0.75);
   }
   if (metric === 'attacks') {
-    const reds = side ? read('redCards') : readEventTotal('redCards');
-    const opponentReds = side ? read('redCards', oppositeSuffix) : null;
+    // Red cards are handled once by redCardShareAdjustment(), which has
+    // event timing and side-aware pressure context. Applying a second
+    // attacks multiplier here would count the same dismissal twice.
     const yellows = side ? read('yellowCards') : readEventTotal('yellowCards');
-    if (side) {
-      // A sending-off changes the team's attacking capacity directionally.
-      // Multiplicative scaling remains visible even when attacks has a small
-      // model weight, while keeping the event bounded.
-      if (reds != null) adjusted *= Math.max(0.65, 1 - Math.min(1, reds) * 0.20);
-      if (opponentReds != null) adjusted *= Math.min(1.35, 1 + Math.min(1, opponentReds) * 0.20);
-    } else if (reds != null) {
-      adjusted += Math.min(2, reds);
-    }
     if (yellows != null) {
       adjusted *= Math.max(0.95, 1 - Math.min(0.05, Math.max(0, yellows - 3) * 0.01));
     }
@@ -1900,7 +2050,8 @@ function predictHalfMarkets(stats, m, half) {
   let home = unavailable('Ev sahibi için eşleşen xG, şut veya baskı verisi bekleniyor.');
   let away = unavailable('Deplasman için eşleşen xG, şut veya baskı verisi bekleniyor.');
 
-  if (baseTotalProbability != null && weightTotal > 0 && availableShareWeight > 0) {
+  const shareCoverage = weightTotal > 0 ? availableShareWeight / weightTotal : 0;
+  if (baseTotalProbability != null && weightTotal > 0 && shareCoverage >= 0.25) {
     const baseHomeShare = Math.max(0, Math.min(1, weightedHome / weightTotal));
     // Existing six weights remain the base. Live event context is a separate,
     // tightly bounded adjustment and never invents missing event values.
@@ -2255,10 +2406,15 @@ function redCardShareAdjustment(stats, match) {
     });
   }
 
+  const currentMinute = Math.max(0, Number(match.minute || 0) +
+    Number(match.addedMinute || 0));
+  const statCardsFor = side =>
+    finite(stats['redCards' + (side === 'home' ? 'Home' : 'Away')]) ?? 0;
   const cardsFor = side => {
-    const statCount = finite(stats['redCards' + (side === 'home' ? 'Home' : 'Away')]);
-    const eventCount = eventCards[side].length;
-    return Math.max(statCount ?? 0, eventCount);
+    const eventCount = eventCards[side].filter(card =>
+      card.minute == null || card.minute <= currentMinute
+    ).length;
+    return Math.max(statCardsFor(side), eventCount);
   };
   const homeReds = cardsFor('home');
   const awayReds = cardsFor('away');
@@ -2292,14 +2448,18 @@ function redCardShareAdjustment(stats, match) {
   const scoreAway = finite(match.awayScore);
   if (scoreHome == null || scoreAway == null) return 0;
 
-  const currentMinute = Math.max(0, Number(match.minute || 0) +
-    Number(match.addedMinute || 0));
   const timingFor = side => {
-    const card = eventCards[side][0];
-    if (!card || card.minute == null) return 0.70;
-    // Ignore malformed future incidents rather than anticipating a dismissal.
-    if (card.minute > currentMinute) return 0;
-    return Math.max(0.35, Math.min(1, (90 - card.minute) / 60));
+    const eligible = eventCards[side]
+      .filter(card => card.minute != null && card.minute <= currentMinute)
+      .sort((a, b) => a.minute - b.minute);
+    if (eligible.length) {
+      return Math.max(0.35, Math.min(1, (90 - eligible[0].minute) / 60));
+    }
+    // A provider may report a card count without its incident minute.
+    if (statCardsFor(side) > 0 || eventCards[side].some(card => card.minute == null)) {
+      return 0.70;
+    }
+    return 0;
   };
 
   const sideEffect = (side, redCount) => {
@@ -2340,6 +2500,15 @@ function wilsonLowerBound(successes, samples, z = 1.96) {
   return Math.max(0, (center - margin) / denominator);
 }
 
+function isValidProbabilityPercent(value) {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value >= 0 && value <= 100;
+  }
+  if (typeof value !== 'string' || !value.trim()) return false;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 && parsed <= 100;
+}
+
 function calibratePrediction(pred, predictionType, league = null, goalsAtSnapshot = 0) {
   if (!pred?.available) return pred;
   const predictionPhase = Number(goalsAtSnapshot || 0) > 0
@@ -2347,7 +2516,7 @@ function calibratePrediction(pred, predictionType, league = null, goalsAtSnapsho
   const resolved = predictionHistory.filter(row =>
     row.predictionType === predictionType &&
     isSnapshotResolved(row) &&
-    Number.isFinite(Number(row.probability)) &&
+    isValidProbabilityPercent(row.probability) &&
     (row.predictionPhase || (Number(row.goalsSoFar || 0) > 0 ? 'post_goal' : 'pre_goal')) === predictionPhase
   );
   // First select the latest resolved forecast for each independent match.
@@ -2360,10 +2529,15 @@ function calibratePrediction(pred, predictionType, league = null, goalsAtSnapsho
     if (!key) continue;
     const minute = Math.max(0, Number(row.minute || 0)) +
       Math.max(0, Number(row.addedMinute || 0)) / 10;
-    const timestamp = Date.parse(row.resolvedAt || row.createdAt || '') || 0;
+    const parsedTimestamp = Date.parse(row.resolvedAt || row.createdAt || '');
+    const timestamp = Number.isFinite(parsedTimestamp) ? parsedTimestamp : 0;
     const previous = latestByMatch.get(key);
+    const rowId = String(row.id || '');
+    const previousId = String(previous?.row?.id || '');
     if (!previous || minute > previous.minute ||
-        (minute === previous.minute && timestamp > previous.timestamp)) {
+        (minute === previous.minute && timestamp > previous.timestamp) ||
+        (minute === previous.minute && timestamp === previous.timestamp &&
+          rowId && (!previousId || rowId < previousId))) {
       latestByMatch.set(key, { row, minute, timestamp });
     }
   }
@@ -2440,27 +2614,28 @@ function calibrationSummary() {
   const resolved = predictionHistory.filter(row =>
     isSnapshotResolved(row) &&
     marketTypes.includes(row.predictionType) &&
-    Number.isFinite(Number(row.probability)) &&
+    isValidProbabilityPercent(row.probability) &&
     Number(row.probability) >= 0 &&
     Number(row.probability) <= 100 &&
     row.matchId != null
   );
 
-  // Count only the latest resolved forecast per match and market.
-  const latestByMatchMarket = new Map();
+  // Use the first available forecast per match and market. Selecting terminal
+  // snapshots can bias results toward near-end decisions and hide early misses.
+  const firstByMatchMarket = new Map();
   for (const row of resolved) {
-    const phase = row.predictionPhase || (Number(row.goalsSoFar || 0) > 0 ? 'post_goal' : 'pre_goal');
-    const key = String(row.matchId) + ':' + row.predictionType + ':' + phase;
-    const minute = Math.max(0, Number(row.minute || 0)) +
-      Math.max(0, Number(row.addedMinute || 0)) / 10;
-    const timestamp = Date.parse(row.resolvedAt || row.createdAt || '') || 0;
-    const previous = latestByMatchMarket.get(key);
-    if (!previous || minute > previous.minute ||
-        (minute === previous.minute && timestamp > previous.timestamp)) {
-      latestByMatchMarket.set(key, { row, minute, timestamp });
+    const key = String(row.matchId) + ':' + row.predictionType;
+    const createdAt = Date.parse(row.createdAt || '');
+    if (!Number.isFinite(createdAt)) continue;
+    const previous = firstByMatchMarket.get(key);
+    const rowId = String(row.id || '');
+    const previousId = String(previous?.row?.id || '');
+    if (!previous || createdAt < previous.timestamp ||
+        (createdAt === previous.timestamp && rowId && (!previousId || rowId < previousId))) {
+      firstByMatchMarket.set(key, { row, timestamp: createdAt });
     }
   }
-  const rows = [...latestByMatchMarket.values()].map(item => item.row);
+  const rows = [...firstByMatchMarket.values()].map(item => item.row);
   const byMatch = new Map();
   const byMarket = {};
 
@@ -2476,19 +2651,42 @@ function calibrationSummary() {
       logLoss: -(y * Math.log(clipped) + (1 - y) * Math.log(1 - clipped))
     };
   });
-  const metrics = scored => ({
-    resolved: scored.length,
-    correct: scored.filter(row => row.correct).length,
-    accuracy: scored.length
-      ? Math.round(scored.filter(row => row.correct).length / scored.length * 1000) / 10
-      : null,
-    brier: scored.length
-      ? scored.reduce((sum, row) => sum + row.brier, 0) / scored.length
-      : null,
-    logLoss: scored.length
-      ? scored.reduce((sum, row) => sum + row.logLoss, 0) / scored.length
-      : null
-  });
+  const metrics = scored => {
+    const truePositive = scored.filter(row => row.p >= 50 && row.y === 1).length;
+    const falsePositive = scored.filter(row => row.p >= 50 && row.y === 0).length;
+    const falseNegative = scored.filter(row => row.p < 50 && row.y === 1).length;
+    const trueNegative = scored.filter(row => row.p < 50 && row.y === 0).length;
+    const predictedPositive = truePositive + falsePositive;
+    const actualPositive = truePositive + falseNegative;
+    return {
+      resolved: scored.length,
+      correct: scored.filter(row => row.correct).length,
+      accuracy: scored.length
+        ? Math.round(scored.filter(row => row.correct).length / scored.length * 1000) / 10
+        : null,
+      threshold: 50,
+      predictedPositiveCount: predictedPositive,
+      actualPositiveCount: actualPositive,
+      truePositiveCount: truePositive,
+      falsePositiveCount: falsePositive,
+      falseNegativeCount: falseNegative,
+      trueNegativeCount: trueNegative,
+      precision: predictedPositive
+        ? Math.round(truePositive / predictedPositive * 1000) / 1000 : null,
+      falseDiscoveryRate: predictedPositive
+        ? Math.round(falsePositive / predictedPositive * 1000) / 1000 : null,
+      falsePositiveRate: falsePositive + trueNegative
+        ? Math.round(falsePositive / (falsePositive + trueNegative) * 1000) / 1000 : null,
+      recall: actualPositive
+        ? Math.round(truePositive / actualPositive * 1000) / 1000 : null,
+      brier: scored.length
+        ? scored.reduce((sum, row) => sum + row.brier, 0) / scored.length
+        : null,
+      logLoss: scored.length
+        ? scored.reduce((sum, row) => sum + row.logLoss, 0) / scored.length
+        : null
+    };
+  };
 
   for (const type of marketTypes) {
     byMarket[type] = metrics(scoreRows(rows.filter(row => row.predictionType === type)));
@@ -2552,28 +2750,28 @@ function calibrationSummary() {
 function performanceSummary(history = predictionHistory) {
   const eligible = history.filter(row =>
     isSnapshotResolved(row) &&
-    ['first_half_total', 'second_half_total', 'remaining_match'].includes(row.predictionType) &&
+    ['first_half_total', 'first_half_home', 'first_half_away', 'second_half_total', 'second_half_home', 'second_half_away', 'remaining_match'].includes(row.predictionType) &&
     row.matchId != null &&
-    Number.isFinite(Number(row.probability)) &&
+    isValidProbabilityPercent(row.probability) &&
     Number(row.probability) >= 0 &&
     Number(row.probability) <= 100
   );
-  // Evaluate only the latest resolved forecast per match and market.
-  // Repeated snapshots from one fixture must not masquerade as independent samples.
-  const latest = new Map();
+  // Match calibrationSummary and the chronological backtest: retain the
+  // first available forecast per fixture and market, not the terminal snapshot.
+  const first = new Map();
   for (const row of eligible) {
-    const phase = row.predictionPhase || (Number(row.goalsSoFar || 0) > 0 ? 'post_goal' : 'pre_goal');
-    const key = String(row.matchId) + ':' + row.predictionType + ':' + phase;
-    const minute = Math.max(0, Number(row.minute || 0)) +
-      Math.max(0, Number(row.addedMinute || 0)) / 10;
-    const timestamp = Date.parse(row.resolvedAt || row.createdAt || '') || 0;
-    const previous = latest.get(key);
-    if (!previous || minute > previous.minute ||
-        (minute === previous.minute && timestamp > previous.timestamp)) {
-      latest.set(key, { row, minute, timestamp });
+    const key = String(row.matchId) + ':' + row.predictionType;
+    const createdAt = Date.parse(row.createdAt || '');
+    if (!Number.isFinite(createdAt)) continue;
+    const previous = first.get(key);
+    const rowId = String(row.id || '');
+    const previousId = String(previous?.row?.id || '');
+    if (!previous || createdAt < previous.timestamp ||
+        (createdAt === previous.timestamp && rowId && (!previousId || rowId < previousId))) {
+      first.set(key, { row, timestamp: createdAt });
     }
   }
-  const rows = [...latest.values()].map(item => item.row);
+  const rows = [...first.values()].map(item => item.row);
   const scored = rows.map(row => {
     const probability = Number(row.probability) / 100;
     const outcome = row.outcome ? 1 : 0;
@@ -2662,10 +2860,26 @@ function performanceSummary(history = predictionHistory) {
       verified_90: count >= 100 && lower95 >= 90
     };
   });
+  const matches = new Map();
+  for (const row of rows) {
+    const key = String(row.matchId);
+    if (!matches.has(key)) matches.set(key, []);
+    matches.get(key).push(row);
+  }
+  const matchGroups = [...matches.values()];
+  const correctMatches = matchGroups.filter(group =>
+    group.every(row => (Number(row.probability) >= 50) === Boolean(row.outcome))
+  ).length;
+
   const ninetyBand = confidenceBands.find(band => band.range === '90-100');
   return {
     count: rows.length,
     resolvedMarkets: rows.length,
+    evaluatedMatches: matchGroups.length,
+    correctMatches,
+    measuredMatchAccuracy: matchGroups.length
+      ? Math.round(correctMatches / matchGroups.length * 1000) / 10
+      : null,
     accuracy: scored.length
       ? Math.round(scored.filter(row => row.correct).length / scored.length * 1000) / 10
       : null,
@@ -2675,8 +2889,42 @@ function performanceSummary(history = predictionHistory) {
     logLoss: scored.length
       ? scored.reduce((sum, row) => sum + row.logLoss, 0) / scored.length
       : null,
+    byMarket: Object.fromEntries(
+      [...new Set(rows.map(row => row.predictionType))].sort().map(type => {
+        const marketRows = scored.filter((_, index) => rows[index].predictionType === type);
+        const correct = marketRows.filter(row => row.correct).length;
+        const truePositive = marketRows.filter(row => row.probability >= 50 && row.outcome === 1).length;
+        const falsePositive = marketRows.filter(row => row.probability >= 50 && row.outcome === 0).length;
+        const falseNegative = marketRows.filter(row => row.probability < 50 && row.outcome === 1).length;
+        const trueNegative = marketRows.filter(row => row.probability < 50 && row.outcome === 0).length;
+        const predictedPositive = truePositive + falsePositive;
+        const actualPositive = truePositive + falseNegative;
+        return [type, {
+          count: marketRows.length,
+          accuracy: marketRows.length
+            ? Math.round(correct / marketRows.length * 1000) / 10 : null,
+          predictedPositiveCount: predictedPositive,
+          actualPositiveCount: actualPositive,
+          truePositiveCount: truePositive,
+          falsePositiveCount: falsePositive,
+          falseNegativeCount: falseNegative,
+          trueNegativeCount: trueNegative,
+          precision: predictedPositive ? Math.round(truePositive / predictedPositive * 1000) / 1000 : null,
+          falseDiscoveryRate: predictedPositive ? Math.round(falsePositive / predictedPositive * 1000) / 1000 : null,
+          falsePositiveRate: falsePositive + trueNegative
+            ? Math.round(falsePositive / (falsePositive + trueNegative) * 1000) / 1000 : null,
+          recall: actualPositive ? Math.round(truePositive / actualPositive * 1000) / 1000 : null,
+          brier: marketRows.length
+            ? marketRows.reduce((sum, row) => sum + row.brier, 0) / marketRows.length : null,
+          logLoss: marketRows.length
+            ? marketRows.reduce((sum, row) => sum + row.logLoss, 0) / marketRows.length : null
+        }];
+      })
+    ),
     buckets,
     confidenceBands,
+    chronologicalEnsemble: evaluateChronologicalEnsemble(history),
+    liveDecisionPoints: evaluateLiveDecisionPoints(history),
     verified90: Boolean(ninetyBand?.verified_90),
     confidencePolicy: {
       minimumSamplesForVerified90: 100,
@@ -2694,11 +2942,17 @@ function pushBounded(list, item, limit = HISTORY_LIMIT) {
   }
 }
 
+function parseValidGoalScore(value) {
+  if (typeof value !== 'number' && typeof value !== 'string') return null;
+  if (typeof value === 'string' && !value.trim()) return null;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+}
+
 function createHalfTimeStateSnapshot(m, stats, homeScore, awayScore) {
-  const home = Number(homeScore);
-  const away = Number(awayScore);
-  if (!Number.isFinite(home) || !Number.isFinite(away) ||
-      home < 0 || away < 0) return null;
+  const home = parseValidGoalScore(homeScore);
+  const away = parseValidGoalScore(awayScore);
+  if (home == null || away == null || !m?.id) return null;
   const safeStats = {};
   if (stats && typeof stats === 'object') {
     for (const [key, value] of Object.entries(stats)) {
@@ -2733,11 +2987,12 @@ function restoreHalfTimeState(row) {
   if (!row || row.predictionType !== 'halftime_state' || !row.matchId) return false;
   try {
     const state = JSON.parse(row.score || '');
-    const home = Number(state.home);
-    const away = Number(state.away);
-    const total = Number(state.total);
-    if (![home, away, total].every(Number.isFinite) ||
-        home < 0 || away < 0 || total !== home + away) return false;
+    if (!state || typeof state !== 'object' || Array.isArray(state)) return false;
+    const home = parseValidGoalScore(state.home);
+    const away = parseValidGoalScore(state.away);
+    const total = parseValidGoalScore(state.total);
+    if (home == null || away == null || total == null ||
+        total !== home + away) return false;
     halfTimeScores.set(row.matchId, { home, away, total });
     halfTimeGoals.set(row.matchId, total);
     if (state.stats && typeof state.stats === 'object') {
@@ -2749,7 +3004,7 @@ function restoreHalfTimeState(row) {
   }
 }
 
-function saveSnapshot(m, predictionType, pred, baseline = null) {
+function saveSnapshot(m, predictionType, pred, baseline = null, stats = null) {
   if (!pred?.available) return;
   const half = predictionType.startsWith('first_half') ? 1
     : predictionType.startsWith('second_half') ? 2 : 3;
@@ -2759,9 +3014,18 @@ function saveSnapshot(m, predictionType, pred, baseline = null) {
   // Record a fresh forecast every five match-minutes and immediately after
   // any score change. This gives calibration a sequence of real forecasts,
   // rather than permanently retaining only the first forecast per half.
-  const minute = Math.max(0, Number(m.minute || 0));
-  const added = Math.max(0, Number(m.addedMinute || 0));
-  const minuteBucket = Math.floor((minute + added / 10) / 5);
+  // Missing or malformed clock data must not be fabricated as minute zero.
+  const rawMinute = m?.minute;
+  const rawAddedMinute = m?.addedMinute ?? 0;
+  if (rawMinute == null || rawMinute === '' ||
+      (typeof rawMinute === 'string' && !rawMinute.trim()) ||
+      rawAddedMinute == null || rawAddedMinute === '' ||
+      (typeof rawAddedMinute === 'string' && !rawAddedMinute.trim())) return;
+  const minute = Number(rawMinute);
+  const added = Number(rawAddedMinute);
+  if (!Number.isFinite(minute) || !Number.isFinite(added) ||
+      minute < 0 || added < 0) return;
+  const minuteBucket = Math.floor((minute + added) / 5);
   const score = `${m.homeScore}-${m.awayScore}`;
   const key = `${m.id}:${predictionType}:${minuteBucket}:${score}`;
   if (lastSnapshot.has(key)) return;
@@ -2779,6 +3043,71 @@ function saveSnapshot(m, predictionType, pred, baseline = null) {
     score,
     goalsSoFar: goals,
     predictionPhase: Number(goals) > 0 ? 'post_goal' : 'pre_goal',
+    modelFeatures: (() => {
+      if (!stats || typeof stats !== 'object') return null;
+      const featureKeys = [
+        'xg', 'xgHome', 'xgAway',
+        'shotsOnTarget', 'shotsOnTargetHome', 'shotsOnTargetAway',
+        'shots', 'shotsHome', 'shotsAway',
+        'dangerousAttacks', 'dangerousAttacksHome', 'dangerousAttacksAway',
+        'attacks', 'attacksHome', 'attacksAway',
+        'possession', 'possessionHome', 'possessionAway',
+        'bigChances', 'bigChancesHome', 'bigChancesAway',
+        'corners', 'cornersHome', 'cornersAway',
+        'yellowCards', 'yellowCardsHome', 'yellowCardsAway',
+        'redCards', 'redCardsHome', 'redCardsAway',
+        'saves', 'savesHome', 'savesAway',
+        'fouls', 'foulsHome', 'foulsAway',
+        'leagueStrengthTotalAdjustment', 'leagueStrengthShareAdjustment'
+      ];
+      const metrics = {};
+      const strictNumber = value => {
+        if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+        if (typeof value !== 'string' || !value.trim()) return null;
+        const parsed = Number(value);
+        return Number.isFinite(parsed) ? parsed : null;
+      };
+      for (const key of featureKeys) {
+        const number = strictNumber(stats[key]);
+        if (number != null) metrics[key] = number;
+      }
+      const historical = strictNumber(pred.historicalBaseline?.probability);
+      const liveValue = strictNumber(pred.olur);
+      const rawValue = strictNumber(pred.raw);
+      const momentumValue = strictNumber(pred.momentumAdjustment);
+      return {
+        schemaVersion: 1,
+        metrics,
+        context: {
+          half,
+          elapsedMinute: half === 2
+            ? Math.max(0, minute > 45 ? minute - 45 + added : added)
+            : Math.max(0, minute + added),
+          remainingMinutes: Math.max(0,
+            (half === 1 || half === 2 ? 47 : 92) -
+            (half === 2
+              ? Math.max(0, minute > 45 ? minute - 45 + added : added)
+              : Math.max(0, minute + added))),
+          score,
+          predictionType
+        },
+        // Store the final probability shown to users as the live-model
+        // benchmark. Keep the pre-calibration raw output separately so the
+        // shadow backtest never compares against a different forecast.
+        liveModelProbability: liveValue != null &&
+          liveValue >= 0 && liveValue <= 100
+          ? liveValue : null,
+        rawModelProbability: rawValue != null &&
+          rawValue >= 0 && rawValue <= 1
+          ? rawValue * 100 : null,
+        historicalProbability: pred.historicalBaseline?.available &&
+          historical != null && Number.isFinite(historical) &&
+          historical >= 0 && historical <= 100 ? historical : null,
+        historicalSampleCount: strictNumber(pred.historicalBaseline?.distinctMatchCount) != null
+          ? Math.max(0, strictNumber(pred.historicalBaseline.distinctMatchCount)) : 0,
+        momentumAdjustment: momentumValue
+      };
+    })(),
     probability: pred.olur,
     outcome: null,
     resolved: false,
@@ -2816,52 +3145,36 @@ function resolvePredictions(matchId, predictionType, finalTotalGoals) {
   }
 }
 
-function resolveHalfTimePredictions(matchId, finalHomeScore, finalAwayScore, halfTime) {
-  const rawScores = [finalHomeScore, finalAwayScore,
-    halfTime?.home, halfTime?.away, halfTime?.total];
-  if (rawScores.some(value => value == null ||
-      (typeof value === 'string' && value.trim() === ''))) return false;
-
-  const home = Number(finalHomeScore);
-  const away = Number(finalAwayScore);
-  const htHome = Number(halfTime.home);
-  const htAway = Number(halfTime.away);
-  const htTotal = Number(halfTime.total);
-
-  // Son skor ve devre arası kaydı eksik/uyumsuzsa hiçbir pazarı çözme.
-  if (![home, away, htHome, htAway, htTotal].every(Number.isFinite) ||
-      [home, away, htHome, htAway, htTotal].some(value => value < 0) ||
-      !Number.isInteger(home) || !Number.isInteger(away) ||
-      !Number.isInteger(htHome) || !Number.isInteger(htAway) ||
-      htTotal !== htHome + htAway || home < htHome || away < htAway) {
-    return false;
-  }
+function resolveHalfTimePredictions(matchId, finalHomeScore, finalAwayScore, halfTime, options = {}) {
+  if (!halfTime || typeof halfTime !== 'object' || Array.isArray(halfTime)) return false;
+  const home = parseValidGoalScore(finalHomeScore);
+  const away = parseValidGoalScore(finalAwayScore);
+  const htHome = parseValidGoalScore(halfTime.home);
+  const htAway = parseValidGoalScore(halfTime.away);
+  const htTotal = parseValidGoalScore(halfTime.total);
+  if ([home, away, htHome, htAway, htTotal].some(value => value == null) ||
+      htTotal !== htHome + htAway || home < htHome || away < htAway) return false;
 
   resolvePredictions(matchId, 'first_half_total', htTotal);
   resolvePredictions(matchId, 'first_half_home', htHome);
   resolvePredictions(matchId, 'first_half_away', htAway);
+
+  // AET skoru uzatma gollerini de içerir; 90. dakika skoru olmadan
+  // normal ikinci yarı pazarlarını güvenilir biçimde sonuçlandıramayız.
+  if (options.includeSecondHalf === false) return true;
+
   resolvePredictions(matchId, 'second_half_total', (home + away) - htTotal);
   resolvePredictions(matchId, 'second_half_home', home - htHome);
   resolvePredictions(matchId, 'second_half_away', away - htAway);
   return true;
 }
-
 function totalGoals(m) {
-  if (m.homeScore == null || m.awayScore == null) return null;
-
-  const parseScore = value => {
-    if (typeof value === 'string' && value.trim() === '') return null;
-    if (typeof value !== 'number' && typeof value !== 'string') return null;
-    const number = Number(value);
-    return Number.isFinite(number) && number >= 0 ? number : null;
-  };
-
-  const home = parseScore(m.homeScore);
-  const away = parseScore(m.awayScore);
-
-  if (home == null || away == null ||
-      !Number.isInteger(home) || !Number.isInteger(away)) return null;
-  return home + away;
+  if (!m || typeof m !== 'object') return null;
+  const home = parseValidGoalScore(m.homeScore);
+  const away = parseValidGoalScore(m.awayScore);
+  if (home == null || away == null) return null;
+  const total = home + away;
+  return Number.isSafeInteger(total) ? total : null;
 }
 
 
@@ -3002,10 +3315,78 @@ function buildSpecialMarketModels(match, history = resultHistory) {
 
 function finishMatch(m) {
   stopPitchLiveStream(m.id);
-  // Skor daha önce doğrulanmışsa tekrarlanan FT yanıtını yok say.
-  // Eksik skorla gelen ilk FT kaydı ise sağlayıcı düzeltmesini kabul et.
+
+  // Canceled, postponed and abandoned fixtures are terminal for list cleanup,
+  // but they are not completed football results and must never resolve forecasts.
+  if (!isFinalResultStatus(m.status)) {
+    matches.delete(m.id);
+    analyses.delete(m.id);
+    terminalStatusChecks.delete(m.id);
+    matchDetailsCache.delete(m.id);
+    matchSquadCache.delete(m.id);
+    lastScore.delete(m.id);
+    lastPeriod.delete(m.id);
+    halfTimeGoals.delete(m.id);
+    halfTimeScores.delete(m.id);
+    halfTimeStats.delete(m.id);
+    for (const key of lastSnapshot.keys()) {
+      if (key.startsWith(m.id + ':')) lastSnapshot.delete(key);
+    }
+    return false;
+  }
+
+  // Doğrulanmış sonuç tahmin geçmişinin sabit referansıdır. Sonradan gelen
+  // farklı FT/AET skoru sessizce kaybolmasın; ana sonucu değiştirmeden denetim
+  // notuna ekle. Böylece geçmişte çözümlenen tahminler geriye dönük oynatılmaz.
   const previousCompleted = completed.get(m.id);
-  if (previousCompleted && totalGoals(previousCompleted) != null) return;
+  if (previousCompleted && totalGoals(previousCompleted) != null) {
+    const previousScore = String(previousCompleted.homeScore) + '-' + String(previousCompleted.awayScore);
+    const incomingScore = totalGoals(m) == null ? null : String(m.homeScore) + '-' + String(m.awayScore);
+    const existingIndex = resultHistory.findIndex(row => row.matchId === m.id);
+    // A completed marker may outlive its bounded history row. Rebuild the
+    // canonical result even when the repeated provider score is identical.
+    const canonical = existingIndex >= 0
+      ? resultHistory[existingIndex]
+      : {
+          matchId: m.id,
+          home: previousCompleted.home,
+          away: previousCompleted.away,
+          league: previousCompleted.league || '',
+          homeScore: previousCompleted.homeScore,
+          awayScore: previousCompleted.awayScore,
+          status: previousCompleted.status || 'FT',
+          statistics: previousCompleted.statistics || previousCompleted.finalStatistics || null,
+          events: normalizeMatchEvents(previousCompleted.events, previousCompleted),
+          finishedAt: previousCompleted.finishedAt || now()
+        };
+    if (existingIndex < 0) pushBounded(resultHistory, canonical, 1000);
+
+    if (incomingScore && incomingScore !== previousScore && canonical) {
+      const statistics = canonical.statistics && typeof canonical.statistics === 'object'
+        ? { ...canonical.statistics }
+        : {};
+      const audit = Array.isArray(statistics._resultAudit) ? [...statistics._resultAudit] : [];
+      const auditKey = [incomingScore, norm(m.status), String(m.provider || '')].join('|');
+      if (!audit.some(item => item.key === auditKey)) {
+        audit.push({
+          key: auditKey,
+          reportedHomeScore: m.homeScore,
+          reportedAwayScore: m.awayScore,
+          reportedStatus: m.status,
+          provider: m.provider || null,
+          sources: Array.isArray(m.sources) ? m.sources : [],
+          observedAt: now(),
+          reason: 'final_score_conflicts_with_canonical_result'
+        });
+        statistics._resultAudit = audit.slice(-10);
+        canonical.statistics = statistics;
+      }
+    }
+    // Upsert the canonical copy to repair missing persistence without ever
+    // allowing a repeated or conflicting provider row to replace its score.
+    persistResult(canonical);
+    return;
+  }
 
   const goals = totalGoals(m);
   const finalAnalysis = analyses.get(m.id) || null;
@@ -3020,9 +3401,13 @@ function finishMatch(m) {
   });
 
   if (goals != null) {
-    resolvePredictions(m.id, 'remaining_match', goals);
+    const isAet = isExtraTimeFinalStatus(m.status);
+    // remaining_match is defined to the end of regular time, not extra time.
+    if (!isAet) resolvePredictions(m.id, 'remaining_match', goals);
     const ht = halfTimeScores.get(m.id);
-    if (ht) resolveHalfTimePredictions(m.id, m.homeScore, m.awayScore, ht);
+    if (ht) resolveHalfTimePredictions(m.id, m.homeScore, m.awayScore, ht, {
+      includeSecondHalf: !isAet
+    });
   }
 
   const result = {
@@ -3034,10 +3419,29 @@ function finishMatch(m) {
     awayScore: m.awayScore,
     status: m.status,
     // Lig bilgisi JSONB içinde saklanır; geçmiş model örnekleri ligden ayrıştırılabilir.
-    statistics: finalStatistics ? {
-      ...finalStatistics,
-      _modelMeta: { league: m.league || '', capturedAt: now() }
-    } : null,
+    statistics: {
+      ...(finalStatistics && typeof finalStatistics === 'object' ? finalStatistics : {}),
+      _modelMeta: { league: m.league || '', capturedAt: now() },
+      // Keep provider identity and kickoff context with the canonical result.
+      // This enables later cross-provider duplicate audits without guessing
+      // from team names or changing the primary match_id key.
+      _fixtureIdentity: {
+        kickoff: m.kickoff || null,
+        country: m.country || '',
+        season: m.season == null ? null : String(m.season),
+        provider: m.provider || null,
+        providerMatchId: m.providerMatchId || String(m.id),
+        providerMatchIds: m.providerMatchIds && typeof m.providerMatchIds === 'object'
+          ? { ...m.providerMatchIds }
+          : {},
+        providerLeagueIds: m.providerLeagueIds && typeof m.providerLeagueIds === 'object'
+          ? { ...m.providerLeagueIds }
+          : {},
+        providerTeamIds: m.providerTeamIds && typeof m.providerTeamIds === 'object'
+          ? JSON.parse(JSON.stringify(m.providerTeamIds))
+          : {}
+      }
+    },
     events: normalizeMatchEvents(m.events, m),
     finishedAt: now()
   };
@@ -3273,7 +3677,9 @@ async function analyze(m, live) {
   // even if PitchAPI already supplied xG/shots. This lets later sources fill
   // individual missing fields such as possession, corners, attacks or cards.
   // Per-provider caches and daily request caps prevent excessive API usage.
-  let sources = freshStatsSources([live, stats]);
+  let sources = orderPrimaryStatsSourcesByFreshness(
+    freshStatsSources([live, stats])
+  );
 
   if (SPORTAPI_KEY &&
       (provider === 'sportapi' || m.providerMatchIds?.sportapi)) {
@@ -3419,9 +3825,95 @@ async function analyze(m, live) {
     resolvePredictions(m.id, 'first_half_away', ht.away);
   }
 
+  // Betpractice-inspired NextGoal reference: compare minute + exact score
+  // with resolved historical matches, including fixed future time windows.
+  // This remains a shadow benchmark until chronological validation proves value.
+  const historicalBaselineFor = predictionType => estimateHistoricalGoalProbability({
+    observations: predictionHistory,
+    results: resultHistory,
+    query: {
+      matchId: m.id,
+      predictionType,
+      minute: m.minute,
+      addedMinute: m.addedMinute || 0,
+      score: `${m.homeScore}-${m.awayScore}`,
+      league: m.league,
+      asOf: now()
+    },
+    minDistinctMatches: 100,
+    priorStrength: 20
+  });
+  const activeHistoricalPredictionType = half === 1
+    ? 'first_half_total'
+    : half === 2
+      ? 'second_half_total'
+      : 'remaining_match';
+  const historicalIntervalFor = intervalMinutes => estimateHistoricalIntervalGoalProbability({
+    observations: predictionHistory,
+    results: resultHistory,
+    query: {
+      matchId: m.id,
+      predictionType: activeHistoricalPredictionType,
+      minute: m.minute,
+      addedMinute: m.addedMinute || 0,
+      score: `${m.homeScore}-${m.awayScore}`,
+      league: m.league,
+      asOf: now()
+    },
+    intervalMinutes,
+    minDistinctMatches: 100,
+    priorStrength: 20
+  });
+  const unavailableHistoricalBaseline = reason => ({
+    available: false,
+    probability: null,
+    reason
+  });
+  const historicalBaseline = {
+    model: 'Historical NextGoal minute/score reference',
+    minuteBucketWidth: 5,
+    predictionHorizon: 'current period end',
+    minimumDistinctMatches: 100,
+    remainingMatch: historicalBaselineFor('remaining_match'),
+    firstHalf: half === 1
+      ? {
+          total: historicalBaselineFor('first_half_total'),
+          home: historicalBaselineFor('first_half_home'),
+          away: historicalBaselineFor('first_half_away')
+        }
+      : {
+          total: unavailableHistoricalBaseline('İlk yarı tahmin dönemi etkin değil.'),
+          home: unavailableHistoricalBaseline('İlk yarı tahmin dönemi etkin değil.'),
+          away: unavailableHistoricalBaseline('İlk yarı tahmin dönemi etkin değil.')
+        },
+    secondHalf: half === 2
+      ? {
+          total: historicalBaselineFor('second_half_total'),
+          home: historicalBaselineFor('second_half_home'),
+          away: historicalBaselineFor('second_half_away')
+        }
+      : {
+          total: unavailableHistoricalBaseline('İkinci yarı tahmin dönemi etkin değil.'),
+          home: unavailableHistoricalBaseline('İkinci yarı tahmin dönemi etkin değil.'),
+          away: unavailableHistoricalBaseline('İkinci yarı tahmin dönemi etkin değil.')
+        },
+    nextGoalIntervals: [10, 20, 30].map(intervalMinutes => ({
+      ...historicalIntervalFor(intervalMinutes),
+      intervalMinutes
+    }))
+  };
+  remainingMatch.historicalBaseline = historicalBaseline.remainingMatch;
+  calibratedFirstHalf.total.historicalBaseline = historicalBaseline.firstHalf.total;
+  calibratedFirstHalf.home.historicalBaseline = historicalBaseline.firstHalf.home;
+  calibratedFirstHalf.away.historicalBaseline = historicalBaseline.firstHalf.away;
+  calibratedSecondHalf.total.historicalBaseline = historicalBaseline.secondHalf.total;
+  calibratedSecondHalf.home.historicalBaseline = historicalBaseline.secondHalf.home;
+  calibratedSecondHalf.away.historicalBaseline = historicalBaseline.secondHalf.away;
+
   const analysis = {
     matchId: m.id,
     currentHalf: half,
+    historicalBaseline,
     firstHalf: calibratedFirstHalf,
     secondHalf: calibratedSecondHalf,
     remainingMatch,
@@ -3446,16 +3938,16 @@ async function analyze(m, live) {
   lastPeriod.set(m.id, half);
 
   const ht = halfTimeScores.get(m.id);
-  saveSnapshot(m, 'remaining_match', remainingMatch, totalGoals(m));
+  saveSnapshot(m, 'remaining_match', remainingMatch, totalGoals(m), currentMatchStats);
   if (half === 1) {
-    saveSnapshot(m, 'first_half_total', calibratedFirstHalf.total, totalGoals(m));
-    saveSnapshot(m, 'first_half_home', calibratedFirstHalf.home, m.homeScore);
-    saveSnapshot(m, 'first_half_away', calibratedFirstHalf.away, m.awayScore);
+    saveSnapshot(m, 'first_half_total', calibratedFirstHalf.total, totalGoals(m), firstHalfStats);
+    saveSnapshot(m, 'first_half_home', calibratedFirstHalf.home, m.homeScore, firstHalfStats);
+    saveSnapshot(m, 'first_half_away', calibratedFirstHalf.away, m.awayScore, firstHalfStats);
   }
   if (half === 2 && ht) {
-    saveSnapshot(m, 'second_half_total', calibratedSecondHalf.total, totalGoals(m) - ht.total);
-    saveSnapshot(m, 'second_half_home', calibratedSecondHalf.home, Number(m.homeScore) - ht.home);
-    saveSnapshot(m, 'second_half_away', calibratedSecondHalf.away, Number(m.awayScore) - ht.away);
+    saveSnapshot(m, 'second_half_total', calibratedSecondHalf.total, totalGoals(m) - ht.total, secondHalfStats);
+    saveSnapshot(m, 'second_half_home', calibratedSecondHalf.home, Number(m.homeScore) - ht.home, secondHalfStats);
+    saveSnapshot(m, 'second_half_away', calibratedSecondHalf.away, Number(m.awayScore) - ht.away, secondHalfStats);
   }
   const activePrediction = half === 1 ? calibratedFirstHalf.total
     : half === 2 ? calibratedSecondHalf.total : null;
@@ -3591,6 +4083,17 @@ function hasSufficientPitchStats(data, match = null, half = 0) {
   return true;
 }
 
+function parseStatsTimestamp(raw) {
+  if (raw == null || raw === '') return null;
+  const numeric = typeof raw === 'number' || /^\d+(?:\.\d+)?$/.test(String(raw).trim())
+    ? Number(raw)
+    : NaN;
+  const parsed = Number.isFinite(numeric) && numeric > 0
+    ? new Date(numeric < 1e12 ? numeric * 1000 : numeric).getTime()
+    : Date.parse(String(raw));
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 function extractProviderStatsTimestamp(source) {
   if (!source || typeof source !== 'object') return undefined;
   const containers = [
@@ -3615,13 +4118,7 @@ function extractProviderStatsTimestamp(source) {
     for (const container of containers) {
       for (const key of keys) {
         if (!Object.prototype.hasOwnProperty.call(container, key)) continue;
-        const raw = container[key];
-        if (raw == null || raw === '') return null;
-        const numeric = Number(raw);
-        const parsed = Number.isFinite(numeric) && numeric > 0
-          ? new Date(numeric < 1e12 ? numeric * 1000 : numeric).getTime()
-          : Date.parse(String(raw));
-        return Number.isFinite(parsed) ? parsed : null;
+        return parseStatsTimestamp(container[key]);
       }
     }
   }
@@ -3645,6 +4142,30 @@ function markCachedStatsStale(data, cachedAt) {
   };
 }
 
+function orderPrimaryStatsSourcesByFreshness(sources) {
+  const ordered = [...sources];
+  if (ordered.length < 2) return ordered;
+
+  const timestampFor = source => {
+    if (!source || typeof source !== 'object') return null;
+    const timestamp = source.providerUpdatedAt != null
+      ? parseStatsTimestamp(source.providerUpdatedAt)
+      : extractProviderStatsTimestamp(source);
+    return Number.isFinite(timestamp) ? timestamp : null;
+  };
+
+  // Preserve PitchAPI's live-snapshot priority unless both primary-source
+  // payloads publish valid timestamps. When they do, the newer observation
+  // must win duplicate fields; the older payload may still fill missing ones.
+  const firstTimestamp = timestampFor(ordered[0]);
+  const secondTimestamp = timestampFor(ordered[1]);
+  if (firstTimestamp != null && secondTimestamp != null &&
+      secondTimestamp > firstTimestamp) {
+    [ordered[0], ordered[1]] = [ordered[1], ordered[0]];
+  }
+  return ordered;
+}
+
 function freshStatsSources(sources, currentTime = Date.now()) {
   return sources.filter(source => {
     if (!source || source.statsStale === true || source.stale === true) return false;
@@ -3659,7 +4180,7 @@ function freshStatsSources(sources, currentTime = Date.now()) {
     }
 
     const timestamp = source.providerUpdatedAt != null
-      ? (Date.parse(String(source.providerUpdatedAt)) || null)
+      ? parseStatsTimestamp(source.providerUpdatedAt)
       : extractProviderStatsTimestamp(source);
     if (timestamp === undefined) return true;
     // If a provider publishes its own stats timestamp, require it to be recent.
@@ -4036,16 +4557,80 @@ function sameFixtureTeams(a, b) {
 
 function findBackupFixtureMatch(candidates, normalized, currentTime = Date.now()) {
   const start = startOf(normalized);
+  const incomingCountry = teamMatchKey(normalized.country || '');
+  const incomingLeague = teamMatchKey(normalized.league || '');
+  const incomingSeason = String(normalized.season || '').trim().toLowerCase();
   const eligible = candidates.filter(candidate => {
     if (!sameFixtureTeams(candidate, normalized)) return false;
     const oldStart = startOf(candidate);
-    // Cross-provider identity requires two known kickoff times. Team names
-    // alone are insufficient: the same clubs can meet more than once.
-    if (start == null || oldStart == null) return false;
-    return Math.abs(start - oldStart) <= 6 * 60 * 60 * 1000;
+    // Cross-provider identity requires known kickoff times. Team names alone
+    // are insufficient: the same clubs can meet more than once.
+    if (start == null || oldStart == null ||
+        Math.abs(start - oldStart) > 6 * 60 * 60 * 1000) return false;
+
+    // When both providers expose competition context, contradictions are a
+    // hard mismatch. Missing metadata is tolerated; conflicting metadata is not.
+    const oldCountry = teamMatchKey(candidate.country || '');
+    if (incomingCountry && oldCountry && incomingCountry !== oldCountry) return false;
+    const oldLeague = teamMatchKey(candidate.league || '');
+    if (incomingLeague && oldLeague && incomingLeague !== oldLeague) return false;
+    const oldSeason = String(candidate.season || '').trim().toLowerCase();
+    if (incomingSeason && oldSeason && incomingSeason !== oldSeason) return false;
+    return true;
   });
 
   return eligible.length === 1 ? eligible[0] : null;
+}
+
+function completedFixtureCandidates(results = [...completed.values()]) {
+  return results.map(result => {
+    const identity = result?.statistics?._fixtureIdentity || {};
+    return {
+      ...result,
+      _canonicalResult: result,
+      kickoff: identity.kickoff || null,
+      country: identity.country || '',
+      season: identity.season || null,
+      providerMatchIds: identity.providerMatchIds || {},
+      providerLeagueIds: identity.providerLeagueIds || {},
+      providerTeamIds: identity.providerTeamIds || {}
+    };
+  });
+}
+
+function findCompletedFixtureMatch(normalized, results = [...completed.values()]) {
+  const matched = findBackupFixtureMatch(completedFixtureCandidates(results), normalized);
+  return matched?._canonicalResult || null;
+}
+
+function attachCompletedProviderIdentity(canonical, normalized, provider) {
+  if (!canonical || !normalized || !provider) return false;
+  const statistics = canonical.statistics && typeof canonical.statistics === 'object'
+    ? { ...canonical.statistics }
+    : {};
+  const identity = statistics._fixtureIdentity && typeof statistics._fixtureIdentity === 'object'
+    ? { ...statistics._fixtureIdentity }
+    : {};
+  identity.kickoff = identity.kickoff || normalized.kickoff || null;
+  identity.country = identity.country || normalized.country || '';
+  identity.season = identity.season == null
+    ? (normalized.season == null ? null : String(normalized.season))
+    : String(identity.season);
+  identity.providerMatchIds = {
+    ...(identity.providerMatchIds || {}),
+    [provider]: String(normalized.providerMatchId || normalized.id)
+  };
+  identity.providerLeagueIds = {
+    ...(identity.providerLeagueIds || {}),
+    ...(normalized.providerLeagueIds || {})
+  };
+  identity.providerTeamIds = {
+    ...(identity.providerTeamIds || {}),
+    ...(normalized.providerTeamIds || {})
+  };
+  statistics._fixtureIdentity = identity;
+  canonical.statistics = statistics;
+  return true;
 }
 
 function mergeBackupMatch(raw, provider) {
@@ -4058,6 +4643,43 @@ function mergeBackupMatch(raw, provider) {
   normalized.providerLeagueIds = { ...(normalized.providerLeagueIds || {}) };
   normalized.providerTeamIds = { ...(normalized.providerTeamIds || {}) };
   normalized.sources = [provider];
+
+  // Completed fixtures are not in the active match map. Match them separately
+  // using the same strict team/kickoff/competition checks so a backup provider
+  // cannot resurrect a finished fixture under a second internal ID.
+  const completedMatch = findCompletedFixtureMatch(normalized);
+  if (completedMatch) {
+    const canonical = resultHistory.find(row => row.matchId === completedMatch.matchId) || completedMatch;
+    const incomingGoals = totalGoals(normalized);
+    const canonicalGoals = totalGoals(canonical);
+    if (isFinalResultStatus(normalized.status) &&
+        incomingGoals != null && canonicalGoals != null && incomingGoals !== canonicalGoals) {
+      const statistics = canonical.statistics && typeof canonical.statistics === 'object'
+        ? { ...canonical.statistics }
+        : {};
+      const audit = Array.isArray(statistics._resultAudit) ? [...statistics._resultAudit] : [];
+      const incomingScore = String(normalized.homeScore) + '-' + String(normalized.awayScore);
+      const auditKey = [incomingScore, norm(normalized.status), provider].join('|');
+      if (!audit.some(item => item.key === auditKey)) {
+        audit.push({
+          key: auditKey,
+          reportedHomeScore: normalized.homeScore,
+          reportedAwayScore: normalized.awayScore,
+          reportedStatus: normalized.status,
+          provider,
+          sources: [provider],
+          observedAt: now(),
+          reason: 'cross_provider_completed_fixture_score_conflict'
+        });
+        statistics._resultAudit = audit.slice(-10);
+        canonical.statistics = statistics;
+      }
+    }
+    attachCompletedProviderIdentity(canonical, normalized, provider);
+    persistResult(canonical);
+    return null;
+  }
+
   const old = findBackupFixtureMatch([...matches.values()], normalized);
   if (old) {
     const sources = [...new Set([...(old.sources || [old.provider || 'pitchapi']), provider])];
@@ -6163,11 +6785,16 @@ if (require.main === module) {
 }
 
 module.exports = {
+  evaluateChronologicalEnsemble,
   normalizeMatch,
   parsePitchSseFrame,
   teamMatchKey,
   sameFixtureTeams,
   findBackupFixtureMatch,
+  findCompletedFixtureMatch,
+  restoreResultRows,
+  completedFixtureCandidates,
+  attachCompletedProviderIdentity,
   parseClock,
   dateInTimeZone,
   normalizeGoalApiStats,
@@ -6186,6 +6813,7 @@ module.exports = {
   markCachedStatsFresh,
   markCachedStatsStale,
   freshStatsSources,
+  orderPrimaryStatsSourcesByFreshness,
   extractProviderStatsTimestamp,
   liveEventShareAdjustment,
   redCardShareAdjustment,
@@ -6195,12 +6823,14 @@ module.exports = {
   leagueStrengthTotalAdjustment,
   leagueStrengthShareAdjustment,
   calibratePrediction,
+  isValidProbabilityPercent,
   performanceSummary,
   calibrationSummary,
   summarizeMatchStats,
   currentHalf,
   hasReliableHalfTimeBoundary,
   halfStats,
+  marketStatsForHalf,
   predict,
   predictRemainingMatch,
   combineMatchStats,
@@ -6212,6 +6842,8 @@ module.exports = {
   resolvePredictions,
   reconcilePredictionsWithResults,
   snapshotChunks,
+  snapshotToDatabase,
+  snapshotFromDatabase,
   flushSnapshotBatchCollector,
   resolveHalfTimePredictions,
   totalGoals,
@@ -6219,6 +6851,7 @@ module.exports = {
   buildSpecialMarketModel,
   buildSpecialMarketModels,
   resultHistory,
+  completed,
   predictionHistory,
   lastSnapshot,
   refreshFixtures,

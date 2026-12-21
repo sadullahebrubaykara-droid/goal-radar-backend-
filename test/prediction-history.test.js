@@ -17,11 +17,79 @@ const {
 } = require('../server');
 
 
+test('özellik snapshotları Supabase JSONB alanına kaydedilip geri yüklenir', () => {
+  const { snapshotToDatabase, snapshotFromDatabase } = require('../server');
+  const row = {
+    id: 'feature-roundtrip',
+    matchId: 'match-feature-roundtrip',
+    predictionType: 'second_half_away',
+    minute: 67,
+    addedMinute: 2,
+    goalsSoFar: 1,
+    predictionPhase: 'post_goal',
+    probability: 42,
+    outcome: true,
+    resolved: true,
+    createdAt: '2026-12-21T10:00:00.000Z',
+    resolvedAt: '2026-12-21T11:00:00.000Z',
+    modelFeatures: {
+      schemaVersion: 1,
+      metrics: { xgAway: 0.7, shotsOnTargetAway: 3 },
+      context: { half: 2, predictionType: 'second_half_away' },
+      liveModelProbability: 42
+    }
+  };
+  const databaseRow = snapshotToDatabase(row);
+  assert.deepEqual(databaseRow.model_features, row.modelFeatures);
+  assert.equal(databaseRow.prediction_phase, 'post_goal');
+
+  const restored = snapshotFromDatabase(databaseRow);
+  assert.deepEqual(restored.modelFeatures, row.modelFeatures);
+  assert.equal(restored.predictionPhase, 'post_goal');
+  assert.equal(restored.matchId, row.matchId);
+});
+
+test('eski veritabanı snapshotları model_features olmadan da yüklenebilir', () => {
+  const { snapshotFromDatabase } = require('../server');
+  const restored = snapshotFromDatabase({
+    id: 'legacy-no-features',
+    match_id: 'legacy-match',
+    prediction_type: 'second_half_away',
+    minute: 70,
+    added_minute: 0,
+    goals_so_far: 0,
+    probability: '35',
+    resolved: false,
+    outcome: null
+  });
+  assert.equal(restored.modelFeatures, undefined);
+  assert.equal(restored.predictionPhase, 'pre_goal');
+  assert.equal(restored.probability, 35);
+});
+
 test('tahmin geri yükleme yazımları 50 satırlık sınırlı gruplara ayrılır', () => {
   const { snapshotChunks } = require('../server');
   const chunks = snapshotChunks(Array.from({ length: 123 }, (_, index) => index));
   assert.deepEqual(chunks.map(chunk => chunk.length), [50, 50, 23]);
   assert.equal(chunks.flat().length, 123);
+});
+
+test('devre bazlı kaleci kurtarışları ve fauller ayrı ayrı ayrıştırılır', () => {
+  const source = {
+    stats_halves: {
+      second: [
+        { type: 'saves', home: 2, away: 5 },
+        { type: 'fouls', home: 8, away: 11 }
+      ]
+    }
+  };
+  const stats = halfStats([source], 2, match('half-defensive-stats'));
+  assert.equal(stats.savesHome, 2);
+  assert.equal(stats.savesAway, 5);
+  assert.equal(stats.saves, 7);
+  assert.equal(stats.foulsHome, 8);
+  assert.equal(stats.foulsAway, 11);
+  assert.equal(stats.fouls, 19);
 });
 
 test('toplu geri yükleme sırasında kuyruğa giren yeni güncellemeler de sıralı boşaltılır', async () => {
@@ -49,7 +117,8 @@ test('resolved=false olan eski outcome=false kayıtları gerçek maç sonucuyla 
     id: id + ':remaining_match:legacy', matchId: id,
     predictionType: 'remaining_match', goalsSoFar: 0,
     probability: 62, outcome: false, resolved: false,
-    createdAt: '2026-12-20T10:00:00.000Z'
+    createdAt: '2026-12-20T10:00:00.000Z',
+    resolvedAt: '2026-12-20T12:00:00.000Z'
   });
   const count = reconcilePredictionsWithResults([{
     matchId: id, homeScore: 1, awayScore: 0, status: 'finished'
@@ -57,6 +126,48 @@ test('resolved=false olan eski outcome=false kayıtları gerçek maç sonucuyla 
   const row = predictionHistory.find(item => item.matchId === id);
   assert.equal(count, 1);
   assert.equal(row.resolved, true);
+  assert.equal(row.outcome, true);
+});
+
+test('eski resolved=false kaydındaki çelişkili outcome doğrulanmış FT skoruyla düzeltilir', () => {
+  const { reconcilePredictionsWithResults } = require('../server');
+  resetHistory();
+  const id = 'legacy-stale-outcome-corrected';
+  const row = {
+    id: id + ':remaining_match:legacy', matchId: id,
+    predictionType: 'remaining_match', goalsSoFar: 0,
+    probability: 62, outcome: true, resolved: false,
+    createdAt: '2026-12-20T10:00:00.000Z',
+    resolvedAt: '2026-12-20T12:00:00.000Z'
+  };
+  predictionHistory.push(row);
+  const count = reconcilePredictionsWithResults([
+    { matchId: id, homeScore: 0, awayScore: 0, status: 'finished' }
+  ]);
+  assert.equal(count, 1);
+  assert.equal(row.resolved, true);
+  assert.equal(row.outcome, false);
+  assert.ok(row.resolvedAt);
+});
+
+test('çelişkili iptal sonucu eski outcome ve resolved_at alanlarını güvenilir sonuç saymaz', () => {
+  const { reconcilePredictionsWithResults } = require('../server');
+  resetHistory();
+  const id = 'legacy-canceled-stale-outcome';
+  const row = {
+    id: id + ':remaining_match:legacy', matchId: id,
+    predictionType: 'remaining_match', goalsSoFar: 0,
+    probability: 62, outcome: true, resolved: false,
+    createdAt: '2026-12-20T10:00:00.000Z',
+    resolvedAt: '2026-12-20T12:00:00.000Z'
+  };
+  predictionHistory.push(row);
+  const count = reconcilePredictionsWithResults([
+    { matchId: id, homeScore: 1, awayScore: 0, status: 'finished' },
+    { matchId: id, homeScore: 0, awayScore: 0, status: 'canceled' }
+  ]);
+  assert.equal(count, 0);
+  assert.equal(row.resolved, false);
   assert.equal(row.outcome, true);
 });
 
@@ -184,6 +295,83 @@ function match(id, homeScore = 0, awayScore = 0, minute = 30) {
   };
 }
 
+test('AET sonucu normal ikinci yarı pazarlarını uzatma golleriyle sonuçlandırmaz', () => {
+  const { resolveHalfTimePredictions, predictionHistory } = require('../server');
+  const matchId = 'aet-second-half-is-unknown';
+  const originalLength = predictionHistory.length;
+  const types = ['first_half_total', 'first_half_home', 'first_half_away',
+    'second_half_total', 'second_half_home', 'second_half_away'];
+  try {
+    for (const predictionType of types) predictionHistory.push({
+      id: matchId + ':' + predictionType, matchId, predictionType,
+      goalsSoFar: 0, probability: 60, outcome: null, resolved: false,
+      createdAt: '2026-12-21T10:00:00.000Z'
+    });
+    assert.equal(resolveHalfTimePredictions(
+      matchId, 3, 2, { home: 1, away: 0, total: 1 },
+      { includeSecondHalf: false }
+    ), true);
+    for (const type of types.slice(0, 3)) {
+      assert.equal(predictionHistory.find(row => row.id === matchId + ':' + type).resolved, true);
+    }
+    for (const type of types.slice(3)) {
+      assert.equal(predictionHistory.find(row => row.id === matchId + ':' + type).resolved, false);
+    }
+  } finally {
+    predictionHistory.splice(originalLength);
+  }
+});
+
+test('reconciliation tüm uzatma ve penaltı final durumlarında ikinci yarı pazarlarını açık bırakır', () => {
+  const { reconcilePredictionsWithResults, predictionHistory, halfTimeScores } = require('../server');
+  for (const status of ['AET', 'after_extra_time', 'afterextratime', 'after_penalties']) {
+    resetHistory();
+    const id = 'aet-reconcile-' + status;
+    halfTimeScores.set(id, { home: 1, away: 0, total: 1 });
+    const types = ['remaining_match', 'first_half_total', 'first_half_home',
+      'first_half_away', 'second_half_total', 'second_half_home', 'second_half_away'];
+    for (const predictionType of types) predictionHistory.push({
+      id: id + ':' + predictionType, matchId: id, predictionType,
+      goalsSoFar: 0, probability: 60, outcome: null, resolved: false
+    });
+    reconcilePredictionsWithResults([{
+      matchId: id, homeScore: 3, awayScore: 2, status
+    }]);
+    for (const type of ['first_half_total', 'first_half_home', 'first_half_away']) {
+      assert.equal(predictionHistory.find(row => row.id === id + ':' + type).resolved, true, status + ':' + type);
+    }
+    for (const type of ['remaining_match', 'second_half_total', 'second_half_home', 'second_half_away']) {
+      assert.equal(predictionHistory.find(row => row.id === id + ':' + type).resolved, false, status + ':' + type);
+    }
+    halfTimeScores.delete(id);
+  }
+});
+
+test('sağlayıcılar FT ve AET durumunda çelişirse ikinci yarı tahminleri çözülmez', () => {
+  const { reconcilePredictionsWithResults, predictionHistory, halfTimeScores } = require('../server');
+  for (const rows of [
+    ['finished', 'AET'],
+    ['AET', 'finished']
+  ]) {
+    resetHistory();
+    const id = 'mixed-final-status-' + rows.join('-');
+    halfTimeScores.set(id, { home: 1, away: 0, total: 1 });
+    for (const predictionType of ['remaining_match', 'second_half_total', 'second_half_home', 'second_half_away']) {
+      predictionHistory.push({
+        id: id + ':' + predictionType, matchId: id, predictionType,
+        goalsSoFar: 0, probability: 60, outcome: null, resolved: false
+      });
+    }
+    reconcilePredictionsWithResults(rows.map(status => ({
+      matchId: id, homeScore: 3, awayScore: 2, status
+    })));
+    for (const predictionType of ['remaining_match', 'second_half_total', 'second_half_home', 'second_half_away']) {
+      assert.equal(predictionHistory.find(row => row.id === id + ':' + predictionType).resolved, false);
+    }
+    halfTimeScores.delete(id);
+  }
+});
+
 test('devre arası ve maç sonu skoruyla altı pazar doğru sonuçlandırılır', () => {
   const { resolveHalfTimePredictions, predictionHistory } = require('../server');
   resetHistory();
@@ -239,6 +427,18 @@ test('devre arası kaydı veya geçerli son skor yoksa altı pazar çözülmez',
     resolveHalfTimePredictions(matchId, 0, 0, { home: 1, away: 0, total: 1 }),
     false
   );
+  for (const halfTime of [
+    { home: null, away: 0, total: 0 },
+    { home: '', away: 0, total: 0 },
+    { home: true, away: 0, total: 1 },
+    { home: 0.5, away: 0, total: 0.5 },
+    { home: 0, away: false, total: 0 }
+  ]) assert.equal(resolveHalfTimePredictions(matchId, 2, 1, halfTime), false);
+  for (const [home, away] of [[true, 1], [2.5, 1], [null, 1]]) {
+    assert.equal(resolveHalfTimePredictions(
+      matchId, home, away, { home: 0, away: 0, total: 0 }
+    ), false);
+  }
   assert.equal(
     resolveHalfTimePredictions(matchId, 2, 1, { home: 1, away: 0, total: 9 }),
     false
@@ -364,6 +564,31 @@ test('GOAL API full-time totals are not mislabeled as second-half statistics', (
   assert.equal(overall.xgHome, 1.4);
 });
 
+test('ikinci yarı toplam kurtarış ve faullerden devre arası değerleri çıkarılır', () => {
+  const { normalizeGoalApiStats, marketStatsForHalf, halfTimeStats } = require('../server');
+  const m = match('second-half-saves-fouls', 0, 0, 65);
+  const normalized = normalizeGoalApiStats({
+    match: {
+      fullTime: [
+        { type: 'Goalkeeper Saves', home: 6, away: 4 },
+        { type: 'Fouls', home: 13, away: 17 }
+      ]
+    }
+  }, m, 2);
+  halfTimeStats.set(m.id, {
+    saves: 6, savesHome: 4, savesAway: 2,
+    fouls: 20, foulsHome: 9, foulsAway: 11
+  });
+  const second = marketStatsForHalf([normalized], m, 2);
+  assert.equal(second.savesHome, 2);
+  assert.equal(second.savesAway, 2);
+  assert.equal(second.saves, 4);
+  assert.equal(second.foulsHome, 4);
+  assert.equal(second.foulsAway, 6);
+  assert.equal(second.fouls, 10);
+  halfTimeStats.delete(m.id);
+});
+
 test('GOAL API fullTime home-away statistics payload is normalized into team splits', () => {
   const { normalizeGoalApiStats, summarizeMatchStats } = require('../server');
   const m = match('goal-pair-payload');
@@ -436,6 +661,91 @@ test('eski devre tahmini gerçek xG olmadan şutlardan sahte xG üretmez', () =>
 
   const zeroXg = predict({ xg: 0 }, match('legacy-half-zero-xg', 0, 0, 35), 1);
   assert.equal(zeroXg.available, true);
+});
+
+test('kalibrasyon aynı maç ve pazarı tek kez sayıp ilk tahminin yanlış pozitifini korur', () => {
+  const { calibrationSummary, predictionHistory } = require('../server');
+  resetHistory();
+  predictionHistory.push(
+    {
+      matchId: 'same-match-one-market', predictionType: 'first_half_away',
+      predictionPhase: 'pre_goal', goalsSoFar: 0, probability: 75,
+      outcome: false, minute: 20,
+      createdAt: '2026-12-18T19:20:00.000Z',
+      resolvedAt: '2026-12-18T19:30:00.000Z'
+    },
+    {
+      matchId: 'same-match-one-market', predictionType: 'first_half_away',
+      predictionPhase: 'post_goal', goalsSoFar: 1, probability: 25,
+      outcome: false, minute: 38,
+      createdAt: '2026-12-18T19:38:00.000Z',
+      resolvedAt: '2026-12-18T19:50:00.000Z'
+    }
+  );
+  const market = calibrationSummary().byMarket.first_half_away;
+  assert.equal(market.resolved, 1);
+  assert.equal(market.falsePositiveCount, 1);
+  assert.equal(market.trueNegativeCount, 0);
+});
+
+test('kalibrasyon ve performans raporları geçersiz zamanı atlar ve eşit zaman damgasını kararlı seçer', () => {
+  const { calibrationSummary, performanceSummary, predictionHistory } = require('../server');
+  resetHistory();
+  const sameTimeLaterId = {
+    id: 'z-snapshot', matchId: 'stable-first-choice',
+    predictionType: 'first_half_home', probability: 75, outcome: true,
+    minute: 20, createdAt: '2026-12-18T19:20:00.000Z',
+    resolvedAt: '2026-12-18T19:30:00.000Z'
+  };
+  const sameTimeEarlierId = {
+    id: 'a-snapshot', matchId: 'stable-first-choice',
+    predictionType: 'first_half_home', probability: 25, outcome: false,
+    minute: 20, createdAt: '2026-12-18T19:20:00.000Z',
+    resolvedAt: '2026-12-18T19:30:00.000Z'
+  };
+  const invalidTime = {
+    id: '0-invalid-time', matchId: 'stable-first-choice',
+    predictionType: 'first_half_home', probability: 99, outcome: true,
+    minute: 1, createdAt: 'not-a-date',
+    resolvedAt: '2026-12-18T19:30:00.000Z'
+  };
+  predictionHistory.push(sameTimeLaterId, invalidTime, sameTimeEarlierId);
+
+  const calibration = calibrationSummary().byMarket.first_half_home;
+  assert.equal(calibration.resolved, 1);
+  assert.equal(calibration.trueNegativeCount, 1);
+  assert.equal(calibration.truePositiveCount, 0);
+  assert.equal(performanceSummary().count, 1);
+
+  resetHistory();
+  predictionHistory.push(sameTimeEarlierId, sameTimeLaterId, invalidTime);
+  const reversed = calibrationSummary().byMarket.first_half_home;
+  assert.equal(reversed.resolved, 1);
+  assert.equal(reversed.trueNegativeCount, 1);
+  assert.equal(performanceSummary().count, 1);
+});
+
+test('ev sahibi ve deplasman pazarları yanlış pozitifleri ayrı raporlar', () => {
+  const { calibrationSummary, predictionHistory } = require('../server');
+  resetHistory();
+  const base = {
+    minute: 35,
+    createdAt: '2026-12-18T20:00:00.000Z',
+    resolvedAt: '2026-12-18T21:00:00.000Z'
+  };
+  predictionHistory.push(
+    { ...base, matchId: 'side-fp-home', predictionType: 'first_half_home', probability: 80, outcome: true },
+    { ...base, matchId: 'side-fp-away', predictionType: 'first_half_away', probability: 80, outcome: false },
+    { ...base, matchId: 'side-fp-away-2', predictionType: 'first_half_away', probability: 30, outcome: true }
+  );
+
+  const report = calibrationSummary();
+  assert.equal(report.byMarket.first_half_home.truePositiveCount, 1);
+  assert.equal(report.byMarket.first_half_home.falsePositiveCount, 0);
+  assert.equal(report.byMarket.first_half_away.truePositiveCount, 0);
+  assert.equal(report.byMarket.first_half_away.falsePositiveCount, 1);
+  assert.equal(report.byMarket.first_half_away.falseNegativeCount, 1);
+  assert.equal(report.byMarket.first_half_away.falseDiscoveryRate, 1);
 });
 
 test('kalan maç pazarı kalibrasyon ve performans raporlarına dahil edilir', () => {
@@ -822,6 +1132,10 @@ test('geçersiz skor toplam gol sayısı olarak kabul edilmez', () => {
   assert.equal(totalGoals({ homeScore: '2', awayScore: 1 }), 3);
   assert.equal(totalGoals({ homeScore: 1.5, awayScore: 1 }), null);
   assert.equal(totalGoals({ homeScore: 2, awayScore: '0.5' }), null);
+  assert.equal(totalGoals({ homeScore: Number.MAX_SAFE_INTEGER, awayScore: 1 }), null);
+  assert.equal(totalGoals({ homeScore: '9007199254740992', awayScore: 0 }), null);
+  assert.equal(totalGoals({ homeScore: true, awayScore: 0 }), null);
+  assert.equal(totalGoals({ homeScore: -1, awayScore: 0 }), null);
 });
 
 test('maçın kalanına ait tahmin istatistik yoksa kullanılamaz olarak döner', () => {
@@ -1059,7 +1373,8 @@ test('kalibrasyon yeterli örnekte lig verisini, yetersizde genel veriyi kullan�
         league: 'Test Ligi',
         predictionType: 'first_half_total',
         probability: 60,
-        outcome: true
+        outcome: true,
+        createdAt: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString()
       });
       predictionHistory.push({
         matchId: 'global-cal-' + i,
@@ -1124,6 +1439,25 @@ test('devre arası skor ve istatistik anlık görüntüsü yeniden başlatma iç
   });
   assert.deepEqual(halfTimeStats.get(fixture.id), stats);
 
+  const invalidStates = [
+    { home: null, away: 1, total: 1 },
+    { home: '', away: 1, total: 1 },
+    { home: true, away: 0, total: 1 },
+    { home: 1.5, away: 0, total: 1.5 },
+    { home: 1, away: 1, total: 1 },
+    { home: 1, away: 0, total: 1.5 }
+  ];
+  invalidStates.forEach((state, index) => {
+    const invalidId = 'invalid-persisted-halftime-' + index;
+    assert.equal(restoreHalfTimeState({
+      ...saved, matchId: invalidId, score: JSON.stringify(state)
+    }), false);
+    assert.equal(halfTimeScores.has(invalidId), false);
+  });
+  for (const [home, away] of [[null, 0], ['', 0], [true, 0], [1.5, 0]]) {
+    assert.equal(createHalfTimeStateSnapshot(fixture, stats, home, away), null);
+  }
+
   assert.equal(restoreHalfTimeState({
     ...saved,
     matchId: 'invalid-halftime',
@@ -1144,7 +1478,8 @@ test('kalibrasyon ve rapor boolean olmayan sonuçları çözülmüş maç saymaz
         league: 'Boolean Test Ligi',
         predictionType: 'first_half_total',
         probability: 60,
-        outcome: true
+        outcome: true,
+        createdAt: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString()
       });
     }
     predictionHistory.push({
@@ -1218,6 +1553,34 @@ test('kalibrasyon eski ama daha yakın görünen tahmini seçerek sonuç yanlıl
   }
 });
 
+test('kalibrasyon eşit dakika ve zaman damgasında kimliğe göre kararlı son tahmini seçer', () => {
+  const { calibratePrediction, predictionHistory } = require('../server');
+  const originalLength = predictionHistory.length;
+  try {
+    const common = {
+      matchId: 'calibration-stable-tie',
+      league: 'Kararlı Seçim Ligi',
+      predictionType: 'first_half_total',
+      minute: 30,
+      createdAt: '2026-12-20T10:30:00.000Z',
+      resolvedAt: '2026-12-20T10:31:00.000Z'
+    };
+    predictionHistory.push(
+      { ...common, id: 'z-later-id', probability: 82, outcome: false },
+      { ...common, id: 'a-earlier-id', probability: 60, outcome: true }
+    );
+    const result = calibratePrediction(
+      { available: true, olur: 60, olmaz: 40 },
+      'first_half_total',
+      'Kararlı Seçim Ligi'
+    );
+    assert.equal(result.calibrated, false);
+    assert.equal(result.calibrationSamples, 1);
+  } finally {
+    predictionHistory.splice(originalLength);
+  }
+});
+
 test('kalibrasyon aynı maçın çoklu anlık görüntülerini ayrı maç saymaz', () => {
   const { calibratePrediction, predictionHistory } = require('../server');
   const originalLength = predictionHistory.length;
@@ -1256,14 +1619,14 @@ test('performans raporu güvenilirlik bantlarında gerçekleşen gol oranını t
   const summary = performanceSummary(rows);
   assert.equal(summary.count, 3);
   assert.equal(summary.resolvedMarkets, 3);
-  assert.ok(Math.abs(summary.brier - ((0.49 + 0.01 + 0.4225) / 3)) < 1e-12);
+  assert.ok(Math.abs(summary.brier - ((0.16 + 0.01 + 0.4225) / 3)) < 1e-12);
   assert.ok(Number.isFinite(summary.logLoss));
   assert.equal(summary.buckets[1].count, 1);
   assert.equal(summary.buckets[1].predicted_percent, 35);
   assert.equal(summary.buckets[1].actual_percent, 100);
   assert.equal(summary.buckets[1].threshold_accuracy, 0);
   assert.equal(summary.buckets[3].count, 1);
-  assert.equal(summary.buckets[3].actual_percent, 0);
+  assert.equal(summary.buckets[3].actual_percent, 100);
   assert.equal(summary.buckets[4].count, 1);
   assert.equal(summary.buckets[4].actual_percent, 100);
 });
@@ -1288,8 +1651,8 @@ test('kalibrasyon raporu aynı maçın eski anlık görüntülerini tekrar sayma
     );
     const summary = calibrationSummary();
     assert.equal(summary.byMarket.first_half_total.resolved, 2);
-    assert.equal(summary.byMarket.first_half_total.correct, 1);
-    assert.equal(summary.byMarket.first_half_total.accuracy, 50);
+    assert.equal(summary.byMarket.first_half_total.correct, 2);
+    assert.equal(summary.byMarket.first_half_total.accuracy, 100);
     assert.equal(summary.resolvedMarkets, 2);
     assert.equal(summary.evaluatedMatches, 2);
   } finally {
@@ -1479,6 +1842,66 @@ test('korner ve kart olayları ilk ve ikinci yarının ev/deplasman pazarlarına
 });
 
 
+test('kırmızı kart olayları sıralı olmasa da gelecek dakika tahmini etkilemez', () => {
+  const { predictHalfMarkets } = require('../server');
+  const base = {
+    xg: 1.4,
+    xgHome: 0.8,
+    xgAway: 0.6,
+    shotsOnTargetHome: 4,
+    shotsOnTargetAway: 3,
+    shotsHome: 8,
+    shotsAway: 7,
+    dangerousAttacksHome: 25,
+    dangerousAttacksAway: 22,
+    attacksHome: 50,
+    attacksAway: 48,
+    possessionHome: 52,
+    possessionAway: 48
+  };
+  const pastOnly = match('red-card-past-only', 0, 1, 30);
+  pastOnly.events = [
+    { type: 'Card', detail: 'Red Card', minute: 12, team: { name: 'Home FC' } }
+  ];
+  const futureFirst = match('red-card-future-first', 0, 1, 30);
+  futureFirst.events = [
+    { type: 'Card', detail: 'Red Card', minute: 70, team: { name: 'Home FC' } },
+    { type: 'Card', detail: 'Red Card', minute: 12, team: { name: 'Home FC' } }
+  ];
+
+  const expected = predictHalfMarkets(base, pastOnly, 1);
+  const actual = predictHalfMarkets(base, futureFirst, 1);
+  assert.equal(actual.home.available, true);
+  assert.equal(actual.away.available, true);
+  assert.equal(actual.home.olur, expected.home.olur);
+  assert.equal(actual.away.olur, expected.away.olur);
+});
+
+test('kırmızı kart istatistiği ile aynı olay kaydı iki kez sayılmaz', () => {
+  const { predictHalfMarkets } = require('../server');
+  const stats = {
+    xg: 1.4, xgHome: 0.8, xgAway: 0.6,
+    shotsOnTargetHome: 4, shotsOnTargetAway: 3,
+    shotsHome: 8, shotsAway: 7,
+    dangerousAttacksHome: 25, dangerousAttacksAway: 22,
+    attacksHome: 50, attacksAway: 48,
+    possessionHome: 52, possessionAway: 48
+  };
+  const eventOnly = match('red-card-event-only', 0, 1, 35);
+  eventOnly.events = [
+    { type: 'Card', detail: 'Red Card', minute: 18, team: { name: 'Ev Sahibi' } }
+  ];
+  const statAndEvent = match('red-card-stat-and-event', 0, 1, 35);
+  statAndEvent.events = eventOnly.events;
+  const eventResult = predictHalfMarkets(stats, eventOnly, 1);
+  const combinedResult = predictHalfMarkets({
+    ...stats, redCardsHome: 1, redCardsAway: 0
+  }, statAndEvent, 1);
+
+  assert.equal(combinedResult.home.olur, eventResult.home.olur);
+  assert.equal(combinedResult.away.olur, eventResult.away.olur);
+});
+
 test('istatistik ayrıştırıcı genel anahtar yerine geçerli sağlayıcı etiketini bulur', () => {
   const { summarizeMatchStats } = require('../server');
   const m = match('provider-label-fallback');
@@ -1563,6 +1986,25 @@ test('tamamlanmış maç detayları sonuç istatistiklerini ve mevcut olayları 
   assert.equal(restored.events.length, 1);
   assert.equal(restored.events[0].type, 'Corner');
   assert.equal(restored.events[0].minute, '83');
+});
+
+test('takım ayrımı kapsamı düşükse ev ve deplasman tahmini beklemeye alınır', () => {
+  const { predictHalfMarkets } = require('../server');
+  const m = match('low-team-split-coverage', 0, 0, 30);
+  const markets = predictHalfMarkets({
+    xg: 1.1,
+    shotsOnTarget: 4,
+    shots: 8,
+    dangerousAttacks: 40,
+    attacksHome: 40,
+    attacksAway: 35,
+    possessionHome: null,
+    possessionAway: null
+  }, m, 1);
+
+  assert.equal(markets.total.available, true);
+  assert.equal(markets.home.available, false);
+  assert.equal(markets.away.available, false);
 });
 
 test('iç içe PitchAPI takım değerleri gol pazarları ve ev/deplasman tahminleri için ayrıştırılır', () => {
@@ -1672,8 +2114,8 @@ test('kalibrasyon özeti gerçek güvenilirlik oranını ve log loss değerini r
   const originalLength = predictionHistory.length;
   try {
     predictionHistory.push(
-      { matchId: 'reliability-a', predictionType: 'first_half_total', probability: 35, outcome: true, minute: 25 },
-      { matchId: 'reliability-b', predictionType: 'first_half_total', probability: 38, outcome: false, minute: 30 }
+      { matchId: 'reliability-a', predictionType: 'first_half_total', probability: 35, outcome: true, minute: 25, createdAt: '2026-12-18T19:20:00.000Z' },
+      { matchId: 'reliability-b', predictionType: 'first_half_total', probability: 38, outcome: false, minute: 30, createdAt: '2026-12-18T19:30:00.000Z' }
     );
     const summary = calibrationSummary();
     assert.equal(summary.byMarket.first_half_total.resolved, 2);
@@ -1743,14 +2185,14 @@ test('canlı maçta eski veya sağlayıcı tarafından bayat işaretlenen istati
   assert.equal(analysisForMatch(scheduled, fresh, now, 1), fresh);
 });
 
-test('kalibrasyon ve performans aynı maç-pazar için yalnızca en yeni çözülmüş tahmini sayar', () => {
+test('kalibrasyon ve performans ilk tahmini seçerek terminal dakika yanlılığını önler', () => {
   const { calibrationSummary, performanceSummary, predictionHistory } = require('../server');
   const originalLength = predictionHistory.length;
   try {
     predictionHistory.push(
       {
         id: 'dedupe-old', matchId: 'dedupe-match', predictionType: 'remaining_match',
-        probability: 20, outcome: true, minute: 18, addedMinute: 0,
+        probability: 20, outcome: false, minute: 18, addedMinute: 0,
         createdAt: '2026-12-19T10:18:00.000Z',
         resolvedAt: '2026-12-19T10:18:10.000Z'
       },
@@ -1787,10 +2229,27 @@ test('kalibrasyon ve performans aynı maç-pazar için yalnızca en yeni çözü
     assert.equal(performance.count, 3);
     assert.equal(performance.resolvedMarkets, 3);
 
-    const latestOnly = calibration.byMarket.remaining_match;
-    assert.equal(latestOnly.correct, 1);
-    assert.equal(latestOnly.accuracy, 50);
-    assert.equal(performance.accuracy, 66.7);
+    const firstOnly = calibration.byMarket.remaining_match;
+    assert.equal(firstOnly.correct, 2);
+    assert.equal(firstOnly.accuracy, 100);
+    assert.equal(performance.accuracy, 100);
+  } finally {
+    predictionHistory.splice(originalLength);
+  }
+});
+
+test('kalibrasyon özeti eksik olasılıkları sıfır kabul etmez', () => {
+  const { calibrationSummary, predictionHistory } = require('../server');
+  const originalLength = predictionHistory.length;
+  try {
+    predictionHistory.push(
+      { id: 'invalid-null-calibration', matchId: 'invalid-null-calibration', predictionType: 'first_half_away', probability: null, outcome: false, createdAt: '2026-12-20T10:00:00.000Z', resolvedAt: '2026-12-20T10:01:00.000Z' },
+      { id: 'invalid-empty-calibration', matchId: 'invalid-empty-calibration', predictionType: 'first_half_away', probability: '', outcome: false, createdAt: '2026-12-20T10:02:00.000Z', resolvedAt: '2026-12-20T10:03:00.000Z' },
+      { id: 'valid-zero-calibration', matchId: 'valid-zero-calibration', predictionType: 'first_half_away', probability: 0, outcome: false, createdAt: '2026-12-20T10:04:00.000Z', resolvedAt: '2026-12-20T10:05:00.000Z' }
+    );
+    const summary = calibrationSummary();
+    assert.equal(summary.byMarket.first_half_away.resolved, 1);
+    assert.equal(summary.byMarket.first_half_away.correct, 1);
   } finally {
     predictionHistory.splice(originalLength);
   }
@@ -1902,6 +2361,21 @@ test('yedek sağlayıcı eşleşmesi belirsiz aynı takım fikstürlerini birle�
   assert.equal(findBackupFixtureMatch(
     [noKickoff], { home: incoming.home, away: incoming.away }, currentTime
   ), null);
+  assert.equal(findBackupFixtureMatch([{
+    ...sameFixture, country: 'Türkiye', league: '1. Lig', season: '2026'
+  }], {
+    ...incoming, country: 'Türkiye', league: '2. Lig', season: '2026'
+  }, currentTime), null);
+  assert.equal(findBackupFixtureMatch([{
+    ...sameFixture, country: 'Türkiye', league: '1. Lig', season: '2025'
+  }], {
+    ...incoming, country: 'Türkiye', league: '1. Lig', season: '2026'
+  }, currentTime), null);
+  assert.equal(findBackupFixtureMatch([{
+    ...sameFixture, country: 'Türkiye', league: '1. Lig', season: '2026'
+  }], {
+    ...incoming, country: 'Türkiye', league: '1. Lig', season: '2026'
+  }, currentTime)?.id, 'primary-1');
 
   const farAway = {
     id: 'different-day',
@@ -2017,6 +2491,542 @@ test('bildirim yalnızca aynı skor, dakika, devre ve güncel tahmin snapshotı 
   assert.equal(isCurrentPredictionNotification(
     { ...match, providerStale: true }, analysis, payload, currentTime, 1
   ), false);
+});
+
+
+test('farklı sağlayıcıların tutarsız takım ayrımları mevcut maç toplamıyla birleştirilmez', () => {
+  const { summarizeMatchStats } = require('../server');
+  const result = summarizeMatchStats([
+    { stats: [{ key: 'Total Shots', value: 20 }] },
+    { stats: [{ key: 'Total Shots', home: 8, away: 9 }] }
+  ]);
+
+  assert.equal(result.shots, 20);
+  assert.equal(result.shotsHome, undefined);
+  assert.equal(result.shotsAway, undefined);
+});
+
+test('takım ayrımları mevcut maç toplamıyla uyuşuyorsa güvenle tamamlanır', () => {
+  const { summarizeMatchStats } = require('../server');
+  const result = summarizeMatchStats([
+    { stats: [{ key: 'Total Shots', value: 17 }] },
+    { stats: [{ key: 'Total Shots', home: 8, away: 9 }] }
+  ]);
+
+  assert.equal(result.shots, 17);
+  assert.equal(result.shotsHome, 8);
+  assert.equal(result.shotsAway, 9);
+});
+
+test('tek taraflı takım istatistiği maç toplamı veya sıfır üretmez', () => {
+  const { summarizeMatchStats } = require('../server');
+  const result = summarizeMatchStats([
+    { stats: [{ key: 'Total Shots', home: 8 }] }
+  ], { home: 'Home FC', away: 'Away FC' });
+
+  assert.equal(result.shotsHome, 8);
+  assert.equal(result.shotsAway, undefined);
+  assert.equal(result.shots, undefined);
+});
+
+test('gerçek sıfır takım istatistiği eksik veri sayılmaz', () => {
+  const { summarizeMatchStats } = require('../server');
+  const result = summarizeMatchStats([
+    { stats: [{ key: 'Total Shots', home: 0, away: 4 }] }
+  ], { home: 'Home FC', away: 'Away FC' });
+
+  assert.equal(result.shotsHome, 0);
+  assert.equal(result.shotsAway, 4);
+  assert.equal(result.shots, 4);
+});
+
+test('xG takım ayrımlarında yalnızca küçük yuvarlama farkı kabul edilir', () => {
+  const { summarizeMatchStats } = require('../server');
+  const withinTolerance = summarizeMatchStats([
+    { stats: [{ key: 'Expected Goals', value: 1.0 }] },
+    { stats: [{ key: 'Expected Goals', home: 0.6, away: 0.45 }] }
+  ]);
+  assert.equal(withinTolerance.xg, 1.0);
+  assert.equal(withinTolerance.xgHome, 0.6);
+  assert.equal(withinTolerance.xgAway, 0.45);
+
+  const outsideTolerance = summarizeMatchStats([
+    { stats: [{ key: 'Expected Goals', value: 1.0 }] },
+    { stats: [{ key: 'Expected Goals', home: 0.6, away: 0.46 }] }
+  ]);
+  assert.equal(outsideTolerance.xg, 1.0);
+  assert.equal(outsideTolerance.xgHome, undefined);
+  assert.equal(outsideTolerance.xgAway, undefined);
+});
+
+test('PitchAPI canlı ve detay istatistikleri arasında açık zaman damgası varsa en yeni veri önceliklidir', () => {
+  const { orderPrimaryStatsSourcesByFreshness, summarizeMatchStats } = require('../server');
+  const olderLive = {
+    providerUpdatedAt: '2026-12-19T11:58:00.000Z',
+    stats: [{ key: 'Expected Goals', value: 0.6 }]
+  };
+  const newerDetails = {
+    providerUpdatedAt: '2026-12-19T11:59:00.000Z',
+    stats: [{ key: 'Expected Goals', value: 1.1 }]
+  };
+
+  const ordered = orderPrimaryStatsSourcesByFreshness([olderLive, newerDetails]);
+  assert.equal(ordered[0], newerDetails);
+  assert.equal(summarizeMatchStats(ordered).xg, 1.1);
+
+  // Without comparable provider timestamps, preserve live-snapshot priority.
+  const untimedLive = { stats: [{ key: 'Expected Goals', value: 0.7 }] };
+  const untimedDetails = { stats: [{ key: 'Expected Goals', value: 1.2 }] };
+  const fallbackOrder = orderPrimaryStatsSourcesByFreshness([untimedLive, untimedDetails]);
+  assert.equal(fallbackOrder[0], untimedLive);
+  assert.equal(summarizeMatchStats(fallbackOrder).xg, 0.7);
+
+  // Numeric provider timestamps are accepted as Unix seconds or milliseconds.
+  const numericSeconds = {
+    providerUpdatedAt: Math.floor(Date.parse('2026-12-19T11:59:00.000Z') / 1000),
+    stats: [{ key: 'Expected Goals', value: 1.3 }]
+  };
+  const numericMillis = {
+    providerUpdatedAt: Date.parse('2026-12-19T11:58:00.000Z'),
+    stats: [{ key: 'Expected Goals', value: 0.8 }]
+  };
+  const numericOrder = orderPrimaryStatsSourcesByFreshness([numericMillis, numericSeconds]);
+  assert.equal(numericOrder[0], numericSeconds);
+  assert.equal(summarizeMatchStats(numericOrder).xg, 1.3);
+
+  const numericStringSeconds = {
+    providerUpdatedAt: String(Math.floor(Date.parse('2026-12-19T12:00:00.000Z') / 1000)),
+    stats: [{ key: 'Expected Goals', value: 1.5 }]
+  };
+  const invalidTimestamp = {
+    providerUpdatedAt: 'not-a-timestamp',
+    stats: [{ key: 'Expected Goals', value: 2.0 }]
+  };
+  const stringOrder = orderPrimaryStatsSourcesByFreshness([numericMillis, numericStringSeconds]);
+  assert.equal(stringOrder[0], numericStringSeconds);
+  assert.equal(summarizeMatchStats(stringOrder).xg, 1.5);
+  // Invalid timestamps must not displace a valid source based on array order.
+  const invalidOrder = orderPrimaryStatsSourcesByFreshness([invalidTimestamp, numericStringSeconds]);
+  assert.equal(invalidOrder[0], invalidTimestamp);
+});
+
+test('sağlayıcının kendi istatistik zaman damgası eski veya geçersizse kaynak tahminden çıkarılır', () => {
+  const { freshStatsSources, extractProviderStatsTimestamp } = require('../server');
+  const now = Date.parse('2026-12-19T12:00:00.000Z');
+  const freshIso = new Date(now - 60000).toISOString();
+  const oldIso = new Date(now - 6 * 60 * 1000).toISOString();
+
+  assert.equal(extractProviderStatsTimestamp({
+    meta: { stats_updated_at: freshIso }
+  }), now - 60000);
+  assert.equal(extractProviderStatsTimestamp({
+    data: { metadata: { updated_at: 'invalid-date' } }
+  }), null);
+
+  const accepted = freshStatsSources([
+    { stats: [{ key: 'xg', value: 1 }], providerUpdatedAt: freshIso },
+    { stats: [{ key: 'shots', value: 8 }] },
+    { stats: [{ key: 'corners', value: 3 }], providerUpdatedAt: String(Math.floor((now - 30000) / 1000)) },
+    { stats: [{ key: 'cards', value: 1 }], providerUpdatedAt: now - 45000 }
+  ], now);
+  assert.equal(accepted.length, 4);
+
+  const filtered = freshStatsSources([
+    { stats: [{ key: 'xg', value: 1 }], providerUpdatedAt: oldIso },
+    { stats: [{ key: 'shots', value: 8 }], providerUpdatedAt: 'invalid' },
+    { stats: [{ key: 'corners', value: 3 }], statsStale: true },
+    { stats: [{ key: 'cards', value: 1 }], providerUpdatedAt: new Date(now + 180000).toISOString() }
+  ], now);
+  assert.equal(filtered.length, 0);
+});
+
+
+test('GOAL ve SportAPI normalizasyonu sağlayıcı istatistik zamanını korur', () => {
+  const { normalizeGoalApiStats, normalizeSportApiStats } = require('../server');
+  const updatedAt = '2026-12-19T11:59:00.000Z';
+  const goal = normalizeGoalApiStats({
+    updated_at: updatedAt,
+    fullTime: {
+      home: { shots: 8 },
+      away: { shots: 5 }
+    }
+  }, { home: 'Home FC', away: 'Away FC' });
+  assert.equal(goal.providerUpdatedAt, updatedAt);
+
+  const sport = normalizeSportApiStats({
+    success: true,
+    meta: { stats_updated_at: updatedAt },
+    data: {
+      home: { shots: 8 },
+      away: { shots: 5 }
+    }
+  });
+  assert.equal(sport.providerUpdatedAt, updatedAt);
+});
+
+
+test('PitchAPI SSE snapshot olayı CRLF satır sonlarını doğru ayrıştırır', () => {
+  const { parsePitchSseFrame } = require('../server');
+  const parsed = parsePitchSseFrame(
+    'event: snapshot\r\ndata: {"minute":45}\r\n\r\n'
+  );
+  assert.equal(parsed.event, 'snapshot');
+  assert.equal(parsed.data, '{"minute":45}');
+});
+
+
+test('kalibrasyon sonrası takım gol olasılıkları toplam gol olasılığıyla tutarlı kalır', () => {
+  const { enforceMarketCoherence } = require('../server');
+  const markets = enforceMarketCoherence({
+    total: { available: true, olur: 30, olmaz: 70 },
+    home: { available: true, olur: 68, olmaz: 32 },
+    away: { available: true, olur: 50, olmaz: 50 }
+  });
+
+  assert.ok(markets.home.olur <= markets.total.olur);
+  assert.ok(markets.away.olur <= markets.total.olur);
+  for (const market of [markets.total, markets.home, markets.away]) {
+    assert.equal(Math.round((market.olur + market.olmaz) * 10) / 10, 100);
+  }
+  assert.equal(markets.jointOutcomes.totalPercent, 100);
+  assert.equal(
+    Math.round((markets.jointOutcomes.homeOnly + markets.jointOutcomes.both) * 10) / 10,
+    markets.home.olur
+  );
+  assert.equal(
+    Math.round((markets.jointOutcomes.awayOnly + markets.jointOutcomes.both) * 10) / 10,
+    markets.away.olur
+  );
+  assert.equal(markets.jointOutcomes.anyGoal, markets.total.olur);
+  assert.equal(markets.jointOutcomes.noGoal, markets.total.olmaz);
+  assert.equal(markets.home.coherenceAdjusted, true);
+  assert.equal(markets.away.coherenceAdjusted, true);
+});
+
+test('kalibrasyon sonrası tutarlı takım pazarları gereksiz yere değiştirilmez', () => {
+  const { enforceMarketCoherence } = require('../server');
+  const markets = enforceMarketCoherence({
+    total: { available: true, olur: 58, olmaz: 42 },
+    home: { available: true, olur: 40, olmaz: 60 },
+    away: { available: true, olur: 30, olmaz: 70 }
+  });
+
+  assert.ok(Math.abs(markets.home.olur - 40) <= 0.1);
+  assert.ok(Math.abs(markets.away.olur - 30) <= 0.1);
+  assert.equal(markets.home.coherenceAdjusted, false);
+  assert.equal(markets.away.coherenceAdjusted, false);
+  assert.equal(markets.jointOutcomes.totalPercent, 100);
+});
+
+
+test('90 üzeri güven etiketi yeterli bağımsız sonuç ve Wilson alt sınırı olmadan doğrulanmaz', () => {
+  const { performanceSummary } = require('../server');
+  const rows = Array.from({ length: 100 }, (_, index) => ({
+    matchId: 'confidence-band-' + index,
+    predictionType: 'first_half_total',
+    probability: 95,
+    outcome: index < 95,
+    minute: 20,
+    createdAt: '2026-12-19T10:20:00.000Z'
+  }));
+  const summary = performanceSummary(rows);
+  const band = summary.confidenceBands.find(item => item.range === '90-100');
+  assert.equal(band.count, 100);
+  assert.equal(band.correct, 95);
+  assert.equal(band.observed_accuracy, 95);
+  assert.ok(band.lower_95_confidence_bound < 90);
+  assert.equal(band.verified_90, false);
+  assert.equal(summary.verified90, false);
+});
+
+test('performans raporu ev sahibi ve deplasman gol pazarlarını ayrı kapsar', () => {
+  const { performanceSummary } = require('../server');
+  const rows = [
+    { matchId: 'performance-home', predictionType: 'first_half_home', probability: 80, outcome: true, minute: 30, createdAt: '2026-12-18T20:00:00.000Z', resolvedAt: '2026-12-18T21:00:00.000Z' },
+    { matchId: 'performance-away', predictionType: 'first_half_away', probability: 80, outcome: false, minute: 30, createdAt: '2026-12-18T20:00:00.000Z', resolvedAt: '2026-12-18T21:00:00.000Z' },
+    { matchId: 'performance-total', predictionType: 'first_half_total', probability: 60, outcome: true, minute: 30, createdAt: '2026-12-18T20:00:00.000Z', resolvedAt: '2026-12-18T21:00:00.000Z' }
+  ];
+  const summary = performanceSummary(rows);
+  assert.equal(summary.count, 3);
+  assert.equal(summary.byMarket.first_half_home.count, 1);
+  assert.equal(summary.byMarket.first_half_home.accuracy, 100);
+  assert.equal(summary.byMarket.first_half_away.count, 1);
+  assert.equal(summary.byMarket.first_half_away.accuracy, 0);
+  assert.equal(summary.byMarket.first_half_total.count, 1);
+  assert.equal(summary.byMarket.first_half_away.falsePositiveCount, 1);
+  assert.equal(summary.byMarket.first_half_away.falseDiscoveryRate, 1);
+  assert.equal(summary.byMarket.first_half_home.falsePositiveCount, 0);
+});
+
+test('performans raporu null, boş ve boolean olasılıkları sıfır tahmin olarak saymaz', () => {
+  const { performanceSummary } = require('../server');
+  const rows = [
+    { matchId: 'missing-null', predictionType: 'first_half_away', probability: null, outcome: false, minute: 20, createdAt: '2026-12-18T10:00:00.000Z' },
+    { matchId: 'missing-empty', predictionType: 'first_half_away', probability: '   ', outcome: false, minute: 20, createdAt: '2026-12-18T10:01:00.000Z' },
+    { matchId: 'missing-boolean', predictionType: 'first_half_away', probability: false, outcome: false, minute: 20, createdAt: '2026-12-18T10:02:00.000Z' },
+    { matchId: 'real-zero', predictionType: 'first_half_away', probability: 0, outcome: false, minute: 20, createdAt: '2026-12-18T10:03:00.000Z' },
+    { matchId: 'valid-number', predictionType: 'first_half_away', probability: '25', outcome: true, minute: 20, createdAt: '2026-12-18T10:04:00.000Z' }
+  ];
+  const summary = performanceSummary(rows);
+  assert.equal(summary.count, 2);
+  assert.equal(summary.byMarket.first_half_away.count, 2);
+  assert.equal(summary.byMarket.first_half_away.accuracy, 50);
+});
+
+test('90 doğruluk doğrulaması tekrarlı anlık görüntüleri bağımsız maç gibi saymaz', () => {
+  const { performanceSummary } = require('../server');
+  const rows = Array.from({ length: 140 }, (_, index) => ({
+    matchId: 'same-confidence-match',
+    predictionType: 'first_half_total',
+    probability: 95,
+    outcome: true,
+    minute: index,
+    createdAt: new Date(Date.UTC(2026, 11, 19, 10, index)).toISOString()
+  }));
+  const summary = performanceSummary(rows);
+  assert.equal(summary.count, 1);
+  assert.equal(summary.confidenceBands.find(item => item.range === '90-100').count, 1);
+  assert.equal(summary.verified90, false);
+});
+
+test('korner ve kart modelleri yalnızca yeterli lig ve takım geçmişiyle ayrı olasılık üretir', () => {
+  const { buildSpecialMarketModels } = require('../server');
+  const history = [];
+  for (let index = 0; index < 100; index += 1) {
+    const home = index < 15 ? 'Alpha FC'
+      : index >= 15 && index < 30 ? 'Other ' + index
+        : 'League Home ' + index;
+    const away = index < 15 ? 'League Away ' + index
+      : index >= 15 && index < 30 ? 'Beta FC'
+        : 'League Away ' + index;
+    history.push({
+      matchId: 'special-history-' + index,
+      home,
+      away,
+      league: 'Test League',
+      finishedAt: '2026-12-01T12:00:00.000Z',
+      statistics: {
+        cornersHome: 5,
+        cornersAway: 4,
+        yellowCardsHome: 2,
+        yellowCardsAway: 1,
+        redCardsHome: index < 6 ? 1 : 0,
+        redCardsAway: 0
+      }
+    });
+  }
+
+  const models = buildSpecialMarketModels({
+    home: 'Alpha FC',
+    away: 'Beta FC',
+    league: 'Test League'
+  }, history);
+
+  assert.equal(models.corners.available, true);
+  assert.equal(models.yellowCards.available, true);
+  assert.equal(models.redCards.available, true);
+  assert.equal(models.corners.calibrated, false);
+  assert.equal(models.yellowCards.calibrated, false);
+  assert.equal(models.redCards.calibrated, false);
+  assert.equal(models.corners.samples.league, 100);
+  assert.equal(models.corners.samples.homeTeam, 15);
+  assert.equal(models.corners.samples.awayTeam, 15);
+  for (const model of [models.corners, models.yellowCards, models.redCards]) {
+    assert.ok(model.markets.length > 0);
+    for (const market of model.markets) {
+      assert.ok(market.over >= 0 && market.over <= 100);
+      assert.ok(market.under >= 0 && market.under <= 100);
+      assert.equal(Math.round((market.over + market.under) * 10) / 10, 100);
+    }
+  }
+});
+
+test('korner ve kart modelleri yetersiz geçmişte yüzde uydurmaz', () => {
+  const { buildSpecialMarketModels } = require('../server');
+  const history = Array.from({ length: 12 }, (_, index) => ({
+    matchId: 'thin-special-history-' + index,
+    home: 'Alpha FC',
+    away: 'Beta FC',
+    league: 'Test League',
+    statistics: {
+      cornersHome: 5,
+      cornersAway: 4,
+      yellowCardsHome: 2,
+      yellowCardsAway: 1,
+      redCardsHome: 0,
+      redCardsAway: 0
+    }
+  }));
+  const models = buildSpecialMarketModels({
+    home: 'Alpha FC',
+    away: 'Beta FC',
+    league: 'Test League'
+  }, history);
+
+  for (const model of [models.corners, models.yellowCards, models.redCards]) {
+    assert.equal(model.available, false);
+    assert.deepEqual(model.markets, []);
+    assert.match(model.reason, /örneklemi|olay yok/i);
+  }
+});
+
+
+test('korner ve kart modelinde null istatistik sıfır sayılmaz', () => {
+  const { buildSpecialMarketModel } = require('../server');
+  const history = Array.from({ length: 40 }, (_, index) => ({
+    matchId: 'null-special-stat-' + index,
+    home: index < 10 ? 'Alpha FC' : 'Other ' + index,
+    away: index >= 10 && index < 20 ? 'Beta FC' : 'Opponent ' + index,
+    league: 'Test League',
+    statistics: {
+      cornersHome: index % 2 === 0 ? null : 5,
+      cornersAway: 4,
+      yellowCardsHome: 2,
+      yellowCardsAway: 1,
+      redCardsHome: 0,
+      redCardsAway: 0
+    }
+  }));
+  const model = buildSpecialMarketModel({
+    home: 'Alpha FC',
+    away: 'Beta FC',
+    league: 'Test League'
+  }, 'corners', history);
+  assert.equal(model.available, false);
+  assert.equal(model.samples.league, 20);
+});
+
+
+test('snapshot bucket hesabı uzatma dakikalarını tam dakika olarak sayar', () => {
+  resetHistory();
+  const id = 'stoppage-snapshot-bucket';
+  const stats = { xg: 0.8, xgHome: 0.5, xgAway: 0.3 };
+  saveSnapshot(
+    { ...match(id, 1, 0, 44), addedMinute: 4 },
+    'first_half_total',
+    { available: true, olur: 60, raw: 0.6 },
+    0,
+    stats
+  );
+  const before = predictionHistory.filter(item =>
+    item.matchId === id && item.predictionType === 'first_half_total'
+  );
+  assert.equal(before.length, 1);
+
+  saveSnapshot(
+    match(id, 1, 0, 45, { addedMinute: 0 }),
+    'first_half_total',
+    { available: true, olur: 61, raw: 0.61 },
+    0,
+    stats
+  );
+  const after = predictionHistory.filter(item =>
+    item.matchId === id && item.predictionType === 'first_half_total'
+  );
+  assert.equal(after.length, 1);
+});
+
+test('snapshot kaydı eksik veya geçersiz maç dakikasını sıfır olarak uydurmaz', () => {
+  resetHistory();
+  const invalidClockMatches = [
+    { id: 'null-minute', minute: null },
+    { id: 'blank-minute', minute: '' },
+    { id: 'missing-minute', minute: undefined },
+    { id: 'negative-minute', minute: -1 },
+    { id: 'invalid-added-minute', minute: 35, addedMinute: ' ' }
+  ];
+  for (const item of invalidClockMatches) {
+    saveSnapshot(
+      { ...match(item.id, 0, 0, 35), ...item },
+      'first_half_total',
+      { available: true, olur: 60, raw: 0.6 },
+      0,
+      { xg: 0.8 }
+    );
+  }
+  assert.equal(predictionHistory.filter(row =>
+    invalidClockMatches.some(item => item.id === row.matchId)
+  ).length, 0);
+});
+
+test('snapshot kayıtları null, boş ve aralık dışı olasılıkları sıfır gibi saklamaz', () => {
+  resetHistory();
+  const invalidPredictions = [
+    {
+      id: 'null-probability',
+      pred: {
+        available: true, olur: null, raw: '', momentumAdjustment: '',
+        historicalBaseline: {
+          available: true, probability: null, distinctMatchCount: null
+        }
+      }
+    },
+    {
+      id: 'out-of-range-probability',
+      pred: {
+        available: true, olur: 140, raw: 1.4, momentumAdjustment: 0,
+        historicalBaseline: {
+          available: true, probability: 130, distinctMatchCount: -4
+        }
+      }
+    }
+  ];
+  for (const item of invalidPredictions) {
+    saveSnapshot(
+      match(item.id, 0, 0, 35),
+      'first_half_total',
+      item.pred,
+      0,
+      { xg: null, shots: '' }
+    );
+  }
+  for (const item of invalidPredictions) {
+    const row = predictionHistory.find(snapshot => snapshot.matchId === item.id);
+    assert.ok(row);
+    assert.equal(row.modelFeatures.liveModelProbability, null);
+    assert.equal(row.modelFeatures.rawModelProbability, null);
+    assert.equal(row.modelFeatures.historicalProbability, null);
+    assert.equal(row.modelFeatures.momentumAdjustment,
+      item.id === 'out-of-range-probability' ? 0 : null);
+    assert.equal(row.modelFeatures.historicalSampleCount, 0);
+    assert.deepEqual(row.modelFeatures.metrics, {});
+  }
+});
+
+test('tahmin snapshotları canlı faktörleri ve takım ayrımını eğitim için saklar', () => {
+  resetHistory();
+  const id = 'model-feature-capture';
+  const stats = {
+    xg: 1.25, xgHome: 0.9, xgAway: 0.35,
+    shotsOnTarget: 6, shotsOnTargetHome: 4, shotsOnTargetAway: 2,
+    shots: 13, shotsHome: 8, shotsAway: 5,
+    dangerousAttacks: 42, dangerousAttacksHome: 25, dangerousAttacksAway: 17,
+    attacks: 88, attacksHome: 51, attacksAway: 37,
+    possession: 56, possessionHome: 56, possessionAway: 44,
+    bigChances: 3, corners: 7, redCardsHome: 1,
+    leagueStrengthTotalAdjustment: 0.02
+  };
+  saveSnapshot(
+    match(id, 1, 0, 37),
+    'first_half_total',
+    { available: true, olur: 68, raw: 0.64, momentumAdjustment: null,
+      historicalBaseline: { available: true, probability: 61.5, distinctMatchCount: 120 } },
+    1,
+    stats
+  );
+  const row = predictionHistory.find(item =>
+    item.matchId === id && item.predictionType === 'first_half_total'
+  );
+  assert.equal(row.modelFeatures.schemaVersion, 1);
+  assert.equal(row.modelFeatures.metrics.xgHome, 0.9);
+  assert.equal(row.modelFeatures.metrics.xgAway, 0.35);
+  assert.equal(row.modelFeatures.metrics.possessionHome, 56);
+  assert.equal(row.modelFeatures.metrics.redCardsHome, 1);
+  assert.equal(row.modelFeatures.liveModelProbability, 68);
+  assert.equal(row.modelFeatures.rawModelProbability, 64);
+  assert.equal(row.modelFeatures.momentumAdjustment, null);
+  assert.equal(row.modelFeatures.historicalProbability, 61.5);
+  assert.equal(row.modelFeatures.historicalSampleCount, 120);
 });
 
 
@@ -2147,6 +3157,25 @@ test('90 üzeri güven etiketi yeterli bağımsız sonuç ve Wilson alt sınır�
   assert.equal(summary.verified90, false);
 });
 
+test('performans raporu ev sahibi ve deplasman gol pazarlarını ayrı kapsar', () => {
+  const { performanceSummary } = require('../server');
+  const rows = [
+    { matchId: 'performance-home', predictionType: 'first_half_home', probability: 80, outcome: true, minute: 30, createdAt: '2026-12-18T20:00:00.000Z', resolvedAt: '2026-12-18T21:00:00.000Z' },
+    { matchId: 'performance-away', predictionType: 'first_half_away', probability: 80, outcome: false, minute: 30, createdAt: '2026-12-18T20:00:00.000Z', resolvedAt: '2026-12-18T21:00:00.000Z' },
+    { matchId: 'performance-total', predictionType: 'first_half_total', probability: 60, outcome: true, minute: 30, createdAt: '2026-12-18T20:00:00.000Z', resolvedAt: '2026-12-18T21:00:00.000Z' }
+  ];
+  const summary = performanceSummary(rows);
+  assert.equal(summary.count, 3);
+  assert.equal(summary.byMarket.first_half_home.count, 1);
+  assert.equal(summary.byMarket.first_half_home.accuracy, 100);
+  assert.equal(summary.byMarket.first_half_away.count, 1);
+  assert.equal(summary.byMarket.first_half_away.accuracy, 0);
+  assert.equal(summary.byMarket.first_half_total.count, 1);
+  assert.equal(summary.byMarket.first_half_away.falsePositiveCount, 1);
+  assert.equal(summary.byMarket.first_half_away.falseDiscoveryRate, 1);
+  assert.equal(summary.byMarket.first_half_home.falsePositiveCount, 0);
+});
+
 test('90 doğruluk doğrulaması tekrarlı anlık görüntüleri bağımsız maç gibi saymaz', () => {
   const { performanceSummary } = require('../server');
   const rows = Array.from({ length: 140 }, (_, index) => ({
@@ -2268,4 +3297,743 @@ test('korner ve kart modelinde null istatistik sıfır sayılmaz', () => {
   }, 'corners', history);
   assert.equal(model.available, false);
   assert.equal(model.samples.league, 20);
+});
+
+
+test('snapshot bucket hesabı uzatma dakikalarını tam dakika olarak sayar', () => {
+  resetHistory();
+  const id = 'stoppage-snapshot-bucket';
+  const stats = { xg: 0.8, xgHome: 0.5, xgAway: 0.3 };
+  saveSnapshot(
+    { ...match(id, 1, 0, 44), addedMinute: 4 },
+    'first_half_total',
+    { available: true, olur: 60, raw: 0.6 },
+    0,
+    stats
+  );
+  const before = predictionHistory.filter(item =>
+    item.matchId === id && item.predictionType === 'first_half_total'
+  );
+  assert.equal(before.length, 1);
+
+  saveSnapshot(
+    match(id, 1, 0, 45, { addedMinute: 0 }),
+    'first_half_total',
+    { available: true, olur: 61, raw: 0.61 },
+    0,
+    stats
+  );
+  const after = predictionHistory.filter(item =>
+    item.matchId === id && item.predictionType === 'first_half_total'
+  );
+  assert.equal(after.length, 1);
+});
+
+test('snapshot kaydı eksik veya geçersiz maç dakikasını sıfır olarak uydurmaz', () => {
+  resetHistory();
+  const invalidClockMatches = [
+    { id: 'null-minute', minute: null },
+    { id: 'blank-minute', minute: '' },
+    { id: 'missing-minute', minute: undefined },
+    { id: 'negative-minute', minute: -1 },
+    { id: 'invalid-added-minute', minute: 35, addedMinute: ' ' }
+  ];
+  for (const item of invalidClockMatches) {
+    saveSnapshot(
+      { ...match(item.id, 0, 0, 35), ...item },
+      'first_half_total',
+      { available: true, olur: 60, raw: 0.6 },
+      0,
+      { xg: 0.8 }
+    );
+  }
+  assert.equal(predictionHistory.filter(row =>
+    invalidClockMatches.some(item => item.id === row.matchId)
+  ).length, 0);
+});
+
+test('snapshot kayıtları null, boş ve aralık dışı olasılıkları sıfır gibi saklamaz', () => {
+  resetHistory();
+  const invalidPredictions = [
+    {
+      id: 'null-probability',
+      pred: {
+        available: true, olur: null, raw: '', momentumAdjustment: '',
+        historicalBaseline: {
+          available: true, probability: null, distinctMatchCount: null
+        }
+      }
+    },
+    {
+      id: 'out-of-range-probability',
+      pred: {
+        available: true, olur: 140, raw: 1.4, momentumAdjustment: 0,
+        historicalBaseline: {
+          available: true, probability: 130, distinctMatchCount: -4
+        }
+      }
+    }
+  ];
+  for (const item of invalidPredictions) {
+    saveSnapshot(
+      match(item.id, 0, 0, 35),
+      'first_half_total',
+      item.pred,
+      0,
+      { xg: null, shots: '' }
+    );
+  }
+  for (const item of invalidPredictions) {
+    const row = predictionHistory.find(snapshot => snapshot.matchId === item.id);
+    assert.ok(row);
+    assert.equal(row.modelFeatures.liveModelProbability, null);
+    assert.equal(row.modelFeatures.rawModelProbability, null);
+    assert.equal(row.modelFeatures.historicalProbability, null);
+    assert.equal(row.modelFeatures.momentumAdjustment,
+      item.id === 'out-of-range-probability' ? 0 : null);
+    assert.equal(row.modelFeatures.historicalSampleCount, 0);
+    assert.deepEqual(row.modelFeatures.metrics, {});
+  }
+});
+
+test('tahmin snapshotları canlı faktörleri ve takım ayrımını eğitim için saklar', () => {
+  resetHistory();
+  const id = 'model-feature-capture';
+  const stats = {
+    xg: 1.25, xgHome: 0.9, xgAway: 0.35,
+    shotsOnTarget: 6, shotsOnTargetHome: 4, shotsOnTargetAway: 2,
+    shots: 13, shotsHome: 8, shotsAway: 5,
+    dangerousAttacks: 42, dangerousAttacksHome: 25, dangerousAttacksAway: 17,
+    attacks: 88, attacksHome: 51, attacksAway: 37,
+    possession: 56, possessionHome: 56, possessionAway: 44,
+    bigChances: 3, corners: 7, redCardsHome: 1,
+    leagueStrengthTotalAdjustment: 0.02
+  };
+  saveSnapshot(
+    match(id, 1, 0, 37),
+    'first_half_total',
+    { available: true, olur: 68, raw: 0.64, momentumAdjustment: null,
+      historicalBaseline: { available: true, probability: 61.5, distinctMatchCount: 120 } },
+    1,
+    stats
+  );
+  const row = predictionHistory.find(item =>
+    item.matchId === id && item.predictionType === 'first_half_total'
+  );
+  assert.equal(row.modelFeatures.schemaVersion, 1);
+  assert.equal(row.modelFeatures.metrics.xgHome, 0.9);
+  assert.equal(row.modelFeatures.metrics.xgAway, 0.35);
+  assert.equal(row.modelFeatures.metrics.possessionHome, 56);
+  assert.equal(row.modelFeatures.metrics.redCardsHome, 1);
+  assert.equal(row.modelFeatures.liveModelProbability, 68);
+  assert.equal(row.modelFeatures.rawModelProbability, 64);
+  assert.equal(row.modelFeatures.momentumAdjustment, null);
+  assert.equal(row.modelFeatures.historicalProbability, 61.5);
+  assert.equal(row.modelFeatures.historicalSampleCount, 120);
+});
+
+
+test('snapshot feature capture rejects whitespace and boolean numeric fields', () => {
+  resetHistory();
+  const id = 'strict-snapshot-numeric-capture';
+  saveSnapshot(
+    match(id, 0, 0, 35),
+    'first_half_total',
+    {
+      available: true,
+      olur: ' ',
+      raw: true,
+      momentumAdjustment: false,
+      historicalBaseline: {
+        available: true,
+        probability: ' ',
+        distinctMatchCount: true
+      }
+    },
+    0,
+    {
+      xg: ' ',
+      shotsHome: true,
+      shotsAway: '4',
+      possessionHome: 55
+    }
+  );
+  const row = predictionHistory.find(item => item.matchId === id);
+  assert.ok(row);
+  assert.equal(row.modelFeatures.liveModelProbability, null);
+  assert.equal(row.modelFeatures.rawModelProbability, null);
+  assert.equal(row.modelFeatures.historicalProbability, null);
+  assert.equal(row.modelFeatures.momentumAdjustment, null);
+  assert.equal(row.modelFeatures.historicalSampleCount, 0);
+  assert.deepEqual(row.modelFeatures.metrics, {
+    shotsAway: 4,
+    possessionHome: 55
+  });
+});
+
+
+test('database snapshot restore preserves missing probabilities instead of coercing them to zero', () => {
+  const { snapshotFromDatabase } = require('../server');
+  const base = {
+    id: 'db-probability-restore',
+    match_id: 'db-match',
+    prediction_type: 'first_half_away',
+    created_at: '2026-12-21T10:00:00.000Z',
+    resolved: false
+  };
+  assert.equal(snapshotFromDatabase({ ...base, probability: null }).probability, null);
+  assert.equal(snapshotFromDatabase({ ...base, probability: '' }).probability, null);
+  assert.equal(snapshotFromDatabase({ ...base, probability: '   ' }).probability, null);
+  assert.equal(snapshotFromDatabase({ ...base, probability: true }).probability, null);
+  assert.equal(snapshotFromDatabase({ ...base, probability: '42.5' }).probability, 42.5);
+  assert.equal(snapshotFromDatabase({ ...base, probability: 0 }).probability, 0);
+});
+
+
+test('calibration probability validation rejects null, blank, boolean, and out-of-range values', () => {
+  const { isValidProbabilityPercent } = require('../server');
+  for (const value of [null, undefined, '', '   ', true, false, NaN, Infinity, -1, 101]) {
+    assert.equal(isValidProbabilityPercent(value), false);
+  }
+  for (const value of [0, 50, 100, '0', '42.5', '100']) {
+    assert.equal(isValidProbabilityPercent(value), true);
+  }
+});
+
+
+test('result reconciliation resolves forecasts only for explicit final statuses', () => {
+  const { reconcilePredictionsWithResults } = require('../server');
+  for (const status of ['canceled', 'postponed', 'abandoned', 'live', 'halftime', '']) {
+    resetHistory();
+    const id = 'non-final-' + (status || 'missing');
+    predictionHistory.push({
+      id: id + ':remaining_match:legacy',
+      matchId: id,
+      predictionType: 'remaining_match',
+      goalsSoFar: 0,
+      probability: 62,
+      outcome: false,
+      resolved: false,
+      createdAt: '2026-12-20T10:00:00.000Z'
+    });
+    const count = reconcilePredictionsWithResults([{
+      matchId: id,
+      homeScore: 1,
+      awayScore: 0,
+      status
+    }]);
+    const row = predictionHistory.find(item => item.matchId === id);
+    assert.equal(count, 0, status);
+    assert.equal(row.resolved, false, status);
+    assert.equal(row.outcome, false, status);
+  }
+});
+
+test('result reconciliation accepts supported full-time and extra-time statuses', () => {
+  const { reconcilePredictionsWithResults } = require('../server');
+  for (const status of ['finished', 'FT', 'full-time', 'AET', 'after_penalties']) {
+    resetHistory();
+    const id = 'final-' + status;
+    predictionHistory.push({
+      id: id + ':remaining_match:legacy',
+      matchId: id,
+      predictionType: 'remaining_match',
+      goalsSoFar: 0,
+      probability: 62,
+      outcome: false,
+      resolved: false,
+      createdAt: '2026-12-20T10:00:00.000Z'
+    });
+    const count = reconcilePredictionsWithResults([{
+      matchId: id,
+      homeScore: 1,
+      awayScore: 0,
+      status
+    }]);
+    const row = predictionHistory.find(item => item.matchId === id);
+    const shouldResolve = !['AET', 'after_penalties'].includes(status);
+    assert.equal(count, shouldResolve ? 1 : 0, status);
+    assert.equal(row.resolved, shouldResolve, status);
+    assert.equal(row.outcome, shouldResolve ? true : false, status);
+  }
+});
+
+
+test('finishMatch does not save or resolve canceled, postponed or abandoned fixtures', () => {
+  const { finishMatch, predictionHistory, resultHistory } = require('../server');
+  for (const status of ['canceled', 'postponed', 'abandoned']) {
+    resetHistory();
+    resultHistory.splice(0, resultHistory.length);
+    const id = 'finish-non-final-' + status;
+    predictionHistory.push({
+      id: id + ':remaining_match:legacy',
+      matchId: id,
+      predictionType: 'remaining_match',
+      goalsSoFar: 0,
+      probability: 62,
+      outcome: null,
+      resolved: false,
+      createdAt: '2026-12-20T10:00:00.000Z'
+    });
+
+    assert.equal(finishMatch({
+      id,
+      home: 'Ev Sahibi',
+      away: 'Deplasman',
+      league: 'Test Ligi',
+      homeScore: 2,
+      awayScore: 1,
+      status
+    }), false, status);
+
+    const row = predictionHistory.find(item => item.matchId === id);
+    assert.equal(row.resolved, false, status);
+    assert.equal(row.outcome, null, status);
+    assert.equal(resultHistory.some(item => item.matchId === id), false, status);
+  }
+});
+
+test('farklı son FT skoru ana sonucu değiştirmez, sağlayıcı çelişkisini denetim kaydına alır', () => {
+  const { finishMatch, resultHistory, predictionHistory } = require('../server');
+  const id = 'final-score-correction-audit';
+  const originalResults = [...resultHistory];
+  const originalLength = predictionHistory.length;
+  try {
+    const initial = {
+      id, home: 'Ev', away: 'Dep', league: 'Test',
+      homeScore: 2, awayScore: 1, status: 'FT', provider: 'pitchapi'
+    };
+    finishMatch(initial);
+    const originalRow = resultHistory.find(row => row.matchId === id);
+    assert.equal(originalRow.homeScore, 2);
+    assert.equal(originalRow.awayScore, 1);
+
+    finishMatch({ ...initial, homeScore: 3, awayScore: 1, provider: 'sportapi' });
+    const canonical = resultHistory.find(row => row.matchId === id);
+    assert.equal(canonical.homeScore, 2);
+    assert.equal(canonical.awayScore, 1);
+    assert.equal(canonical.statistics._resultAudit.length, 1);
+    assert.equal(canonical.statistics._resultAudit[0].reportedHomeScore, 3);
+    assert.equal(canonical.statistics._resultAudit[0].provider, 'sportapi');
+
+    // Aynı düzeltme tekrarlanırsa denetim kaydı çoğalmaz.
+    finishMatch({ ...initial, homeScore: 3, awayScore: 1, provider: 'sportapi' });
+    assert.equal(canonical.statistics._resultAudit.length, 1);
+  } finally {
+    resultHistory.splice(0, resultHistory.length, ...originalResults);
+    predictionHistory.splice(originalLength);
+  }
+});
+
+test('tamamlanan sonuç sağlayıcı maç kimliklerini ve fikstür bağlamını saklar', () => {
+  const { finishMatch, resultHistory } = require('../server');
+  const id = 'finished-fixture-identity-metadata';
+  const originalResults = [...resultHistory];
+  try {
+    finishMatch({
+      id, home: 'Ev', away: 'Dep', league: 'Test Ligi',
+      country: 'Türkiye', season: '2026/27',
+      kickoff: '2026-12-21T18:00:00.000Z',
+      provider: 'pitchapi', providerMatchId: 'p-123',
+      providerMatchIds: { pitchapi: 'p-123', sportapi: 's-456' },
+      providerLeagueIds: { pitchapi: 'league-1' },
+      providerTeamIds: { pitchapi: { home: 'h-1', away: 'a-1' } },
+      homeScore: 2, awayScore: 1, status: 'FT'
+    });
+    const result = resultHistory.find(row => row.matchId === id);
+    assert.equal(result.statistics._fixtureIdentity.kickoff, '2026-12-21T18:00:00.000Z');
+    assert.equal(result.statistics._fixtureIdentity.country, 'Türkiye');
+    assert.equal(result.statistics._fixtureIdentity.providerMatchIds.sportapi, 's-456');
+    assert.equal(result.statistics._fixtureIdentity.providerTeamIds.pitchapi.home, 'h-1');
+  } finally {
+    resultHistory.splice(0, resultHistory.length, ...originalResults);
+  }
+});
+
+test('sonuç geri yükleme aynı maç kimliğini tekilleştirir ve skor çelişkisini saklar', () => {
+  const { restoreResultRows } = require('../server');
+  const rows = [
+    {
+      match_id: 'same-match',
+      home: 'Ev', away: 'Dep', home_score: 2, away_score: 1,
+      status: 'FT', finished_at: '2026-12-21T20:00:00.000Z',
+      statistics: { _fixtureIdentity: { provider: 'pitchapi' } }
+    },
+    {
+      match_id: 'same-match',
+      home: 'Ev', away: 'Dep', home_score: 3, away_score: 1,
+      status: 'FT', finished_at: '2026-12-21T19:59:00.000Z',
+      statistics: { _fixtureIdentity: { provider: 'sportapi' } }
+    },
+    {
+      match_id: 'other-match',
+      home: 'A', away: 'B', home_score: 0, away_score: 0,
+      status: 'FT', finished_at: '2026-12-21T18:00:00.000Z'
+    }
+  ];
+  const restored = restoreResultRows(rows);
+  assert.equal(restored.length, 2);
+  const canonical = restored.find(row => row.matchId === 'same-match');
+  assert.equal(canonical.homeScore, 2);
+  assert.equal(canonical.awayScore, 1);
+  assert.equal(canonical.statistics._resultAudit.length, 1);
+  assert.equal(canonical.statistics._resultAudit[0].provider, 'sportapi');
+  assert.equal(restored[1].matchId, 'same-match');
+});
+
+test('sonuç geri yükleme sağlayıcı sırasından bağımsız olarak AET bilgisini korur', () => {
+  const { restoreResultRows } = require('../server');
+  for (const statuses of [['FT', 'AET'], ['AET', 'FT']]) {
+    const rows = statuses.map((status, index) => ({
+      match_id: 'aet-restore-' + statuses.join('-'),
+      home: 'Ev', away: 'Dep', home_score: 3, away_score: 2,
+      status,
+      finished_at: index === 0 ? '2026-12-21T20:01:00.000Z' : '2026-12-21T20:00:00.000Z',
+      statistics: { _fixtureIdentity: { provider: index === 0 ? 'pitchapi' : 'sportapi' } }
+    }));
+    const restored = restoreResultRows(rows);
+    assert.equal(restored.length, 1);
+    assert.equal(restored[0].status, 'AET');
+  }
+});
+
+test('sonuç geri yükleme geçersiz ve kimliksiz satırları atlar', () => {
+  const { restoreResultRows } = require('../server');
+  assert.deepEqual(restoreResultRows(null), []);
+  assert.deepEqual(restoreResultRows([{ home: 'Ev', away: 'Dep' }]), []);
+  const rows = [
+    { match_id: 'cancelled-row', home_score: 2, away_score: 1, status: 'canceled' },
+    { match_id: 'live-row', home_score: 1, away_score: 0, status: 'live' },
+    { match_id: 'missing-score', home_score: null, away_score: 0, status: 'FT' },
+    { match_id: 'boolean-score', home_score: true, away_score: 0, status: 'FT' },
+    { match_id: 'fractional-score', home_score: 1.5, away_score: 0, status: 'FT' },
+    { match_id: 'negative-score', home_score: -1, away_score: 0, status: 'FT' },
+    { match_id: 'valid-aet', home_score: 2, away_score: 1, status: 'AET' }
+  ];
+  const restored = restoreResultRows(rows);
+  assert.deepEqual(restored.map(row => row.matchId), ['valid-aet']);
+});
+
+test('tamamlanmış maç yedek sağlayıcı kimliğiyle güvenli biçimde bulunur', () => {
+  const {
+    findCompletedFixtureMatch,
+    attachCompletedProviderIdentity
+  } = require('../server');
+  const canonical = {
+    matchId: 'pitch-77',
+    home: 'Ev Sahibi',
+    away: 'Deplasman',
+    league: 'Süper Lig',
+    homeScore: 2,
+    awayScore: 1,
+    status: 'FT',
+    statistics: {
+      _fixtureIdentity: {
+        kickoff: '2026-12-21T18:00:00.000Z',
+        country: 'Türkiye',
+        season: '2026/27',
+        providerMatchIds: { pitchapi: '77' }
+      }
+    }
+  };
+  const backup = {
+    id: 'sport-900',
+    providerMatchId: 'sport-900',
+    home: 'Ev Sahibi',
+    away: 'Deplasman',
+    league: 'Süper Lig',
+    country: 'Türkiye',
+    season: '2026/27',
+    kickoff: '2026-12-21T19:00:00.000Z',
+    providerLeagueIds: { sportapi: 'sl-1' },
+    providerTeamIds: { sportapi: { home: 'h9', away: 'a9' } }
+  };
+  assert.equal(findCompletedFixtureMatch(backup, [canonical]), canonical);
+  assert.equal(attachCompletedProviderIdentity(canonical, backup, 'sportapi'), true);
+  assert.equal(canonical.statistics._fixtureIdentity.providerMatchIds.sportapi, 'sport-900');
+  assert.equal(canonical.statistics._fixtureIdentity.providerTeamIds.sportapi.home, 'h9');
+
+  const wrongLeague = { ...backup, league: 'Başka Lig' };
+  assert.equal(findCompletedFixtureMatch(wrongLeague, [canonical]), null);
+  const wrongKickoff = { ...backup, kickoff: '2026-12-22T03:00:00.000Z' };
+  assert.equal(findCompletedFixtureMatch(wrongKickoff, [canonical]), null);
+});
+
+test('sonuç geçmişi kaydı eksikse tamamlanmış maçın kanonik skoru yeniden kurulur', () => {
+  const { finishMatch, resultHistory } = require('../server');
+  const id = 'missing-result-row-conflict-recovery';
+  const originalResults = [...resultHistory];
+  try {
+    const initial = {
+      id, home: 'Ev', away: 'Dep', league: 'Test',
+      homeScore: 2, awayScore: 1, status: 'FT', provider: 'pitchapi'
+    };
+    finishMatch(initial);
+    const index = resultHistory.findIndex(row => row.matchId === id);
+    assert.notEqual(index, -1);
+    resultHistory.splice(index, 1);
+
+    finishMatch({ ...initial, homeScore: 3, awayScore: 1, provider: 'sportapi' });
+    const recovered = resultHistory.find(row => row.matchId === id);
+    assert.ok(recovered);
+    assert.equal(recovered.homeScore, 2);
+    assert.equal(recovered.awayScore, 1);
+    assert.equal(recovered.statistics._resultAudit.length, 1);
+    assert.equal(recovered.statistics._resultAudit[0].provider, 'sportapi');
+  } finally {
+    resultHistory.splice(0, resultHistory.length, ...originalResults);
+  }
+});
+
+test('aynı FT sonucu tekrar geldiğinde eksik sonuç geçmişi yeniden kurulur', () => {
+  const { finishMatch, resultHistory, completed } = require('../server');
+  const id = 'repeat-final-rebuild-history';
+  const originalResults = [...resultHistory];
+  const previousCompleted = completed.get(id);
+  try {
+    resultHistory.splice(0, resultHistory.length, ...resultHistory.filter(row => row.matchId !== id));
+    completed.set(id, {
+      id, matchId: id, home: 'Ev', away: 'Dep', league: 'Test',
+      homeScore: 2, awayScore: 1, status: 'FT',
+      statistics: {
+        _fixtureIdentity: { provider: 'pitchapi', providerMatchId: 'p-123' }
+      },
+      events: [], finishedAt: '2026-12-20T12:00:00.000Z'
+    });
+
+    finishMatch({
+      id, home: 'Ev', away: 'Dep', league: 'Test',
+      homeScore: 2, awayScore: 1, status: 'FT', provider: 'pitchapi'
+    });
+
+    const restored = resultHistory.find(row => row.matchId === id);
+    assert.ok(restored, 'canonical result row should be rebuilt');
+    assert.equal(restored.homeScore, 2);
+    assert.equal(restored.awayScore, 1);
+    assert.equal(restored.status, 'FT');
+    assert.equal(restored.statistics._fixtureIdentity.providerMatchId, 'p-123');
+  } finally {
+    resultHistory.splice(0, resultHistory.length, ...originalResults);
+    if (previousCompleted) completed.set(id, previousCompleted);
+    else completed.delete(id);
+  }
+});
+
+test('finishMatch only resolves 90-minute remaining forecasts from 90-minute final scores', () => {
+  const { finishMatch, predictionHistory, resultHistory } = require('../server');
+  for (const status of ['finished', 'FT', 'AET']) {
+    resetHistory();
+    resultHistory.splice(0, resultHistory.length);
+    const id = 'finish-final-' + status;
+    predictionHistory.push({
+      id: id + ':remaining_match:legacy',
+      matchId: id,
+      predictionType: 'remaining_match',
+      goalsSoFar: 0,
+      probability: 62,
+      outcome: null,
+      resolved: false,
+      createdAt: '2026-12-20T10:00:00.000Z'
+    });
+
+    assert.notEqual(finishMatch({
+      id,
+      home: 'Ev Sahibi',
+      away: 'Deplasman',
+      league: 'Test Ligi',
+      homeScore: 2,
+      awayScore: 1,
+      status
+    }), false, status);
+
+    const row = predictionHistory.find(item => item.matchId === id);
+    const shouldResolve = status !== 'AET';
+    assert.equal(row.resolved, shouldResolve, status);
+    assert.equal(row.outcome, shouldResolve ? true : null, status);
+    assert.equal(resultHistory.some(item => item.matchId === id), true, status);
+  }
+});
+
+
+test('finishMatch AET only resolves first-half markets and leaves 90-minute markets unknown', () => {
+  const { finishMatch, predictionHistory, resultHistory, halfTimeScores } = require('../server');
+  const id = 'finish-aet-90-minute-markets';
+  const originalResults = [...resultHistory];
+  const originalLength = predictionHistory.length;
+  const originalHalfTime = halfTimeScores.get(id);
+  try {
+    halfTimeScores.set(id, { home: 1, away: 0, total: 1 });
+    for (const predictionType of [
+      'remaining_match', 'first_half_total', 'first_half_home', 'first_half_away',
+      'second_half_total', 'second_half_home', 'second_half_away'
+    ]) {
+      predictionHistory.push({
+        id: id + ':' + predictionType, matchId: id, predictionType,
+        goalsSoFar: 0, probability: 60, outcome: null, resolved: false
+      });
+    }
+    finishMatch({
+      id, home: 'Ev', away: 'Dep', homeScore: 3, awayScore: 2, status: 'AET'
+    });
+    for (const predictionType of ['first_half_total', 'first_half_home', 'first_half_away']) {
+      assert.equal(predictionHistory.find(row => row.id === id + ':' + predictionType).resolved, true, predictionType);
+    }
+    for (const predictionType of ['remaining_match', 'second_half_total', 'second_half_home', 'second_half_away']) {
+      const row = predictionHistory.find(item => item.id === id + ':' + predictionType);
+      assert.equal(row.resolved, false, predictionType);
+      assert.equal(row.outcome, null, predictionType);
+    }
+  } finally {
+    resultHistory.splice(0, resultHistory.length, ...originalResults);
+    predictionHistory.splice(originalLength);
+    if (originalHalfTime) halfTimeScores.set(id, originalHalfTime);
+    else halfTimeScores.delete(id);
+  }
+});
+
+test('reconciliation rejects conflicting provider terminal statuses and final scores', () => {
+  const { reconcilePredictionsWithResults } = require('../server');
+  for (const [id, rows] of [
+    ['finished-canceled-conflict', [
+      { matchId: 'finished-canceled-conflict', homeScore: 2, awayScore: 1, status: 'finished' },
+      { matchId: 'finished-canceled-conflict', homeScore: 2, awayScore: 1, status: 'canceled' }
+    ]],
+    ['finished-score-conflict', [
+      { matchId: 'finished-score-conflict', homeScore: 2, awayScore: 1, status: 'finished' },
+      { matchId: 'finished-score-conflict', homeScore: 1, awayScore: 1, status: 'FT' }
+    ]]
+  ]) {
+    resetHistory();
+    const predictionId = id + ':remaining_match:legacy';
+    predictionHistory.push({
+      id: predictionId,
+      matchId: id,
+      predictionType: 'remaining_match',
+      goalsSoFar: 0,
+      probability: 62,
+      outcome: null,
+      resolved: false,
+      createdAt: '2026-12-20T10:00:00.000Z'
+    });
+    assert.equal(reconcilePredictionsWithResults(rows), 0, id);
+    const row = predictionHistory.find(item => item.matchId === id);
+    assert.equal(row.resolved, false, id);
+    assert.equal(row.outcome, null, id);
+  }
+});
+
+
+test('kalibrasyon resolved=false olsa bile eski boolean outcome ve resolved_at kayıtlarını dışlar', () => {
+  const { calibratePrediction, calibrationSummary, predictionHistory } = require('../server');
+  const originalLength = predictionHistory.length;
+  try {
+    for (let i = 0; i < 19; i++) {
+      predictionHistory.push({
+        matchId: 'verified-resolved-' + i,
+        league: 'Legacy Flag Test Ligi',
+        predictionType: 'first_half_total',
+        probability: 60,
+        outcome: i % 2 === 0,
+        resolved: true,
+        createdAt: new Date(Date.UTC(2026, 1, 1, 0, i)).toISOString(),
+        resolvedAt: new Date(Date.UTC(2026, 1, 1, 1, i)).toISOString()
+      });
+    }
+    for (let i = 0; i < 3; i++) {
+      predictionHistory.push({
+        matchId: 'stale-unresolved-' + i,
+        league: 'Legacy Flag Test Ligi',
+        predictionType: 'first_half_total',
+        probability: 60,
+        outcome: true,
+        resolved: false,
+        createdAt: new Date(Date.UTC(2026, 1, 2, 0, i)).toISOString(),
+        resolvedAt: new Date(Date.UTC(2026, 1, 2, 1, i)).toISOString()
+      });
+    }
+
+    const calibrated = calibratePrediction(
+      { available: true, olur: 60, olmaz: 40 },
+      'first_half_total',
+      'Legacy Flag Test Ligi'
+    );
+    assert.equal(calibrated.calibrated, false);
+    assert.equal(calibrated.calibrationSamples, 19);
+
+    const summary = calibrationSummary();
+    assert.equal(summary.byMarket.first_half_total.resolved, 19);
+  } finally {
+    predictionHistory.splice(originalLength);
+  }
+});
+
+
+test('performans raporu maç bazlı başarıyı pazar sayısından bağımsız hesaplar', () => {
+  const { performanceSummary } = require('../server');
+  const rows = [
+    { id: 'match-a-total', matchId: 'match-a', predictionType: 'first_half_total', probability: 80, outcome: true, resolved: true, createdAt: '2026-12-20T10:00:00.000Z', resolvedAt: '2026-12-20T11:00:00.000Z' },
+    { id: 'match-a-home', matchId: 'match-a', predictionType: 'first_half_home', probability: 70, outcome: true, resolved: true, createdAt: '2026-12-20T10:01:00.000Z', resolvedAt: '2026-12-20T11:00:00.000Z' },
+    { id: 'match-a-away', matchId: 'match-a', predictionType: 'first_half_away', probability: 30, outcome: false, resolved: true, createdAt: '2026-12-20T10:02:00.000Z', resolvedAt: '2026-12-20T11:00:00.000Z' },
+    { id: 'match-b-total', matchId: 'match-b', predictionType: 'first_half_total', probability: 80, outcome: false, resolved: true, createdAt: '2026-12-20T12:00:00.000Z', resolvedAt: '2026-12-20T13:00:00.000Z' },
+    { id: 'match-b-away', matchId: 'match-b', predictionType: 'first_half_away', probability: 70, outcome: true, resolved: true, createdAt: '2026-12-20T12:01:00.000Z', resolvedAt: '2026-12-20T13:00:00.000Z' }
+  ];
+  const summary = performanceSummary(rows);
+  assert.equal(summary.resolvedMarkets, 5);
+  assert.equal(summary.evaluatedMatches, 2);
+  assert.equal(summary.correctMatches, 1);
+  assert.equal(summary.measuredMatchAccuracy, 50);
+  assert.equal(summary.byMarket.first_half_total.count, 2);
+  assert.equal(summary.byMarket.first_half_away.count, 2);
+});
+
+test('yedi pazarın tamamında nokta-zamanlı özellikler eksik ve sıfır değerleri ayırarak yakalanır', () => {
+  resetHistory();
+  const id = 'feature-capture-all-markets';
+  const m = match(id, 1, 0, 62);
+  const stats = {
+    xg: 0.9, xgHome: 0.6, xgAway: 0.3,
+    shots: 12, shotsHome: 8, shotsAway: 4,
+    shotsOnTarget: 5, shotsOnTargetHome: 4, shotsOnTargetAway: 1,
+    dangerousAttacks: 31, dangerousAttacksHome: 20, dangerousAttacksAway: 11,
+    attacks: 74, attacksHome: 43, attacksAway: 31,
+    possession: 55, possessionHome: 55, possessionAway: 45,
+    bigChances: 2, bigChancesHome: 2, bigChancesAway: 0,
+    corners: 6, cornersHome: 4, cornersAway: 2,
+    redCards: 0, redCardsHome: 0, redCardsAway: 0,
+    yellowCards: 3, yellowCardsHome: 1, yellowCardsAway: 2,
+    saves: 2, savesHome: 1, savesAway: 1,
+    fouls: 18, foulsHome: 9, foulsAway: 9,
+    xgUnusedBlank: ' '
+  };
+  const markets = [
+    'remaining_match',
+    'first_half_total', 'first_half_home', 'first_half_away',
+    'second_half_total', 'second_half_home', 'second_half_away'
+  ];
+
+  for (const predictionType of markets) {
+    saveSnapshot(m, predictionType, {
+      available: true,
+      olur: 61,
+      raw: 0.58,
+      momentumAdjustment: 0.04,
+      historicalBaseline: { available: true, probability: 57, distinctMatchCount: 24 }
+    }, predictionType.startsWith('first_half') ? 0 : 1, stats);
+  }
+
+  const rows = predictionHistory.filter(row => row.matchId === id);
+  assert.equal(rows.length, markets.length);
+  for (const row of rows) {
+    assert.equal(row.modelFeatures.schemaVersion, 1, row.predictionType);
+    assert.equal(row.modelFeatures.liveModelProbability, 61, row.predictionType);
+    assert.ok(Math.abs(row.modelFeatures.rawModelProbability - 58) < 1e-9, row.predictionType);
+    assert.equal(row.modelFeatures.historicalProbability, 57, row.predictionType);
+    assert.equal(row.modelFeatures.historicalSampleCount, 24, row.predictionType);
+    assert.equal(row.modelFeatures.metrics.xg, 0.9, row.predictionType);
+    assert.equal(row.modelFeatures.metrics.xgHome, 0.6, row.predictionType);
+    assert.equal(row.modelFeatures.metrics.xgAway, 0.3, row.predictionType);
+    assert.equal(row.modelFeatures.metrics.redCardsHome, 0, row.predictionType);
+    assert.equal(Object.hasOwn(row.modelFeatures.metrics, 'xgUnusedBlank'), false);
+    assert.equal(row.modelFeatures.context.predictionType, row.predictionType);
+  }
 });
