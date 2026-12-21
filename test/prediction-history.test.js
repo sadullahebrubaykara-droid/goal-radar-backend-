@@ -79,6 +79,27 @@ test('resolved=false olan eski outcome=false kayıtları gerçek maç sonucuyla 
   assert.equal(row.outcome, true);
 });
 
+test('eski resolved=false kaydındaki çelişkili outcome doğrulanmış FT skoruyla düzeltilir', () => {
+  const { reconcilePredictionsWithResults } = require('../server');
+  resetHistory();
+  const id = 'legacy-stale-outcome-corrected';
+  const row = {
+    id: id + ':remaining_match:legacy', matchId: id,
+    predictionType: 'remaining_match', goalsSoFar: 0,
+    probability: 62, outcome: true, resolved: false,
+    createdAt: '2026-12-20T10:00:00.000Z',
+    resolvedAt: '2026-12-20T12:00:00.000Z'
+  };
+  predictionHistory.push(row);
+  const count = reconcilePredictionsWithResults([
+    { matchId: id, homeScore: 0, awayScore: 0, status: 'finished' }
+  ]);
+  assert.equal(count, 1);
+  assert.equal(row.resolved, true);
+  assert.equal(row.outcome, false);
+  assert.ok(row.resolvedAt);
+});
+
 test('çelişkili iptal sonucu eski outcome ve resolved_at alanlarını güvenilir sonuç saymaz', () => {
   const { reconcilePredictionsWithResults } = require('../server');
   resetHistory();
