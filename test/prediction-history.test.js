@@ -244,10 +244,10 @@ test('reconciliation tüm uzatma ve penaltı final durumlarında ikinci yarı pa
     reconcilePredictionsWithResults([{
       matchId: id, homeScore: 3, awayScore: 2, status
     }]);
-    for (const type of ['remaining_match', 'first_half_total', 'first_half_home', 'first_half_away']) {
+    for (const type of ['first_half_total', 'first_half_home', 'first_half_away']) {
       assert.equal(predictionHistory.find(row => row.id === id + ':' + type).resolved, true, status + ':' + type);
     }
-    for (const type of ['second_half_total', 'second_half_home', 'second_half_away']) {
+    for (const type of ['remaining_match', 'second_half_total', 'second_half_home', 'second_half_away']) {
       assert.equal(predictionHistory.find(row => row.id === id + ':' + type).resolved, false, status + ':' + type);
     }
     halfTimeScores.delete(id);
@@ -263,7 +263,7 @@ test('sağlayıcılar FT ve AET durumunda çelişirse ikinci yarı tahminleri ç
     resetHistory();
     const id = 'mixed-final-status-' + rows.join('-');
     halfTimeScores.set(id, { home: 1, away: 0, total: 1 });
-    for (const predictionType of ['second_half_total', 'second_half_home', 'second_half_away']) {
+    for (const predictionType of ['remaining_match', 'second_half_total', 'second_half_home', 'second_half_away']) {
       predictionHistory.push({
         id: id + ':' + predictionType, matchId: id, predictionType,
         goalsSoFar: 0, probability: 60, outcome: null, resolved: false
@@ -272,7 +272,7 @@ test('sağlayıcılar FT ve AET durumunda çelişirse ikinci yarı tahminleri ç
     reconcilePredictionsWithResults(rows.map(status => ({
       matchId: id, homeScore: 3, awayScore: 2, status
     })));
-    for (const predictionType of ['second_half_total', 'second_half_home', 'second_half_away']) {
+    for (const predictionType of ['remaining_match', 'second_half_total', 'second_half_home', 'second_half_away']) {
       assert.equal(predictionHistory.find(row => row.id === id + ':' + predictionType).resolved, false);
     }
     halfTimeScores.delete(id);
