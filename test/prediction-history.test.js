@@ -977,6 +977,10 @@ test('toplam gol olasılığı ayrı, ev/deplasman takım payları gol olursa bi
   assert.equal(prediction.away.available, true);
   assert.equal(prediction.home.independentMarket, true);
   assert.equal(prediction.away.independentMarket, true);
+  assert.ok(Number.isFinite(prediction.home.raw));
+  assert.ok(prediction.home.raw >= 0 && prediction.home.raw <= 1);
+  assert.ok(Number.isFinite(prediction.away.raw));
+  assert.ok(prediction.away.raw >= 0 && prediction.away.raw <= 1);
   assert.ok(prediction.home.olur > prediction.away.olur);
   assert.equal(prediction.home.olur + prediction.home.olmaz, 100);
   assert.equal(prediction.away.olur + prediction.away.olmaz, 100);
