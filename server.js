@@ -84,7 +84,19 @@ const pitchApiShotXgDiagnostics = {
   missingMatchIdChecks: 0, missingTeamIdChecks: 0,
   missingIdentityMatchIds: new Set(), errors: 0,
   lastAttemptAt: null, lastSuccessAt: null, lastStatus: 'not_checked'
+const pitchApiShotXgDiagnostics = {
+  attempts: 0, successes: 0, emptyResponses: 0,
+  missingMatchIdChecks: 0, missingTeamIdChecks: 0,
+  missingIdentityMatchIds: new Set(), errors: 0,
+  lastAttemptAt: null, lastSuccessAt: null, lastStatus: 'not_checked'
 };
+const MAX_TRACKED_MISSING_SHOT_XG_IDENTITIES = 250;
+function trackMissingShotXgIdentity(matchId) {
+  // Keep diagnostic cardinality bounded on a long-running service.
+  if (pitchApiShotXgDiagnostics.missingIdentityMatchIds.size < MAX_TRACKED_MISSING_SHOT_XG_IDENTITIES) {
+    pitchApiShotXgDiagnostics.missingIdentityMatchIds.add(String(matchId));
+  }
+}
 const pitchLiveStreams = new Map();
 const pitchLiveSnapshots = new Map();
 const goalApiStatsCache = new Map();
@@ -4268,14 +4280,14 @@ async function fetchPitchApiShotXg(match) {
   const teamIds = match?.providerTeamIds?.pitchapi || {};
   if (providerId == null || String(providerId).trim() === '') {
     pitchApiShotXgDiagnostics.missingMatchIdChecks += 1;
-    pitchApiShotXgDiagnostics.missingIdentityMatchIds.add(String(match?.id || 'unknown'));
+    trackMissingShotXgIdentity(match?.id || 'unknown');
     pitchApiShotXgDiagnostics.lastStatus = 'missing_match_id';
     return null;
   }
   if (teamIds.home == null || teamIds.away == null ||
       String(teamIds.home).trim() === '' || String(teamIds.away).trim() === '') {
     pitchApiShotXgDiagnostics.missingTeamIdChecks += 1;
-    pitchApiShotXgDiagnostics.missingIdentityMatchIds.add(String(match?.id || providerId));
+    trackMissingShotXgIdentity(match?.id || providerId);
     pitchApiShotXgDiagnostics.lastStatus = 'missing_team_ids';
     return null;
   }
@@ -5583,7 +5595,8 @@ app.get('/health', (req, res) => {
     pitchapi_shot_xg: {
       ...pitchApiShotXgDiagnostics,
       missingIdentityMatchIds: undefined,
-      missingIdentityMatches: pitchApiShotXgDiagnostics.missingIdentityMatchIds.size
+      missingIdentityMatchesTracked: pitchApiShotXgDiagnostics.missingIdentityMatchIds.size,
+      missingIdentityTrackingLimit: MAX_TRACKED_MISSING_SHOT_XG_IDENTITIES
     },
     providers: {
       pitchapi: API_KEY ? 'configured' : 'missing_key',
