@@ -5034,11 +5034,13 @@ async function refreshFixtures() {
       continue;
     }
     if (!old) {
-      const duplicate = [...matches.values()].find(candidate => {
-        if (!candidate.backupOnly || !sameFixtureTeams(candidate, match)) return false;
-        const a = startOf(candidate), b = startOf(match);
-        return a == null || b == null || Math.abs(a - b) <= 6 * 60 * 60 * 1000;
-      });
+      // Reuse the strict cross-provider identity matcher. Team names alone
+      // are not enough when kickoff is missing: the same clubs can meet
+      // multiple times, and a false merge would attach the wrong provider IDs.
+      const duplicate = findBackupFixtureMatch(
+        [...matches.values()].filter(candidate => candidate.backupOnly),
+        match
+      );
       if (duplicate) {
         const providerMatchIds = { ...(duplicate.providerMatchIds || {}), pitchapi: String(match.providerMatchId || match.id) };
         const providerLeagueIds = { ...(duplicate.providerLeagueIds || {}), ...(match.providerLeagueIds || {}) };
