@@ -437,6 +437,45 @@ test('fixed-minute diagnostics select one latest eligible forecast per match wit
   assert.equal(point.liveModel.meanPredictedProbability, 0.7);
 });
 
+test('fixed-minute away diagnostics expose the full probability-threshold sweep', () => {
+  const rows = [
+    trainingRow(0, {
+      id: 'away-threshold-a', matchId: 'away-threshold-a',
+      predictionType: 'first_half_away', minute: 15,
+      probability: 80, outcome: true,
+      modelFeatures: { liveModelProbability: 80 }
+    }),
+    trainingRow(1, {
+      id: 'away-threshold-b', matchId: 'away-threshold-b',
+      predictionType: 'first_half_away', minute: 15,
+      probability: 40, outcome: false,
+      modelFeatures: { liveModelProbability: 40 }
+    }),
+    trainingRow(2, {
+      id: 'away-threshold-c', matchId: 'away-threshold-c',
+      predictionType: 'first_half_away', minute: 15,
+      probability: 20, outcome: true,
+      modelFeatures: { liveModelProbability: 20 }
+    })
+  ];
+  const result = evaluateLiveDecisionPoints(rows, {
+    marketTypes: ['first_half_away'],
+    points: [15],
+    minimumMatches: 1
+  });
+  const metrics = result.byMarket.first_half_away['15'].liveModel;
+  assert.deepEqual(metrics.thresholdDiagnostics.map(item => item.threshold),
+    [0.3, 0.4, 0.5, 0.6, 0.7]);
+  const low = metrics.thresholdDiagnostics.find(item => item.threshold === 0.3);
+  const high = metrics.thresholdDiagnostics.find(item => item.threshold === 0.7);
+  assert.ok(low.truePositiveCount + low.falsePositiveCount >=
+    high.truePositiveCount + high.falsePositiveCount);
+  for (const item of metrics.thresholdDiagnostics) {
+    assert.equal(item.truePositiveCount + item.falseNegativeCount, 2);
+    assert.equal(item.falsePositiveCount + item.trueNegativeCount, 1);
+  }
+});
+
 test('fixed-minute diagnostics exclude stoppage time that falls after the target minute', () => {
   const row = trainingRow(0, {
     predictionType: 'first_half_home',
