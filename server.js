@@ -2824,8 +2824,17 @@ function saveSnapshot(m, predictionType, pred, baseline = null, stats = null) {
   // Record a fresh forecast every five match-minutes and immediately after
   // any score change. This gives calibration a sequence of real forecasts,
   // rather than permanently retaining only the first forecast per half.
-  const minute = Math.max(0, Number(m.minute || 0));
-  const added = Math.max(0, Number(m.addedMinute || 0));
+  // Missing or malformed clock data must not be fabricated as minute zero.
+  const rawMinute = m?.minute;
+  const rawAddedMinute = m?.addedMinute ?? 0;
+  if (rawMinute == null || rawMinute === '' ||
+      (typeof rawMinute === 'string' && !rawMinute.trim()) ||
+      rawAddedMinute == null || rawAddedMinute === '' ||
+      (typeof rawAddedMinute === 'string' && !rawAddedMinute.trim())) return;
+  const minute = Number(rawMinute);
+  const added = Number(rawAddedMinute);
+  if (!Number.isFinite(minute) || !Number.isFinite(added) ||
+      minute < 0 || added < 0) return;
   const minuteBucket = Math.floor((minute + added) / 5);
   const score = `${m.homeScore}-${m.awayScore}`;
   const key = `${m.id}:${predictionType}:${minuteBucket}:${score}`;
