@@ -409,7 +409,8 @@ function restoreResultRows(rows) {
     if (isFinalResultStatus(result.status) &&
         isFinalResultStatus(canonical.status) &&
         incomingGoals != null && canonicalGoals != null &&
-        (result.homeScore !== canonical.homeScore || result.awayScore !== canonical.awayScore)) {
+        (parseValidGoalScore(result.homeScore) !== parseValidGoalScore(canonical.homeScore) ||
+         parseValidGoalScore(result.awayScore) !== parseValidGoalScore(canonical.awayScore))) {
       const statistics = canonical.statistics && typeof canonical.statistics === 'object'
         ? { ...canonical.statistics }
         : {};
