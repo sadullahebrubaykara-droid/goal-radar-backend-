@@ -2815,12 +2815,13 @@ function saveSnapshot(m, predictionType, pred, baseline = null, stats = null) {
         context: {
           half,
           elapsedMinute: half === 2
-            ? Math.max(1, minute - 45 + added / 10)
-            : Math.max(1, minute + added / 10),
+            ? Math.max(0, minute > 45 ? minute - 45 + added : added)
+            : Math.max(0, minute + added),
           remainingMinutes: Math.max(0,
             (half === 1 || half === 2 ? 47 : 92) -
-            (half === 2 ? Math.max(1, minute - 45 + added / 10)
-              : Math.max(1, minute + added / 10))),
+            (half === 2
+              ? Math.max(0, minute > 45 ? minute - 45 + added : added)
+              : Math.max(0, minute + added))),
           score,
           predictionType
         },
