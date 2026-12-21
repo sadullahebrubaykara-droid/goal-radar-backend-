@@ -382,6 +382,31 @@ test('GOAL API full-time totals are not mislabeled as second-half statistics', (
   assert.equal(overall.xgHome, 1.4);
 });
 
+test('ikinci yarı toplam kurtarış ve faullerden devre arası değerleri çıkarılır', () => {
+  const { normalizeGoalApiStats, marketStatsForHalf, halfTimeStats } = require('../server');
+  const m = match('second-half-saves-fouls', 0, 0, 65);
+  const normalized = normalizeGoalApiStats({
+    match: {
+      fullTime: [
+        { type: 'Goalkeeper Saves', home: 6, away: 4 },
+        { type: 'Fouls', home: 13, away: 17 }
+      ]
+    }
+  }, m, 2);
+  halfTimeStats.set(m.id, {
+    saves: 6, savesHome: 4, savesAway: 2,
+    fouls: 20, foulsHome: 9, foulsAway: 11
+  });
+  const second = marketStatsForHalf([normalized], m, 2);
+  assert.equal(second.savesHome, 2);
+  assert.equal(second.savesAway, 2);
+  assert.equal(second.saves, 4);
+  assert.equal(second.foulsHome, 4);
+  assert.equal(second.foulsAway, 6);
+  assert.equal(second.fouls, 10);
+  halfTimeStats.delete(m.id);
+});
+
 test('GOAL API fullTime home-away statistics payload is normalized into team splits', () => {
   const { normalizeGoalApiStats, summarizeMatchStats } = require('../server');
   const m = match('goal-pair-payload');
