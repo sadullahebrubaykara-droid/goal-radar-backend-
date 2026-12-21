@@ -729,6 +729,39 @@ test('live and learned comparison uses the same held-out matches', () => {
   );
 });
 
+test('historical, live and learned benchmark comparisons use identical held-out matches', () => {
+  const rows = Array.from({ length: 180 }, (_, index) => {
+    const row = trainingRow(index, {
+      modelFeatures: {
+        ...trainingRow(index).modelFeatures,
+        historicalProbability: 35 + (index % 4) * 10
+      }
+    });
+    // Some historical forecasts exist without a comparable live probability.
+    return index % 5 === 0
+      ? { ...row, modelFeatures: { ...row.modelFeatures, liveModelProbability: ' ' } }
+      : row;
+  });
+  const result = evaluateChronologicalEnsemble(rows, {
+    marketTypes: ['first_half_home'],
+    minimumTrainMatches: 30,
+    minimumTestMatches: 15
+  });
+  const market = result.byMarket.first_half_home;
+  assert.equal(market.available, true);
+  assert.ok(market.historicalCoverageMatches > market.historicalLiveComparisonMatches);
+  assert.equal(market.historicalOnLiveSample.count, market.liveOnHistoricalSample.count);
+  assert.equal(market.historicalOnLiveSample.count, market.learnedOnHistoricalSample.count);
+  assert.equal(
+    market.historicalBeatsLiveBrierOnSameMatches,
+    market.historicalOnLiveSample.brier < market.liveOnHistoricalSample.brier
+  );
+  assert.equal(
+    market.learnedBeatsHistoricalBrierOnSameMatches,
+    market.learnedOnHistoricalSample.brier < market.historicalOnLiveSample.brier
+  );
+});
+
 test('second-half away feature vector keeps away attack and home defensive context', () => {
   const row = trainingRow(99, {
     predictionType: 'second_half_away',
