@@ -3169,3 +3169,14 @@ test('database snapshot restore preserves missing probabilities instead of coerc
   assert.equal(snapshotFromDatabase({ ...base, probability: '42.5' }).probability, 42.5);
   assert.equal(snapshotFromDatabase({ ...base, probability: 0 }).probability, 0);
 });
+
+
+test('calibration probability validation rejects null, blank, boolean, and out-of-range values', () => {
+  const { isValidProbabilityPercent } = require('../server');
+  for (const value of [null, undefined, '', '   ', true, false, NaN, Infinity, -1, 101]) {
+    assert.equal(isValidProbabilityPercent(value), false);
+  }
+  for (const value of [0, 50, 100, '0', '42.5', '100']) {
+    assert.equal(isValidProbabilityPercent(value), true);
+  }
+});
