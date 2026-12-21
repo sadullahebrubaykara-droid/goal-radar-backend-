@@ -1656,6 +1656,24 @@ test('tamamlanmış maç detayları sonuç istatistiklerini ve mevcut olayları 
   assert.equal(restored.events[0].minute, '83');
 });
 
+test('takım ayrımı kapsamı düşükse ev ve deplasman tahmini beklemeye alınır', () => {
+  const { predictHalfMarkets } = require('../server');
+  const m = match('low-team-split-coverage', 0, 0, 30);
+  const markets = predictHalfMarkets({
+    xg: 1.1,
+    xgHome: null,
+    xgAway: null,
+    attacksHome: 40,
+    attacksAway: 35,
+    possessionHome: null,
+    possessionAway: null
+  }, m, 1);
+
+  assert.equal(markets.total.available, true);
+  assert.equal(markets.home.available, false);
+  assert.equal(markets.away.available, false);
+});
+
 test('iç içe PitchAPI takım değerleri gol pazarları ve ev/deplasman tahminleri için ayrıştırılır', () => {
   const {
     halfStats,
