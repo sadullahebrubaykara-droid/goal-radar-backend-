@@ -58,6 +58,48 @@ function buildPitchApiPostMatchContext(result) {
   };
 }
 
+
+const POST_MATCH_INITIAL_DELAY_MS = 30 * 60 * 1000;
+
+/**
+ * Decide whether a completed fixture is eligible for another post-match
+ * attempt. The caller persists nextAttemptAt in result.statistics metadata.
+ * Empty responses are deliberately not treated as permanent no-data.
+ */
+function getPostMatchShotRetryPlan(result, nowMs = Date.now()) {
+  if (!buildPitchApiPostMatchContext(result)) return null;
+  const state = result.statistics?._postMatchShotIngestion;
+  if (state?.status === 'complete') {
+    return { due: false, reason: 'complete', nextAttemptAt: null };
+  }
+
+  const explicitNext = state?.nextAttemptAt ? Date.parse(state.nextAttemptAt) : NaN;
+  const finishedAt = Date.parse(result.finishedAt || '');
+  if (!Number.isFinite(finishedAt) || !Number.isFinite(nowMs)) return null;
+
+  const firstEligibleAt = finishedAt + POST_MATCH_INITIAL_DELAY_MS;
+  const nextAttemptAt = Number.isFinite(explicitNext)
+    ? Math.max(firstEligibleAt, explicitNext) : firstEligibleAt;
+
+  return {
+    due: nowMs >= nextAttemptAt,
+    reason: nowMs < firstEligibleAt ? 'post_match_ingestion_wait' :
+      nowMs < nextAttemptAt ? 'retry_backoff' : 'eligible',
+    nextAttemptAt: new Date(nextAttemptAt).toISOString()
+  };
+}
+
+function schedulePostMatchShotRetry({ finishedAt, attempts = 0, outcome = 'empty', nowMs = Date.now() }) {
+  const finished = Date.parse(finishedAt || '');
+  if (!Number.isFinite(finished) || !Number.isFinite(nowMs)) return null;
+  const safeAttempts = Number.isInteger(attempts) && attempts >= 0 ? attempts : 0;
+  const multiplier = Math.pow(2, Math.min(safeAttempts, 5));
+  const baseDelay = outcome === 'rate_limit' ? 30 * 60 * 1000 :
+    outcome === 'error' ? 5 * 60 * 1000 : POST_MATCH_INITIAL_DELAY_MS;
+  const delay = Math.min(24 * 60 * 60 * 1000, baseDelay * multiplier);
+  return new Date(Math.max(nowMs + delay, finished + POST_MATCH_INITIAL_DELAY_MS)).toISOString();
+}
+
 function isValidShotXg(value) {
   return !!value && value.schemaVersion === 1 &&
     value.source === 'pitchapi_shots' &&
@@ -93,5 +135,7 @@ function mergePostMatchShotXg(result, shotXg, fetchedAt = new Date().toISOString
 module.exports = {
   buildPitchApiPostMatchContext,
   mergePostMatchShotXg,
-  isValidShotXg
+  isValidShotXg,
+  getPostMatchShotRetryPlan,
+  schedulePostMatchShotRetry
 };
