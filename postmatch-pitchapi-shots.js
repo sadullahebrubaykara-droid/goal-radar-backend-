@@ -73,7 +73,7 @@ function isValidShotXg(value) {
  * events, model features, or any existing statistics.
  */
 function mergePostMatchShotXg(result, shotXg, fetchedAt = new Date().toISOString()) {
-  if (!result || typeof result !== 'object' || !isValidShotXg(shotXg)) return null;
+  if (!buildPitchApiPostMatchContext(result) || !isValidShotXg(shotXg)) return null;
   const statistics = result.statistics && typeof result.statistics === 'object'
     ? result.statistics : {};
   const shadow = statistics.shadow && typeof statistics.shadow === 'object'
