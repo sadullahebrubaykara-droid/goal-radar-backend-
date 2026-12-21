@@ -735,3 +735,42 @@ test('second-half total interval counts second-half goals, not the full-time sco
   assert.equal(result.successes, 1);
   assert.equal(result.probability, 100);
 });
+
+test('second-half interval rejects team and total goal counts above the matching score', () => {
+  const cases = [
+    { predictionType: 'second_half_total', score: '1-0', goalsSoFar: 2 },
+    { predictionType: 'second_half_home', score: '1-0', goalsSoFar: 2 },
+    { predictionType: 'second_half_away', score: '1-0', goalsSoFar: 1 }
+  ];
+
+  for (const item of cases) {
+    const result = estimateHistoricalIntervalGoalProbability({
+      observations: [
+        observation(`invalid-${item.predictionType}`, true, {
+          ...item,
+          minute: 60,
+          createdAt: '2026-12-20T10:00:00.000Z'
+        }),
+        observation(`invalid-${item.predictionType}`, true, {
+          ...item,
+          minute: 70,
+          createdAt: '2026-12-20T10:10:00.000Z'
+        })
+      ],
+      results: [{ matchId: `invalid-${item.predictionType}`, status: 'finished' }],
+      query: {
+        matchId: 'target',
+        predictionType: item.predictionType,
+        minute: 60,
+        score: '1-0',
+        asOf: AS_OF
+      },
+      intervalMinutes: 10,
+      minDistinctMatches: 1,
+      priorStrength: 0
+    });
+
+    assert.equal(result.available, false, item.predictionType);
+    assert.equal(result.sampleCount, 0, item.predictionType);
+  }
+});
