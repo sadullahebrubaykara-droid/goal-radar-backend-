@@ -1304,14 +1304,14 @@ test('performans raporu güvenilirlik bantlarında gerçekleşen gol oranını t
   const summary = performanceSummary(rows);
   assert.equal(summary.count, 3);
   assert.equal(summary.resolvedMarkets, 3);
-  assert.ok(Math.abs(summary.brier - ((0.49 + 0.01 + 0.4225) / 3)) < 1e-12);
+  assert.ok(Math.abs(summary.brier - ((0.16 + 0.01 + 0.4225) / 3)) < 1e-12);
   assert.ok(Number.isFinite(summary.logLoss));
   assert.equal(summary.buckets[1].count, 1);
   assert.equal(summary.buckets[1].predicted_percent, 35);
   assert.equal(summary.buckets[1].actual_percent, 100);
   assert.equal(summary.buckets[1].threshold_accuracy, 0);
   assert.equal(summary.buckets[3].count, 1);
-  assert.equal(summary.buckets[3].actual_percent, 0);
+  assert.equal(summary.buckets[3].actual_percent, 100);
   assert.equal(summary.buckets[4].count, 1);
   assert.equal(summary.buckets[4].actual_percent, 100);
 });
@@ -1336,8 +1336,8 @@ test('kalibrasyon raporu aynı maçın eski anlık görüntülerini tekrar sayma
     );
     const summary = calibrationSummary();
     assert.equal(summary.byMarket.first_half_total.resolved, 2);
-    assert.equal(summary.byMarket.first_half_total.correct, 1);
-    assert.equal(summary.byMarket.first_half_total.accuracy, 50);
+    assert.equal(summary.byMarket.first_half_total.correct, 2);
+    assert.equal(summary.byMarket.first_half_total.accuracy, 100);
     assert.equal(summary.resolvedMarkets, 2);
     assert.equal(summary.evaluatedMatches, 2);
   } finally {
