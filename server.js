@@ -2531,41 +2531,48 @@ function isValidProbabilityPercent(value) {
   return Number.isFinite(parsed) && parsed >= 0 && parsed <= 100;
 }
 
-function calibratePrediction(pred, predictionType, league = null, goalsAtSnapshot = 0) {
+function calibratePrediction(pred, predictionType, league = null, goalsAtSnapshot = 0, matchContext = null) {
   if (!pred?.available) return pred;
   const predictionPhase = Number(goalsAtSnapshot || 0) > 0
     ? 'post_goal' : 'pre_goal';
+  const targetMinute = matchContext && Number.isFinite(Number(matchContext.minute))
+    ? Math.max(0, Number(matchContext.minute)) +
+      Math.max(0, Number(matchContext.addedMinute || 0)) / 10
+    : null;
+  const maxMinuteDistance = 7.5;
   const resolved = predictionHistory.filter(row =>
     row.predictionType === predictionType &&
     isSnapshotResolved(row) &&
     isValidProbabilityPercent(row.probability) &&
-    (row.predictionPhase || (Number(row.goalsSoFar || 0) > 0 ? 'post_goal' : 'pre_goal')) === predictionPhase
+    (row.predictionPhase || (Number(row.goalsSoFar || 0) > 0 ? 'post_goal' : 'pre_goal')) === predictionPhase &&
+    (!matchContext?.matchId || String(row.matchId || '') !== String(matchContext.matchId))
   );
-  // First select the latest resolved forecast for each independent match.
-  // Selecting the closest historical probability first introduces selection
-  // bias: an older snapshot can be chosen simply because it resembles today's
-  // forecast more closely than the match's actual latest forecast.
-  const latestByMatch = new Map();
+
+  // Calibration must compare like with like: a forecast at minute 18 cannot
+  // be calibrated against a match's final/latest forecast at minute 83.
+  // Select the nearest historical snapshot in match-clock time per match,
+  // then apply the probability-neighborhood filter. This avoids mixing
+  // different live horizons and excludes the current match from its own cohort.
+  const nearestByMatch = new Map();
   for (const row of resolved) {
     const key = String(row.matchId || row.id || '');
     if (!key) continue;
-    const minute = Math.max(0, Number(row.minute || 0)) +
+    const rowMinute = Number(row.minute);
+    if (!Number.isFinite(rowMinute)) continue;
+    const minute = Math.max(0, rowMinute) +
       Math.max(0, Number(row.addedMinute || 0)) / 10;
-    const parsedTimestamp = Date.parse(row.resolvedAt || row.createdAt || '');
+    const distance = targetMinute == null ? 0 : Math.abs(minute - targetMinute);
+    if (targetMinute != null && distance > maxMinuteDistance) continue;
+    const parsedTimestamp = Date.parse(row.createdAt || '');
     const timestamp = Number.isFinite(parsedTimestamp) ? parsedTimestamp : 0;
-    const previous = latestByMatch.get(key);
-    const rowId = String(row.id || '');
-    const previousId = String(previous?.row?.id || '');
-    if (!previous || minute > previous.minute ||
-        (minute === previous.minute && timestamp > previous.timestamp) ||
-        (minute === previous.minute && timestamp === previous.timestamp &&
-          rowId && (!previousId || rowId < previousId))) {
-      latestByMatch.set(key, { row, minute, timestamp });
+    const previous = nearestByMatch.get(key);
+    if (!previous || distance < previous.distance ||
+        (distance === previous.distance && timestamp > previous.timestamp)) {
+      nearestByMatch.set(key, { row, distance, timestamp });
     }
   }
-  // Only after deduplication, retain independent matches whose latest forecast
-  // is in the same narrow probability neighborhood as the current forecast.
-  const nearby = [...latestByMatch.values()]
+
+  const nearby = [...nearestByMatch.values()]
     .map(item => item.row)
     .filter(row => Math.abs(Number(row.probability) - Number(pred.olur)) <= 5);
   const leagueKey = norm(league || '');
@@ -2589,8 +2596,8 @@ function calibratePrediction(pred, predictionType, league = null, goalsAtSnapsho
     highConfidenceRows.length >= 100 &&
     highConfidenceLower95 != null && highConfidenceLower95 >= 90;
 
-  // Fewer than 100 independent matches is not enough to move the model's
-  // displayed probability or claim that a high-confidence band is proven.
+  // Fewer than 100 independent, time-aligned matches is not enough to move
+  // the displayed probability or claim a high-confidence band is proven.
   if (samples < 100) {
     return {
       ...pred,
@@ -2599,7 +2606,9 @@ function calibratePrediction(pred, predictionType, league = null, goalsAtSnapsho
       calibrationSamples: samples,
       calibrationScope: useLeague ? 'league' : 'global',
       calibrationPhase: predictionPhase,
-      calibrationNotice: 'Bu tahmin dönemi ve pazar için 100 bağımsız maç sonucu bekleniyor; olasılık kalibre edilmiş başarı olarak sunulmaz.'
+      calibrationMinuteAligned: targetMinute != null,
+      calibrationMinuteWindow: targetMinute == null ? null : maxMinuteDistance,
+      calibrationNotice: 'Bu tahmin dakikası ve pazar için 100 bağımsız maç sonucu bekleniyor; farklı maç dakikaları karıştırılmaz.'
     };
   }
 
@@ -2617,16 +2626,17 @@ function calibratePrediction(pred, predictionType, league = null, goalsAtSnapsho
     calibrationSamples: samples,
     calibrationScope: useLeague ? 'league' : 'global',
     calibrationPhase: predictionPhase,
+    calibrationMinuteAligned: targetMinute != null,
+    calibrationMinuteWindow: targetMinute == null ? null : maxMinuteDistance,
     observedRate: Math.round(observed * 10) / 10,
     observedRateLower95: Math.round(lowerBound * 10) / 10,
     highConfidenceSamples: highConfidenceRows.length,
     highConfidenceLower95: highConfidenceLower95 == null ? null : Math.round(highConfidenceLower95 * 10) / 10,
     calibrationNotice: verified90
-      ? 'Bu %90+ güven bandı en az 100 bağımsız maçta %95 Wilson alt sınırıyla doğrulandı.'
+      ? 'Bu %90+ güven bandı en az 100 bağımsız, aynı dakika aralığındaki maçta %95 Wilson alt sınırıyla doğrulandı.'
       : 'Kalibrasyon uygulanıyor; %90 başarı seviyesi henüz istatistiksel olarak doğrulanmadı.'
   };
 }
-
 function calibrationSummary() {
   const marketTypes = [
     'first_half_total', 'first_half_home', 'first_half_away',
@@ -3782,8 +3792,13 @@ async function analyze(m, live) {
   const remainingRaw = live?.stale === true
     ? unavailable('Canlı istatistik verisi güncel değil; kalan maç tahmini bekletildi.')
     : predictRemainingMatch(currentMatchStats, m);
+  const calibrationClock = {
+    matchId: m.id,
+    minute: m.minute,
+    addedMinute: m.addedMinute || 0
+  };
   const remainingMatch = calibratePrediction(
-    remainingRaw, 'remaining_match', m.league, totalGoals(m) ?? 0
+    remainingRaw, 'remaining_match', m.league, totalGoals(m) ?? 0, calibrationClock
   );
   const firstHalfStats = marketStatsForHalf(sources, m, 1);
   const secondHalfStats = marketStatsForHalf(sources, m, 2);
@@ -3799,14 +3814,14 @@ async function analyze(m, live) {
     : closedMarket(half === 0 ? 'İkinci yarı başlamadı.' : 'İkinci yarı verisi bekleniyor.');
 
   const calibratedFirstHalf = enforceMarketCoherence({
-    total: calibratePrediction(firstMarkets.total, 'first_half_total', m.league, totalGoals(m) ?? 0),
-    home: calibratePrediction(firstMarkets.home, 'first_half_home', m.league, totalGoals(m) ?? 0),
-    away: calibratePrediction(firstMarkets.away, 'first_half_away', m.league, totalGoals(m) ?? 0)
+    total: calibratePrediction(firstMarkets.total, 'first_half_total', m.league, totalGoals(m) ?? 0, calibrationClock),
+    home: calibratePrediction(firstMarkets.home, 'first_half_home', m.league, totalGoals(m) ?? 0, calibrationClock),
+    away: calibratePrediction(firstMarkets.away, 'first_half_away', m.league, totalGoals(m) ?? 0, calibrationClock)
   });
   const calibratedSecondHalf = enforceMarketCoherence({
-    total: calibratePrediction(secondMarkets.total, 'second_half_total', m.league, Math.max(0, (totalGoals(m) ?? 0) - (halfTimeScores.get(m.id)?.total ?? (totalGoals(m) ?? 0)))),
-    home: calibratePrediction(secondMarkets.home, 'second_half_home', m.league, Math.max(0, Number(m.homeScore || 0) - (halfTimeScores.get(m.id)?.home ?? Number(m.homeScore || 0)))),
-    away: calibratePrediction(secondMarkets.away, 'second_half_away', m.league, Math.max(0, Number(m.awayScore || 0) - (halfTimeScores.get(m.id)?.away ?? Number(m.awayScore || 0))))
+    total: calibratePrediction(secondMarkets.total, 'second_half_total', m.league, Math.max(0, (totalGoals(m) ?? 0) - (halfTimeScores.get(m.id)?.total ?? (totalGoals(m) ?? 0))), calibrationClock),
+    home: calibratePrediction(secondMarkets.home, 'second_half_home', m.league, Math.max(0, Number(m.homeScore || 0) - (halfTimeScores.get(m.id)?.home ?? Number(m.homeScore || 0))), calibrationClock),
+    away: calibratePrediction(secondMarkets.away, 'second_half_away', m.league, Math.max(0, Number(m.awayScore || 0) - (halfTimeScores.get(m.id)?.away ?? Number(m.awayScore || 0))), calibrationClock)
   });
 
   const goals = totalGoals(m);
