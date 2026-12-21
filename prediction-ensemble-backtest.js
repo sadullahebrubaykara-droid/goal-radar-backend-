@@ -166,11 +166,11 @@ function sigmoid(value) {
   return z / (1 + z);
 }
 
-function fitStandardizer(vectors) {
-  const means = FEATURE_NAMES.map((_, index) =>
+function fitStandardizer(vectors, featureNames = FEATURE_NAMES) {
+  const means = featureNames.map((_, index) =>
     vectors.reduce((sum, vector) => sum + vector[index], 0) / vectors.length
   );
-  const scales = FEATURE_NAMES.map((_, index) => {
+  const scales = featureNames.map((_, index) => {
     const variance = vectors.reduce((sum, vector) =>
       sum + (vector[index] - means[index]) ** 2, 0) / vectors.length;
     return Math.sqrt(variance) || 1;
@@ -184,9 +184,17 @@ function fitStandardizer(vectors) {
 }
 
 function fitLogisticRegression(vectors, labels, options = {}) {
-  const standardizer = fitStandardizer(vectors);
-  const x = vectors.map(standardizer.transform);
-  const weights = Array(FEATURE_NAMES.length).fill(0);
+  const featureIndexes = Array.isArray(options.featureIndexes)
+    ? options.featureIndexes.filter(index =>
+      Number.isInteger(index) && index >= 0 && index < FEATURE_NAMES.length)
+    : FEATURE_NAMES.map((_, index) => index);
+  const selectedNames = featureIndexes.map(index => FEATURE_NAMES[index]);
+  const selectedVectors = vectors.map(vector =>
+    featureIndexes.map(index => vector[index])
+  );
+  const standardizer = fitStandardizer(selectedVectors, selectedNames);
+  const x = selectedVectors.map(standardizer.transform);
+  const weights = Array(selectedNames.length).fill(0);
   let bias = Math.log((labels.reduce((sum, value) => sum + value, 0) + 1) /
     (labels.length - labels.reduce((sum, value) => sum + value, 0) + 1));
   const iterations = Math.max(100, Math.min(3000, Number(options.iterations) || 1200));
@@ -212,14 +220,28 @@ function fitLogisticRegression(vectors, labels, options = {}) {
   }
   return {
     predict(vector) {
-      const normalized = standardizer.transform(vector);
+      const selected = featureIndexes.map(index => vector[index]);
+      const normalized = standardizer.transform(selected);
       return sigmoid(bias + normalized.reduce((sum, value, index) =>
         sum + value * weights[index], 0));
     },
-    coefficients: FEATURE_NAMES.map((name, index) => ({
+    coefficients: selectedNames.map((name, index) => ({
       signal: name, coefficient: weights[index]
     })).sort((a, b) => Math.abs(b.coefficient) - Math.abs(a.coefficient))
   };
+}
+
+function featureGroup(name) {
+  if (name.endsWith('Missing')) return 'data_coverage';
+  if (CORE_SIGNALS.includes(name)) return 'six_live_factors';
+  if (['historicalProbability', 'historicalAvailable', 'historicalSampleStrength'].includes(name)) {
+    return 'historical_next_goal';
+  }
+  if (name === 'momentumAdjustment') return 'recent_momentum';
+  if (['bigChanceRate', 'cornerRate', 'ownRedCards', 'opponentRedCards',
+    'ownYellowCards', 'opponentYellowCards', 'ownSavesRate', 'opponentSavesRate',
+    'ownFoulsRate', 'opponentFoulsRate'].includes(name)) return 'goal_threat_conditions';
+  return 'match_state_and_time';
 }
 
 function scoreProbabilities(probabilities, labels) {
@@ -291,28 +313,32 @@ function evaluateChronologicalEnsemble(history, options = {}) {
     const historical = scoreProbabilities(historicalRows.map(item =>
       Number(item.row.modelFeatures.historicalProbability) / 100
     ), historicalRows.map(item => item.row.outcome ? 1 : 0));
-    const groupFor = name => {
-      if (name.endsWith('Missing')) return 'data_coverage';
-      const key = name;
-      if (CORE_SIGNALS.includes(key)) return 'six_live_factors';
-      if (['historicalProbability', 'historicalAvailable', 'historicalSampleStrength'].includes(key)) return 'historical_next_goal';
-      if (key === 'momentumAdjustment') return 'recent_momentum';
-      if (['bigChanceRate', 'cornerRate', 'ownRedCards', 'opponentRedCards',
-        'ownYellowCards', 'opponentYellowCards', 'ownSavesRate', 'opponentSavesRate',
-        'ownFoulsRate', 'opponentFoulsRate'].includes(key)) return 'goal_threat_conditions';
-      return 'match_state_and_time';
-    };
-    const groupMagnitudes = new Map();
-    for (const item of model.coefficients) {
-      const group = groupFor(item.signal);
-      groupMagnitudes.set(group, (groupMagnitudes.get(group) || 0) + Math.abs(item.coefficient));
-    }
-    const magnitudeTotal = [...groupMagnitudes.values()].reduce((sum, value) => sum + value, 0);
-    const relativeSignalShares = [...groupMagnitudes.entries()].map(([group, magnitude]) => ({
-      group,
-      relativeCoefficientSharePercent: magnitudeTotal
-        ? Math.round(magnitude / magnitudeTotal * 1000) / 10 : 0
-    })).sort((a, b) => b.relativeCoefficientSharePercent - a.relativeCoefficientSharePercent);
+    const groups = [...new Set(FEATURE_NAMES.map(featureGroup))];
+    const ablationImpact = groups.map(group => {
+      const retainedIndexes = FEATURE_NAMES.map((name, index) => ({ name, index }))
+        .filter(item => featureGroup(item.name) !== group)
+        .map(item => item.index);
+      const ablatedModel = fitLogisticRegression(
+        train.map(item => item.vector), labels,
+        { ...options, featureIndexes: retainedIndexes }
+      );
+      const ablatedMetrics = scoreProbabilities(
+        testVectors.map(vector => ablatedModel.predict(vector)), testLabels
+      );
+      return {
+        group,
+        brierDeltaWhenRemoved: Math.round((ablatedMetrics.brier - learned.brier) * 10000) / 10000,
+        logLossDeltaWhenRemoved: Math.round((ablatedMetrics.logLoss - learned.logLoss) * 10000) / 10000
+      };
+    });
+    const positiveImpact = ablationImpact.reduce((sum, item) =>
+      sum + Math.max(0, item.brierDeltaWhenRemoved), 0);
+    const relativeSignalShares = ablationImpact.map(item => ({
+      group: item.group,
+      positiveBrierImpactSharePercent: positiveImpact
+        ? Math.round(Math.max(0, item.brierDeltaWhenRemoved) / positiveImpact * 1000) / 10
+        : 0
+    })).sort((a, b) => b.positiveBrierImpactSharePercent - a.positiveBrierImpactSharePercent);
     byMarket[marketType] = {
       available: true,
       sampleMatches: selected.length,
@@ -326,6 +352,7 @@ function evaluateChronologicalEnsemble(history, options = {}) {
       learnedBeatsLiveBrier: learned.brier < live.brier,
       learnedBeatsLiveLogLoss: learned.logLoss < live.logLoss,
       relativeSignalShares,
+      ablationImpact,
       leadingSignals: model.coefficients.slice(0, 8)
     };
   }
