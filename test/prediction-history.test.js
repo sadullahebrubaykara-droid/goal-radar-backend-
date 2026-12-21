@@ -67,7 +67,8 @@ test('resolved=false olan eski outcome=false kayıtları gerçek maç sonucuyla 
     id: id + ':remaining_match:legacy', matchId: id,
     predictionType: 'remaining_match', goalsSoFar: 0,
     probability: 62, outcome: false, resolved: false,
-    createdAt: '2026-12-20T10:00:00.000Z'
+    createdAt: '2026-12-20T10:00:00.000Z',
+    resolvedAt: '2026-12-20T12:00:00.000Z'
   });
   const count = reconcilePredictionsWithResults([{
     matchId: id, homeScore: 1, awayScore: 0, status: 'finished'
@@ -75,6 +76,27 @@ test('resolved=false olan eski outcome=false kayıtları gerçek maç sonucuyla 
   const row = predictionHistory.find(item => item.matchId === id);
   assert.equal(count, 1);
   assert.equal(row.resolved, true);
+  assert.equal(row.outcome, true);
+});
+
+test('çelişkili iptal sonucu eski outcome ve resolved_at alanlarını güvenilir sonuç saymaz', () => {
+  const { reconcilePredictionsWithResults } = require('../server');
+  resetHistory();
+  const id = 'legacy-canceled-stale-outcome';
+  const row = {
+    id: id + ':remaining_match:legacy', matchId: id,
+    predictionType: 'remaining_match', goalsSoFar: 0,
+    probability: 62, outcome: true, resolved: false,
+    createdAt: '2026-12-20T10:00:00.000Z',
+    resolvedAt: '2026-12-20T12:00:00.000Z'
+  };
+  predictionHistory.push(row);
+  const count = reconcilePredictionsWithResults([
+    { matchId: id, homeScore: 1, awayScore: 0, status: 'finished' },
+    { matchId: id, homeScore: 0, awayScore: 0, status: 'canceled' }
+  ]);
+  assert.equal(count, 0);
+  assert.equal(row.resolved, false);
   assert.equal(row.outcome, true);
 });
 
