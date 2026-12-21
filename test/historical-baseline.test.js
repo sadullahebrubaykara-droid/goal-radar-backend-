@@ -508,3 +508,76 @@ test('historical NextGoal baseline keeps home and away team markets independent'
   assert.equal(home.probability, 66.7);
   assert.equal(away.probability, 33.3);
 });
+
+
+test('interval baseline rejects endpoints created before their start snapshot', () => {
+  const results = [{ matchId: 'out-of-order', status: 'finished' }];
+  const rows = [
+    observation('out-of-order', true, {
+      predictionType: 'remaining_match',
+      minute: 30,
+      score: '0-0',
+      goalsSoFar: 0,
+      createdAt: '2026-12-20T10:10:00.000Z'
+    }),
+    observation('out-of-order', true, {
+      predictionType: 'remaining_match',
+      minute: 40,
+      score: '1-0',
+      goalsSoFar: 1,
+      createdAt: '2026-12-20T10:05:00.000Z'
+    })
+  ];
+  const result = estimateHistoricalIntervalGoalProbability({
+    observations: rows,
+    results,
+    query: {
+      matchId: 'target',
+      predictionType: 'remaining_match',
+      minute: 30,
+      score: '0-0',
+      asOf: AS_OF
+    },
+    intervalMinutes: 10,
+    minDistinctMatches: 1,
+    priorStrength: 0
+  });
+  assert.equal(result.available, false);
+  assert.equal(result.sampleCount, 0);
+});
+
+test('interval baseline rejects score-regression endpoints instead of counting them as no-goal', () => {
+  const results = [{ matchId: 'regression', status: 'finished' }];
+  const rows = [
+    observation('regression', true, {
+      predictionType: 'first_half_total',
+      minute: 30,
+      score: '1-0',
+      goalsSoFar: 1,
+      createdAt: '2026-12-20T10:00:00.000Z'
+    }),
+    observation('regression', false, {
+      predictionType: 'first_half_total',
+      minute: 40,
+      score: '0-0',
+      goalsSoFar: 0,
+      createdAt: '2026-12-20T10:05:00.000Z'
+    })
+  ];
+  const result = estimateHistoricalIntervalGoalProbability({
+    observations: rows,
+    results,
+    query: {
+      matchId: 'target',
+      predictionType: 'first_half_total',
+      minute: 30,
+      score: '1-0',
+      asOf: AS_OF
+    },
+    intervalMinutes: 10,
+    minDistinctMatches: 1,
+    priorStrength: 0
+  });
+  assert.equal(result.available, false);
+  assert.equal(result.sampleCount, 0);
+});
