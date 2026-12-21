@@ -410,6 +410,22 @@ test('fixed-minute diagnostics select one latest eligible forecast per match wit
   assert.equal(point.liveModel.meanPredictedProbability, 0.7);
 });
 
+test('fixed-minute diagnostics exclude stoppage time that falls after the target minute', () => {
+  const row = trainingRow(0, {
+    predictionType: 'first_half_home',
+    minute: 39,
+    addedMinute: 4,
+    probability: 70
+  });
+  const result = evaluateLiveDecisionPoints([row], {
+    marketTypes: ['first_half_home'],
+    points: [40],
+    minimumMatches: 1
+  });
+  assert.equal(result.byMarket.first_half_home['40'].sampleMatches, 0);
+  assert.equal(result.byMarket.first_half_home['40'].available, false);
+});
+
 test('fixed-minute diagnostics abstain when the nearest prior snapshot is stale', () => {
   const row = trainingRow(0, {
     predictionType: 'second_half_away',
