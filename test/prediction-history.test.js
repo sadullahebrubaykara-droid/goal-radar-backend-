@@ -24,6 +24,24 @@ test('tahmin geri yükleme yazımları 50 satırlık sınırlı gruplara ayrıl�
   assert.equal(chunks.flat().length, 123);
 });
 
+test('devre bazlı kaleci kurtarışları ve fauller ayrı ayrı ayrıştırılır', () => {
+  const source = {
+    stats_halves: {
+      second: [
+        { type: 'saves', home: 2, away: 5 },
+        { type: 'fouls', home: 8, away: 11 }
+      ]
+    }
+  };
+  const stats = halfStats([source], 2, match('half-defensive-stats'));
+  assert.equal(stats.savesHome, 2);
+  assert.equal(stats.savesAway, 5);
+  assert.equal(stats.saves, 7);
+  assert.equal(stats.foulsHome, 8);
+  assert.equal(stats.foulsAway, 11);
+  assert.equal(stats.fouls, 19);
+});
+
 test('toplu geri yükleme sırasında kuyruğa giren yeni güncellemeler de sıralı boşaltılır', async () => {
   const { flushSnapshotBatchCollector } = require('../server');
   const collector = new Map([['same-row', { id: 'same-row', resolved: true }]]);
