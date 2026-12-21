@@ -202,6 +202,33 @@ function match(id, homeScore = 0, awayScore = 0, minute = 30) {
   };
 }
 
+test('AET sonucu normal ikinci yarı pazarlarını uzatma golleriyle sonuçlandırmaz', () => {
+  const { resolveHalfTimePredictions, predictionHistory } = require('../server');
+  const matchId = 'aet-second-half-is-unknown';
+  const originalLength = predictionHistory.length;
+  const types = ['first_half_total', 'first_half_home', 'first_half_away',
+    'second_half_total', 'second_half_home', 'second_half_away'];
+  try {
+    for (const predictionType of types) predictionHistory.push({
+      id: matchId + ':' + predictionType, matchId, predictionType,
+      goalsSoFar: 0, probability: 60, outcome: null, resolved: false,
+      createdAt: '2026-12-21T10:00:00.000Z'
+    });
+    assert.equal(resolveHalfTimePredictions(
+      matchId, 3, 2, { home: 1, away: 0, total: 1 },
+      { includeSecondHalf: false }
+    ), true);
+    for (const type of types.slice(0, 3)) {
+      assert.equal(predictionHistory.find(row => row.id === matchId + ':' + type).resolved, true);
+    }
+    for (const type of types.slice(3)) {
+      assert.equal(predictionHistory.find(row => row.id === matchId + ':' + type).resolved, false);
+    }
+  } finally {
+    predictionHistory.splice(originalLength);
+  }
+});
+
 test('devre arası ve maç sonu skoruyla altı pazar doğru sonuçlandırılır', () => {
   const { resolveHalfTimePredictions, predictionHistory } = require('../server');
   resetHistory();
