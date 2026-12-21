@@ -1,0 +1,94 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  buildFeatureVector,
+  evaluateChronologicalEnsemble
+} = require('../prediction-ensemble-backtest');
+
+function trainingRow(index, overrides = {}) {
+  const strong = index % 4 < 2;
+  const xg = strong ? 1.7 : 0.15;
+  const createdAt = new Date(Date.UTC(2026, 0, 1) + index * 86400000).toISOString();
+  const resolvedAt = new Date(Date.parse(createdAt) + 3600000).toISOString();
+  return {
+    id: 'row-' + index,
+    matchId: 'match-' + index,
+    predictionType: 'first_half_home',
+    half: 1,
+    minute: 32,
+    addedMinute: 0,
+    score: '0-0',
+    probability: 50,
+    outcome: strong,
+    resolved: true,
+    createdAt,
+    resolvedAt,
+    modelFeatures: {
+      schemaVersion: 1,
+      metrics: {
+        xgHome: xg,
+        shotsOnTargetHome: strong ? 5 : 0,
+        shotsHome: strong ? 9 : 1,
+        dangerousAttacksHome: strong ? 35 : 5,
+        attacksHome: strong ? 60 : 15,
+        possessionHome: strong ? 65 : 35,
+        bigChancesHome: strong ? 2 : 0,
+        cornersHome: strong ? 6 : 0,
+        redCardsAway: 0,
+        yellowCardsAway: 1
+      },
+      liveModelProbability: 50,
+      historicalProbability: null
+    },
+    ...overrides
+  };
+}
+
+test('feature vector keeps the home team attack signals separate', () => {
+  const vector = buildFeatureVector(trainingRow(0));
+  assert.ok(vector);
+  assert.ok(vector[0] > 0);
+  assert.equal(vector[0], 1.7 * 45 / 32);
+});
+
+test('chronological backtest separates matches and never changes live output', () => {
+  const history = [];
+  for (let index = 0; index < 240; index += 1) {
+    const row = trainingRow(index);
+    history.push(row);
+    // A duplicate snapshot from the same fixture must not count as a second match.
+    if (index === 0) {
+      history.push({
+        ...row,
+        id: 'duplicate-older',
+        probability: 99,
+        createdAt: new Date(Date.parse(row.createdAt) - 1000).toISOString()
+      });
+    }
+  }
+  const result = evaluateChronologicalEnsemble(history, {
+    marketTypes: ['first_half_home'],
+    minimumTrainMatches: 100,
+    minimumTestMatches: 30
+  });
+  const market = result.byMarket.first_half_home;
+  assert.equal(result.liveModelChanged, false);
+  assert.equal(result.deploymentEligible, false);
+  assert.equal(market.available, true);
+  assert.equal(market.sampleMatches, 240);
+  assert.equal(market.trainMatches + market.testMatches, 240);
+  assert.ok(Date.parse(market.testFrom) > Date.parse(market.trainThrough));
+  assert.equal(market.learnedSignals.count, market.testMatches);
+  assert.ok(market.leadingSignals.some(item => item.signal === 'xgRate'));
+});
+
+test('insufficient historical matches abstain instead of publishing coefficients', () => {
+  const result = evaluateChronologicalEnsemble(
+    Array.from({ length: 50 }, (_, index) => trainingRow(index)),
+    { marketTypes: ['first_half_home'] }
+  );
+  assert.equal(result.byMarket.first_half_home.available, false);
+  assert.match(result.byMarket.first_half_home.reason, /yetersiz/);
+});
