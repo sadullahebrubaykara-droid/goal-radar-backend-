@@ -1791,14 +1791,14 @@ test('canlı maçta eski veya sağlayıcı tarafından bayat işaretlenen istati
   assert.equal(analysisForMatch(scheduled, fresh, now, 1), fresh);
 });
 
-test('kalibrasyon ve performans aynı maç-pazar için yalnızca en yeni çözülmüş tahmini sayar', () => {
+test('kalibrasyon ve performans ilk tahmini seçerek terminal dakika yanlılığını önler', () => {
   const { calibrationSummary, performanceSummary, predictionHistory } = require('../server');
   const originalLength = predictionHistory.length;
   try {
     predictionHistory.push(
       {
         id: 'dedupe-old', matchId: 'dedupe-match', predictionType: 'remaining_match',
-        probability: 20, outcome: true, minute: 18, addedMinute: 0,
+        probability: 20, outcome: false, minute: 18, addedMinute: 0,
         createdAt: '2026-12-19T10:18:00.000Z',
         resolvedAt: '2026-12-19T10:18:10.000Z'
       },
@@ -1835,10 +1835,10 @@ test('kalibrasyon ve performans aynı maç-pazar için yalnızca en yeni çözü
     assert.equal(performance.count, 3);
     assert.equal(performance.resolvedMarkets, 3);
 
-    const latestOnly = calibration.byMarket.remaining_match;
-    assert.equal(latestOnly.correct, 1);
-    assert.equal(latestOnly.accuracy, 50);
-    assert.equal(performance.accuracy, 66.7);
+    const firstOnly = calibration.byMarket.remaining_match;
+    assert.equal(firstOnly.correct, 2);
+    assert.equal(firstOnly.accuracy, 100);
+    assert.equal(performance.accuracy, 100);
   } finally {
     predictionHistory.splice(originalLength);
   }
