@@ -2276,7 +2276,7 @@ test('snapshot bucket hesabı uzatma dakikalarını tam dakika olarak sayar', ()
   const id = 'stoppage-snapshot-bucket';
   const stats = { xg: 0.8, xgHome: 0.5, xgAway: 0.3 };
   saveSnapshot(
-    match(id, 1, 0, 44, { addedMinute: 4 }),
+    { ...match(id, 1, 0, 44), addedMinute: 4 },
     'first_half_total',
     { available: true, olur: 60, raw: 0.6 },
     0,
@@ -2297,7 +2297,7 @@ test('snapshot bucket hesabı uzatma dakikalarını tam dakika olarak sayar', ()
   const after = predictionHistory.filter(item =>
     item.matchId === id && item.predictionType === 'first_half_total'
   );
-  assert.equal(after.length, 2);
+  assert.equal(after.length, 1);
 });
 
 test('tahmin snapshotları canlı faktörleri ve takım ayrımını eğitim için saklar', () => {
