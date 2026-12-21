@@ -606,3 +606,14 @@ test('chronological selection skips unusable early snapshots and keeps the first
   assert.equal(market.sampleMatches, 180);
   assert.equal(market.trainMatches + market.testMatches + market.purgedTrainMatches, 180);
 });
+
+
+test('default chronological training threshold scales with the feature count', () => {
+  const result = evaluateChronologicalEnsemble(
+    Array.from({ length: 180 }, (_, index) => trainingRow(index)),
+    { marketTypes: ['first_half_home'] }
+  );
+  assert.equal(result.minimumTrainMatches, 260);
+  assert.equal(result.byMarket.first_half_home.available, false);
+  assert.match(result.byMarket.first_half_home.reason, /yetersiz/);
+});
