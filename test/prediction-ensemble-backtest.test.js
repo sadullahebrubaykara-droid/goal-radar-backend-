@@ -450,3 +450,29 @@ test('insufficient historical matches abstain instead of publishing coefficients
   assert.equal(result.byMarket.first_half_home.available, false);
   assert.match(result.byMarket.first_half_home.reason, /yetersiz/);
 });
+
+
+test('fixed-minute diagnostics reject negative elapsed match minutes', () => {
+  const valid = trainingRow(0, {
+    predictionType: 'first_half_home',
+    minute: 15,
+    probability: 65,
+    outcome: true,
+    modelFeatures: { liveModelProbability: 65 }
+  });
+  const invalid = {
+    ...valid,
+    id: 'negative-minute',
+    matchId: 'negative-minute-match',
+    minute: -1,
+    addedMinute: 0
+  };
+  const result = evaluateLiveDecisionPoints([valid, invalid], {
+    marketTypes: ['first_half_home'],
+    points: [15],
+    minimumMatches: 1
+  });
+  const point = result.byMarket.first_half_home['15'];
+  assert.equal(point.sampleMatches, 1);
+  assert.equal(point.liveModel.count, 1);
+});
