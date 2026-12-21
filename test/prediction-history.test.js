@@ -3414,6 +3414,31 @@ test('farklı son FT skoru ana sonucu değiştirmez, sağlayıcı çelişkisini 
   }
 });
 
+test('tamamlanan sonuç sağlayıcı maç kimliklerini ve fikstür bağlamını saklar', () => {
+  const { finishMatch, resultHistory } = require('../server');
+  const id = 'finished-fixture-identity-metadata';
+  const originalResults = [...resultHistory];
+  try {
+    finishMatch({
+      id, home: 'Ev', away: 'Dep', league: 'Test Ligi',
+      country: 'Türkiye', season: '2026/27',
+      kickoff: '2026-12-21T18:00:00.000Z',
+      provider: 'pitchapi', providerMatchId: 'p-123',
+      providerMatchIds: { pitchapi: 'p-123', sportapi: 's-456' },
+      providerLeagueIds: { pitchapi: 'league-1' },
+      providerTeamIds: { pitchapi: { home: 'h-1', away: 'a-1' } },
+      homeScore: 2, awayScore: 1, status: 'FT'
+    });
+    const result = resultHistory.find(row => row.matchId === id);
+    assert.equal(result.statistics._fixtureIdentity.kickoff, '2026-12-21T18:00:00.000Z');
+    assert.equal(result.statistics._fixtureIdentity.country, 'Türkiye');
+    assert.equal(result.statistics._fixtureIdentity.providerMatchIds.sportapi, 's-456');
+    assert.equal(result.statistics._fixtureIdentity.providerTeamIds.pitchapi.home, 'h-1');
+  } finally {
+    resultHistory.splice(0, resultHistory.length, ...originalResults);
+  }
+});
+
 test('sonuç geçmişi kaydı eksikse tamamlanmış maçın kanonik skoru yeniden kurulur', () => {
   const { finishMatch, resultHistory } = require('../server');
   const id = 'missing-result-row-conflict-recovery';
