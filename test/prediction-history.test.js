@@ -3338,3 +3338,35 @@ test('finishMatch accepts full-time and AET statuses and resolves forecasts', ()
     assert.equal(resultHistory.some(item => item.matchId === id), true, status);
   }
 });
+
+
+test('reconciliation rejects conflicting provider terminal statuses and final scores', () => {
+  const { reconcilePredictionsWithResults } = require('../server');
+  for (const [id, rows] of [
+    ['finished-canceled-conflict', [
+      { matchId: 'finished-canceled-conflict', homeScore: 2, awayScore: 1, status: 'finished' },
+      { matchId: 'finished-canceled-conflict', homeScore: 2, awayScore: 1, status: 'canceled' }
+    ]],
+    ['finished-score-conflict', [
+      { matchId: 'finished-score-conflict', homeScore: 2, awayScore: 1, status: 'finished' },
+      { matchId: 'finished-score-conflict', homeScore: 1, awayScore: 1, status: 'FT' }
+    ]]
+  ]) {
+    resetHistory();
+    const predictionId = id + ':remaining_match:legacy';
+    predictionHistory.push({
+      id: predictionId,
+      matchId: id,
+      predictionType: 'remaining_match',
+      goalsSoFar: 0,
+      probability: 62,
+      outcome: null,
+      resolved: false,
+      createdAt: '2026-12-20T10:00:00.000Z'
+    });
+    assert.equal(reconcilePredictionsWithResults(rows), 0, id);
+    const row = predictionHistory.find(item => item.matchId === id);
+    assert.equal(row.resolved, false, id);
+    assert.equal(row.outcome, null, id);
+  }
+});
