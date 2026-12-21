@@ -56,11 +56,11 @@ test('feature vector keeps the home team attack signals separate', () => {
 test('group ablation reports held-out impact without treating coefficients as fixed weights', () => {
   const rows = Array.from({ length: 180 }, (_, index) => trainingRow(index));
   const result = evaluateChronologicalEnsemble(rows, {
-    marketTypes: ['remaining_match'],
+    marketTypes: ['first_half_home'],
     minimumTrainMatches: 30,
     minimumTestMatches: 15
   });
-  const market = result.byMarket.remaining_match;
+  const market = result.byMarket.first_half_home;
   assert.equal(market.available, true);
   assert.ok(Array.isArray(market.ablationImpact));
   assert.ok(market.ablationImpact.some(item => item.group === 'six_live_factors'));
@@ -156,9 +156,15 @@ test('chronological backtest separates matches and never changes live output', (
   assert.equal(market.learnedSignals.count, market.testMatches);
   assert.ok(market.leadingSignals.some(item => item.signal === 'xgRate'));
   assert.ok(market.relativeSignalShares.some(item => item.group === 'six_live_factors'));
+  assert.ok(Array.isArray(market.ablationImpact));
+  assert.ok(market.ablationImpact.some(item => item.group === 'six_live_factors'));
+  assert.ok(market.ablationImpact.every(item =>
+    Number.isFinite(item.brierDeltaWhenRemoved) &&
+    Number.isFinite(item.logLossDeltaWhenRemoved)
+  ));
   const shareTotal = market.relativeSignalShares.reduce((sum, item) =>
-    sum + item.relativeCoefficientSharePercent, 0);
-  assert.ok(shareTotal >= 99.9 && shareTotal <= 100.1);
+    sum + item.positiveBrierImpactSharePercent, 0);
+  assert.ok(shareTotal >= 0 && shareTotal <= 100.1);
 });
 
 test('insufficient historical matches abstain instead of publishing coefficients', () => {
