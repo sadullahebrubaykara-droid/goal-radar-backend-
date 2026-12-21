@@ -1922,7 +1922,8 @@ function predictHalfMarkets(stats, m, half) {
   let home = unavailable('Ev sahibi için eşleşen xG, şut veya baskı verisi bekleniyor.');
   let away = unavailable('Deplasman için eşleşen xG, şut veya baskı verisi bekleniyor.');
 
-  if (baseTotalProbability != null && weightTotal > 0 && availableShareWeight > 0) {
+  const shareCoverage = weightTotal > 0 ? availableShareWeight / weightTotal : 0;
+  if (baseTotalProbability != null && weightTotal > 0 && shareCoverage >= 0.5) {
     const baseHomeShare = Math.max(0, Math.min(1, weightedHome / weightTotal));
     // Existing six weights remain the base. Live event context is a separate,
     // tightly bounded adjustment and never invents missing event values.
