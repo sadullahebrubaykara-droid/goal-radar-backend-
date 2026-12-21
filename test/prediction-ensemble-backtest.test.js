@@ -239,6 +239,35 @@ test('training rows are purged when their outcomes were not known at test start'
   assert.ok(Date.parse(market.trainingOutcomeKnownThrough) < Date.parse(market.testFrom));
 });
 
+test('live, learned and historical methods are compared on identical historical-coverage matches', () => {
+  const rows = Array.from({ length: 180 }, (_, index) => {
+    const row = trainingRow(index);
+    const hasHistorical = index % 3 !== 0;
+    return {
+      ...row,
+      modelFeatures: {
+        ...row.modelFeatures,
+        liveModelProbability: 50,
+        historicalProbability: hasHistorical ? (row.outcome ? 70 : 30) : null,
+        historicalSampleCount: hasHistorical ? 40 : 0
+      }
+    };
+  });
+  const result = evaluateChronologicalEnsemble(rows, {
+    marketTypes: ['first_half_home'],
+    minimumTrainMatches: 30,
+    minimumTestMatches: 15
+  });
+  const market = result.byMarket.first_half_home;
+  assert.equal(market.available, true);
+  assert.ok(market.historicalCoverageMatches > 0);
+  assert.equal(market.historicalReference.count, market.historicalCoverageMatches);
+  assert.equal(market.liveOnHistoricalSample.count, market.historicalCoverageMatches);
+  assert.equal(market.learnedOnHistoricalSample.count, market.historicalCoverageMatches);
+  assert.equal(typeof market.historicalBeatsLiveBrierOnSameMatches, 'boolean');
+  assert.equal(typeof market.learnedBeatsLiveBrierOnHistoricalMatches, 'boolean');
+});
+
 test('insufficient historical matches abstain instead of publishing coefficients', () => {
   const result = evaluateChronologicalEnsemble(
     Array.from({ length: 50 }, (_, index) => trainingRow(index)),
