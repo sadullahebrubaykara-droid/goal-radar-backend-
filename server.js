@@ -190,6 +190,7 @@ function snapshotToDatabase(row) {
     score: row.score,
     goals_so_far: row.goalsSoFar,
     prediction_phase: row.predictionPhase || (Number(row.goalsSoFar || 0) > 0 ? 'post_goal' : 'pre_goal'),
+    model_features: row.modelFeatures || null,
     probability: row.probability,
     outcome: row.outcome,
     resolved: isSnapshotResolved(row),
@@ -213,6 +214,8 @@ function snapshotFromDatabase(row) {
     goalsSoFar: row.goals_so_far,
     predictionPhase: row.prediction_phase ||
       (Number(row.goals_so_far || 0) > 0 ? 'post_goal' : 'pre_goal'),
+    ...(row.model_features && typeof row.model_features === 'object'
+      ? { modelFeatures: row.model_features } : {}),
     probability: Number(row.probability),
     outcome: row.outcome,
     resolved: typeof row.resolved === 'boolean'
@@ -2750,7 +2753,7 @@ function restoreHalfTimeState(row) {
   }
 }
 
-function saveSnapshot(m, predictionType, pred, baseline = null) {
+function saveSnapshot(m, predictionType, pred, baseline = null, stats = null) {
   if (!pred?.available) return;
   const half = predictionType.startsWith('first_half') ? 1
     : predictionType.startsWith('second_half') ? 2 : 3;
@@ -2780,6 +2783,41 @@ function saveSnapshot(m, predictionType, pred, baseline = null) {
     score,
     goalsSoFar: goals,
     predictionPhase: Number(goals) > 0 ? 'post_goal' : 'pre_goal',
+    modelFeatures: (() => {
+      if (!stats || typeof stats !== 'object') return null;
+      const featureKeys = [
+        'xg', 'xgHome', 'xgAway',
+        'shotsOnTarget', 'shotsOnTargetHome', 'shotsOnTargetAway',
+        'shots', 'shotsHome', 'shotsAway',
+        'dangerousAttacks', 'dangerousAttacksHome', 'dangerousAttacksAway',
+        'attacks', 'attacksHome', 'attacksAway',
+        'possession', 'possessionHome', 'possessionAway',
+        'bigChances', 'bigChancesHome', 'bigChancesAway',
+        'corners', 'cornersHome', 'cornersAway',
+        'yellowCards', 'yellowCardsHome', 'yellowCardsAway',
+        'redCards', 'redCardsHome', 'redCardsAway',
+        'leagueStrengthTotalAdjustment', 'leagueStrengthShareAdjustment'
+      ];
+      const metrics = {};
+      for (const key of featureKeys) {
+        const value = stats[key];
+        if (value == null || value === '') continue;
+        const number = Number(value);
+        if (Number.isFinite(number)) metrics[key] = number;
+      }
+      const historical = Number(pred.historicalBaseline?.probability);
+      return {
+        schemaVersion: 1,
+        metrics,
+        liveModelProbability: Number.isFinite(Number(pred.raw))
+          ? Number(pred.raw) * 100 : Number(pred.olur),
+        historicalProbability: pred.historicalBaseline?.available &&
+          Number.isFinite(historical) ? historical : null,
+        historicalSampleCount: Number(pred.historicalBaseline?.distinctMatchCount || 0),
+        momentumAdjustment: Number.isFinite(Number(pred.momentumAdjustment))
+          ? Number(pred.momentumAdjustment) : null
+      };
+    })(),
     probability: pred.olur,
     outcome: null,
     resolved: false,
@@ -3533,16 +3571,16 @@ async function analyze(m, live) {
   lastPeriod.set(m.id, half);
 
   const ht = halfTimeScores.get(m.id);
-  saveSnapshot(m, 'remaining_match', remainingMatch, totalGoals(m));
+  saveSnapshot(m, 'remaining_match', remainingMatch, totalGoals(m), currentMatchStats);
   if (half === 1) {
-    saveSnapshot(m, 'first_half_total', calibratedFirstHalf.total, totalGoals(m));
-    saveSnapshot(m, 'first_half_home', calibratedFirstHalf.home, m.homeScore);
-    saveSnapshot(m, 'first_half_away', calibratedFirstHalf.away, m.awayScore);
+    saveSnapshot(m, 'first_half_total', calibratedFirstHalf.total, totalGoals(m), firstHalfStats);
+    saveSnapshot(m, 'first_half_home', calibratedFirstHalf.home, m.homeScore, firstHalfStats);
+    saveSnapshot(m, 'first_half_away', calibratedFirstHalf.away, m.awayScore, firstHalfStats);
   }
   if (half === 2 && ht) {
-    saveSnapshot(m, 'second_half_total', calibratedSecondHalf.total, totalGoals(m) - ht.total);
-    saveSnapshot(m, 'second_half_home', calibratedSecondHalf.home, Number(m.homeScore) - ht.home);
-    saveSnapshot(m, 'second_half_away', calibratedSecondHalf.away, Number(m.awayScore) - ht.away);
+    saveSnapshot(m, 'second_half_total', calibratedSecondHalf.total, totalGoals(m) - ht.total, secondHalfStats);
+    saveSnapshot(m, 'second_half_home', calibratedSecondHalf.home, Number(m.homeScore) - ht.home, secondHalfStats);
+    saveSnapshot(m, 'second_half_away', calibratedSecondHalf.away, Number(m.awayScore) - ht.away, secondHalfStats);
   }
   const activePrediction = half === 1 ? calibratedFirstHalf.total
     : half === 2 ? calibratedSecondHalf.total : null;
