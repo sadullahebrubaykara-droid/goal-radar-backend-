@@ -781,3 +781,36 @@ test('feature parser rejects blank strings and booleans instead of coercing them
   assert.equal(value('opponentFoulsRate'), 0);
   assert.equal(value('opponentFoulsRateMissing'), 1);
 });
+
+
+test('chronological and fixed-minute diagnostics reject null probabilities instead of treating them as zero', () => {
+  const nullProbability = trainingRow(102, { probability: null });
+  const validProbability = trainingRow(103);
+  const result = evaluateChronologicalEnsemble(
+    [nullProbability, validProbability],
+    { minimumTrainingMatches: 1, minimumTestMatches: 1 }
+  );
+  assert.equal(result.markets.first_half_home?.sampleCount ?? 0, 1);
+
+  const decisionRows = [
+    trainingRow(104, {
+      predictionType: 'first_half_home',
+      minute: 15,
+      probability: null,
+      modelFeatures: {
+        ...trainingRow(104).modelFeatures,
+        liveModelProbability: null
+      }
+    }),
+    trainingRow(105, {
+      predictionType: 'first_half_home',
+      minute: 15
+    })
+  ];
+  const decision = evaluateLiveDecisionPoints(decisionRows, {
+    points: [15],
+    marketTypes: ['first_half_home'],
+    minimumMatches: 1
+  });
+  assert.equal(decision.first_half_home[15].sampleCount, 1);
+});
