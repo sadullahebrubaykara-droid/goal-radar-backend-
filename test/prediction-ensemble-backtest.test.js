@@ -720,3 +720,35 @@ test('second-half away feature vector keeps away attack and home defensive conte
   assert.equal(value('ownFoulsRate'), 11 * 45 / 15);
   assert.equal(value('opponentFoulsRate'), 9 * 45 / 15);
 });
+
+
+test('away defensive context stays missing instead of becoming a false zero', () => {
+  const row = trainingRow(100, {
+    predictionType: 'second_half_away',
+    half: 2,
+    minute: 65,
+    modelFeatures: {
+      schemaVersion: 1,
+      metrics: {
+        xgAway: 0.4,
+        shotsOnTargetAway: 2,
+        shotsAway: 4,
+        dangerousAttacksAway: 12,
+        attacksAway: 25,
+        possessionAway: 43,
+        savesAway: 1,
+        foulsAway: 5
+      },
+      liveModelProbability: 50,
+      historicalProbability: null
+    }
+  });
+  const vector = buildFeatureVector(row);
+  const names = require('../prediction-ensemble-backtest').FEATURE_NAMES;
+  const value = name => vector[names.indexOf(name)];
+  assert.equal(value('xgRateMissing'), 0);
+  assert.equal(value('opponentSavesRate'), 0);
+  assert.equal(value('opponentSavesRateMissing'), 1);
+  assert.equal(value('opponentFoulsRate'), 0);
+  assert.equal(value('opponentFoulsRateMissing'), 1);
+});
