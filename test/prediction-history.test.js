@@ -438,7 +438,7 @@ test('eski devre tahmini gerçek xG olmadan şutlardan sahte xG üretmez', () =>
   assert.equal(zeroXg.available, true);
 });
 
-test('kalibrasyon aynı maç ve pazarı farklı tahmin evrelerinde iki kez saymaz', () => {
+test('kalibrasyon aynı maç ve pazarı tek kez sayıp ilk tahminin yanlış pozitifini korur', () => {
   const { calibrationSummary, predictionHistory } = require('../server');
   resetHistory();
   predictionHistory.push(
@@ -459,8 +459,8 @@ test('kalibrasyon aynı maç ve pazarı farklı tahmin evrelerinde iki kez sayma
   );
   const market = calibrationSummary().byMarket.first_half_away;
   assert.equal(market.resolved, 1);
-  assert.equal(market.falsePositiveCount, 0);
-  assert.equal(market.trueNegativeCount, 1);
+  assert.equal(market.falsePositiveCount, 1);
+  assert.equal(market.trueNegativeCount, 0);
 });
 
 test('ev sahibi ve deplasman pazarları yanlış pozitifleri ayrı raporlar', () => {
