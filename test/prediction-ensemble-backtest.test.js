@@ -760,6 +760,10 @@ test('historical, live and learned benchmark comparisons use identical held-out 
     market.learnedBeatsHistoricalBrierOnSameMatches,
     market.learnedOnHistoricalSample.brier < market.historicalOnLiveSample.brier
   );
+  assert.equal(
+    market.learnedBeatsHistoricalLogLossOnSameMatches,
+    market.learnedOnHistoricalSample.logLoss < market.historicalOnLiveSample.logLoss
+  );
 });
 
 test('second-half away feature vector keeps away attack and home defensive context', () => {
