@@ -2410,6 +2410,50 @@ test('snapshot bucket hesabı uzatma dakikalarını tam dakika olarak sayar', ()
   assert.equal(after.length, 1);
 });
 
+test('snapshot kayıtları null, boş ve aralık dışı olasılıkları sıfır gibi saklamaz', () => {
+  resetHistory();
+  const invalidPredictions = [
+    {
+      id: 'null-probability',
+      pred: {
+        available: true, olur: null, raw: '', momentumAdjustment: '',
+        historicalBaseline: {
+          available: true, probability: null, distinctMatchCount: null
+        }
+      }
+    },
+    {
+      id: 'out-of-range-probability',
+      pred: {
+        available: true, olur: 140, raw: 1.4, momentumAdjustment: 0,
+        historicalBaseline: {
+          available: true, probability: 130, distinctMatchCount: -4
+        }
+      }
+    }
+  ];
+  for (const item of invalidPredictions) {
+    saveSnapshot(
+      match(item.id, 0, 0, 35),
+      'first_half_total',
+      item.pred,
+      0,
+      { xg: null, shots: '' }
+    );
+  }
+  for (const item of invalidPredictions) {
+    const row = predictionHistory.find(snapshot => snapshot.matchId === item.id);
+    assert.ok(row);
+    assert.equal(row.modelFeatures.liveModelProbability, null);
+    assert.equal(row.modelFeatures.rawModelProbability, null);
+    assert.equal(row.modelFeatures.historicalProbability, null);
+    assert.equal(row.modelFeatures.momentumAdjustment,
+      item.id === 'out-of-range-probability' ? 0 : null);
+    assert.equal(row.modelFeatures.historicalSampleCount, 0);
+    assert.deepEqual(row.modelFeatures.metrics, {});
+  }
+});
+
 test('tahmin snapshotları canlı faktörleri ve takım ayrımını eğitim için saklar', () => {
   resetHistory();
   const id = 'model-feature-capture';
