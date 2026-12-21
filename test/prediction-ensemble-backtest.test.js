@@ -53,6 +53,27 @@ test('feature vector keeps the home team attack signals separate', () => {
   assert.equal(vector[0], 1.7 * 45 / 32);
 });
 
+test('group ablation reports held-out impact without treating coefficients as fixed weights', () => {
+  const rows = Array.from({ length: 180 }, (_, index) => trainingRow(index));
+  const result = evaluateChronologicalEnsemble(rows, {
+    marketTypes: ['remaining_match'],
+    minimumTrainMatches: 30,
+    minimumTestMatches: 15
+  });
+  const market = result.byMarket.remaining_match;
+  assert.equal(market.available, true);
+  assert.ok(Array.isArray(market.ablationImpact));
+  assert.ok(market.ablationImpact.some(item => item.group === 'six_live_factors'));
+  assert.ok(market.ablationImpact.some(item => item.group === 'goal_threat_conditions'));
+  for (const item of market.ablationImpact) {
+    assert.ok(Number.isFinite(item.brierDeltaWhenRemoved));
+    assert.ok(Number.isFinite(item.logLossDeltaWhenRemoved));
+  }
+  const shares = market.relativeSignalShares;
+  assert.ok(shares.every(item => item.positiveBrierImpactSharePercent >= 0));
+  assert.ok(shares.reduce((sum, item) => sum + item.positiveBrierImpactSharePercent, 0) <= 100.1);
+});
+
 test('opponent saves and fouls are retained as separate defensive-context features', () => {
   const row = trainingRow(0, {
     modelFeatures: {
