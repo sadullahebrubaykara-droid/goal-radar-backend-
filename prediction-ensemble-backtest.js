@@ -314,15 +314,24 @@ function evaluateChronologicalEnsemble(history, options = {}) {
       .map(item => ({ ...item, vector: buildFeatureVector(item.row) }))
       .filter(item => item.vector);
     const splitAt = Math.floor(selected.length * 0.7);
-    const train = selected.slice(0, splitAt);
+    const initialTrain = selected.slice(0, splitAt);
     const test = selected.slice(splitAt);
+    // A forecast is not eligible for training until its outcome was known.
+    // Purge fixtures whose resolution happened at/after the first test forecast.
+    const testStartMs = test.length ? Date.parse(test[0].row.createdAt) : Infinity;
+    const train = initialTrain.filter(item => {
+      const resolvedAtMs = Date.parse(item.row.resolvedAt || '');
+      return Number.isFinite(resolvedAtMs) && resolvedAtMs < testStartMs;
+    });
+    const purgedTrainMatches = initialTrain.length - train.length;
     if (train.length < minimumTrain || test.length < minimumTest) {
       byMarket[marketType] = {
         available: false,
         sampleMatches: selected.length,
         trainMatches: train.length,
         testMatches: test.length,
-        reason: 'Kronolojik doğrulama için bağımsız eğitim/test maçı henüz yetersiz.'
+        purgedTrainMatches,
+        reason: 'Kronolojik doğrulama için bağımsız ve test başlangıcından önce sonuçlanmış eğitim maçları yetersiz.'
       };
       continue;
     }
@@ -330,7 +339,7 @@ function evaluateChronologicalEnsemble(history, options = {}) {
     if (new Set(labels).size < 2) {
       byMarket[marketType] = {
         available: false, sampleMatches: selected.length,
-        trainMatches: train.length, testMatches: test.length,
+        trainMatches: train.length, testMatches: test.length, purgedTrainMatches,
         reason: 'Eğitim kümesinde iki sonuç sınıfı da bulunmalı.'
       };
       continue;
@@ -382,7 +391,11 @@ function evaluateChronologicalEnsemble(history, options = {}) {
       sampleMatches: selected.length,
       trainMatches: train.length,
       testMatches: test.length,
+      purgedTrainMatches,
       trainThrough: train[train.length - 1].row.createdAt,
+      trainingOutcomeKnownThrough: train.reduce((latest, item) =>
+        Date.parse(item.row.resolvedAt) > Date.parse(latest)
+          ? item.row.resolvedAt : latest, train[0].row.resolvedAt),
       testFrom: test[0].row.createdAt,
       liveModel: live,
       historicalReference: historical,
