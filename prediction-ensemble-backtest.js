@@ -594,8 +594,8 @@ function evaluateChronologicalEnsemble(history, options = {}) {
         learnedOnHistoricalSample.brier < historical.brier
       ),
       learnedSignals: learned,
-      learnedBeatsLiveBrier: learned.brier < live.brier,
-      learnedBeatsLiveLogLoss: learned.logLoss < live.logLoss,
+      learnedBeatsLiveBrier: Boolean(live && learned.brier < live.brier),
+      learnedBeatsLiveLogLoss: Boolean(live && learned.logLoss < live.logLoss),
       relativeSignalShares,
       ablationImpact,
       leadingSignals: model.coefficients.slice(0, 8)
