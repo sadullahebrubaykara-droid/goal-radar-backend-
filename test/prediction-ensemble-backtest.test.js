@@ -53,6 +53,29 @@ test('feature vector keeps the home team attack signals separate', () => {
   assert.equal(vector[0], 1.7 * 45 / 32);
 });
 
+test('opponent saves and fouls are retained as separate defensive-context features', () => {
+  const row = trainingRow(0, {
+    modelFeatures: {
+      schemaVersion: 1,
+      metrics: {
+        xgHome: 0.8, shotsOnTargetHome: 4, shotsHome: 8,
+        dangerousAttacksHome: 24, attacksHome: 50, possessionHome: 55,
+        savesHome: 1, savesAway: 5, foulsHome: 7, foulsAway: 14
+      },
+      liveModelProbability: 50,
+      historicalProbability: null
+    }
+  });
+  const vector = buildFeatureVector(row);
+  assert.ok(vector);
+  const names = require('../prediction-ensemble-backtest').FEATURE_NAMES;
+  const value = name => vector[names.indexOf(name)];
+  assert.equal(value('ownSavesRate'), 1 * 45 / 32);
+  assert.equal(value('opponentSavesRate'), 5 * 45 / 32);
+  assert.equal(value('ownFoulsRate'), 7 * 45 / 32);
+  assert.equal(value('opponentFoulsRate'), 14 * 45 / 32);
+});
+
 test('period clock treats stoppage time as full minutes and second half separately', () => {
   const firstHalf = buildFeatureVector(trainingRow(1, {
     minute: 45, addedMinute: 2
