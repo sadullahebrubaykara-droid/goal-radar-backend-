@@ -313,6 +313,9 @@ function evaluateChronologicalEnsemble(history, options = {}) {
     const historical = scoreProbabilities(historicalRows.map(item =>
       Number(item.row.modelFeatures.historicalProbability) / 100
     ), historicalRows.map(item => item.row.outcome ? 1 : 0));
+    const liveOnHistoricalSample = scoreProbabilities(historicalRows.map(item =>
+      Number(item.row.modelFeatures.liveModelProbability ?? item.row.probability) / 100
+    ), historicalRows.map(item => item.row.outcome ? 1 : 0));
     const groups = [...new Set(FEATURE_NAMES.map(featureGroup))];
     const ablationImpact = groups.map(group => {
       const retainedIndexes = FEATURE_NAMES.map((name, index) => ({ name, index }))
@@ -348,6 +351,8 @@ function evaluateChronologicalEnsemble(history, options = {}) {
       testFrom: test[0].row.createdAt,
       liveModel: live,
       historicalReference: historical,
+      liveOnHistoricalSample,
+      historicalCoverageMatches: historicalRows.length,
       learnedSignals: learned,
       learnedBeatsLiveBrier: learned.brier < live.brier,
       learnedBeatsLiveLogLoss: learned.logLoss < live.logLoss,
