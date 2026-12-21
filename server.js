@@ -78,6 +78,7 @@ const predictionHistory = [];
 const resultHistory = [];
 const notificationEvents = [];
 const notificationTokens = new Map();
+const sentRedCardNotifications = new Set();
 const lastScore = new Map();
 const lastSnapshot = new Map();
 const halfTimeGoals = new Map();
@@ -3553,6 +3554,10 @@ function finishMatch(m) {
   }
 
   const goals = totalGoals(m);
+  sendPushNotification('Maç sona erdi',
+    m.home + ' ' + m.homeScore + '-' + m.awayScore + ' ' + m.away,
+    { type: 'match_finished', matchId: m.id, score: String(m.homeScore) + '-' + String(m.awayScore) }
+  ).catch(error => console.warn('Maç sonucu bildirimi gönderilemedi:', error.message));
   const finalAnalysis = analyses.get(m.id) || null;
   const finalStatistics = finalAnalysis?.statistics
     ? { ...finalAnalysis.statistics }
@@ -3975,6 +3980,37 @@ async function analyze(m, live) {
       minute: m.minute,
       createdAt: now()
     }, 1000);
+  }
+
+  // A first live snapshot at kickoff can produce a single match-start push.
+  // Do not infer a start after a backend restart halfway through the match.
+  if (previousHalf == null && isLive(m) && Number(m.minute || 0) <= 1) {
+    sendPushNotification('Maç başladı', m.home + ' - ' + m.away, {
+      type: 'match_started', matchId: m.id, minute: m.minute
+    }).catch(error => console.warn('Maç başlangıç bildirimi gönderilemedi:', error.message));
+  }
+
+  // Provider event timelines are normalized before analysis. Deduplicate red
+  // cards across repeated live snapshots so a single incident notifies once.
+  for (const event of Array.isArray(m.events) ? m.events : []) {
+    const redCardText = [event.type, event.detail, event.description]
+      .filter(Boolean).join(' ').toLowerCase();
+    if (!redCardText.includes('red card') && !redCardText.includes('second yellow')) continue;
+    const eventKey = String(event.id || [
+      event.minute || '', event.addedMinute || '',
+      event.side || event.teamSide || '', event.player?.name || '', redCardText
+    ].join(':'));
+    const notificationKey = m.id + ':' + eventKey;
+    if (sentRedCardNotifications.has(notificationKey)) continue;
+    sentRedCardNotifications.add(notificationKey);
+    if (sentRedCardNotifications.size > 5000) {
+      sentRedCardNotifications.delete(sentRedCardNotifications.values().next().value);
+    }
+    const team = event.team?.name || (event.side === 'home' ? m.home : event.side === 'away' ? m.away : 'Takım');
+    sendPushNotification('Kırmızı kart', team + ' kırmızı kart gördü • ' + m.home + ' ' +
+      m.homeScore + '-' + m.awayScore + ' ' + m.away, {
+      type: 'red_card', matchId: m.id, minute: event.minute || m.minute
+    }).catch(error => console.warn('Kırmızı kart bildirimi gönderilemedi:', error.message));
   }
 
   const halftimeBoundaryObserved =
