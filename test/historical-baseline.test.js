@@ -370,6 +370,47 @@ test('interval baseline never starts from a future snapshot inside the same minu
 });
 
 
+test('interval baseline resolves equal-time duplicate snapshots deterministically', () => {
+  const common = {
+    predictionType: 'first_half_total',
+    addedMinute: 0,
+    league: 'Tie Break League',
+    resolved: true,
+    resolvedAt: '2026-12-20T12:00:00.000Z'
+  };
+  const rows = [
+    { ...observation('stable-tie', true), ...common, id: 'z-start', minute: 30,
+      score: '0-0', goalsSoFar: 0, createdAt: '2026-12-20T10:00:00.000Z' },
+    { ...observation('stable-tie', true), ...common, id: 'a-start', minute: 30,
+      score: '0-0', goalsSoFar: 0, createdAt: '2026-12-20T10:00:00.000Z' },
+    { ...observation('stable-tie', true), ...common, id: 'z-end', minute: 40,
+      score: '0-0', goalsSoFar: 0, createdAt: '2026-12-20T10:10:00.000Z' },
+    { ...observation('stable-tie', true), ...common, id: 'a-end', minute: 40,
+      score: '1-0', goalsSoFar: 1, createdAt: '2026-12-20T10:10:00.000Z' }
+  ];
+  const estimate = input => estimateHistoricalIntervalGoalProbability({
+    observations: input,
+    results: [{ matchId: 'stable-tie', status: 'finished' }],
+    query: {
+      matchId: 'target',
+      predictionType: 'first_half_total',
+      minute: 30,
+      score: '0-0',
+      asOf: AS_OF
+    },
+    intervalMinutes: 10,
+    minDistinctMatches: 1,
+    priorStrength: 0
+  });
+  for (const input of [rows, [...rows].reverse()]) {
+    const result = estimate(input);
+    assert.equal(result.available, true);
+    assert.equal(result.sampleCount, 1);
+    assert.equal(result.successes, 1);
+    assert.equal(result.probability, 100);
+  }
+});
+
 test('interval NextGoal baseline measures goals only between paired time snapshots', () => {
   const rows = [];
   const results = [];
