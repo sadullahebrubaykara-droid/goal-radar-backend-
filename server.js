@@ -4448,7 +4448,7 @@ async function refreshPostMatchShotXg() {
             lastAttemptAt: attemptedAt,
             nextAttemptAt: schedulePostMatchShotRetry({
               finishedAt: result.finishedAt,
-              attempts: attempts + 1,
+              attempts,
               outcome: 'empty',
               nowMs: Date.now()
             }),
@@ -4485,7 +4485,7 @@ async function refreshPostMatchShotXg() {
           lastAttemptAt: attemptedAt,
           nextAttemptAt: schedulePostMatchShotRetry({
             finishedAt: result.finishedAt,
-            attempts: attempts + 1,
+            attempts,
             outcome,
             nowMs: Date.now()
           }),
@@ -4504,7 +4504,7 @@ async function refreshPostMatchShotXg() {
           status: 'retry',
           nextAttemptAt: schedulePostMatchShotRetry({
             finishedAt: result.finishedAt,
-            attempts: attempts + 1,
+            attempts,
             outcome: 'error',
             nowMs: Date.now()
           }),
