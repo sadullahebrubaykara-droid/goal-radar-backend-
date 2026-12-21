@@ -361,7 +361,7 @@ async function restorePersistentState() {
     for (const row of predictionHistory) {
       const minute = Math.max(0, Number(row.minute || 0));
       const added = Math.max(0, Number(row.addedMinute || 0));
-      const minuteBucket = Math.floor((minute + added / 10) / 5);
+      const minuteBucket = Math.floor((minute + added) / 5);
       const key = `${row.matchId}:${row.predictionType}:${minuteBucket}:${row.score}`;
       const timestamp = Date.parse(row.createdAt || '');
       if (Number.isFinite(timestamp)) {
