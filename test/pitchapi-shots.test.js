@@ -82,3 +82,15 @@ test('recognizes numeric first- and second-half identifiers', () => {
   assert.equal(result.secondHalfHomeXg, 0.3);
   assert.equal(result.secondHalfAwayXg, 0.05);
 });
+
+
+test('deduplicates repeated provider shot IDs across nested payload copies', () => {
+  const shot = { id: 'shot-1', team_id: 10, expected_goals: 0.25 };
+  const result = aggregatePitchShotXg({
+    shots: [{ ...shot }],
+    periods: [{ period: 1, shots: [{ ...shot }] }]
+  }, 10, 20);
+  assert.equal(result.homeXg, 0.25);
+  assert.equal(result.firstHalfHomeXg, 0.25);
+  assert.equal(result.homeShotsWithXg, 1);
+});
