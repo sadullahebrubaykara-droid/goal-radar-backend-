@@ -99,3 +99,58 @@ test('calibration stays provisional when fewer than 100 same-clock matches exist
     predictionHistory.splice(originalLength);
   }
 });
+
+
+test('calibration excludes historical snapshots with missing or invalid clock data', () => {
+  const originalLength = predictionHistory.length;
+  try {
+    for (let i = 0; i < 100; i += 1) {
+      predictionHistory.push({
+        id: 'clock-valid-' + i,
+        matchId: 'clock-valid-match-' + i,
+        predictionType: 'remaining_match',
+        predictionPhase: 'pre_goal',
+        minute: 20,
+        addedMinute: 0,
+        probability: 50,
+        outcome: true,
+        resolved: true,
+        league: 'Test League'
+      });
+    }
+    predictionHistory.push({
+      id: 'clock-missing',
+      matchId: 'clock-missing-match',
+      predictionType: 'remaining_match',
+      predictionPhase: 'pre_goal',
+      probability: 50,
+      outcome: false,
+      resolved: true,
+      league: 'Test League'
+    });
+    predictionHistory.push({
+      id: 'clock-invalid',
+      matchId: 'clock-invalid-match',
+      predictionType: 'remaining_match',
+      predictionPhase: 'pre_goal',
+      minute: 'unknown',
+      probability: 50,
+      outcome: false,
+      resolved: true,
+      league: 'Test League'
+    });
+
+    const result = calibratePrediction(
+      { available: true, olur: 50, olmaz: 50 },
+      'remaining_match',
+      'Test League',
+      0,
+      { matchId: 'current-clock-check', minute: 20, addedMinute: 0 }
+    );
+
+    assert.equal(result.calibrationSamples, 100);
+    assert.equal(result.observedRate, 100);
+  } finally {
+    predictionHistory.splice(originalLength);
+  }
+});
