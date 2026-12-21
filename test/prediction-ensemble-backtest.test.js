@@ -1016,5 +1016,9 @@ test('away-market decision points keep pre-goal and post-goal samples separate',
   assert.equal(point.byPhase.pre_goal.sampleMatches, 2);
   assert.equal(point.byPhase.post_goal.sampleMatches, 1);
   assert.equal(point.byPhase.pre_goal.liveModel.meanPredictedProbability, 0.25);
+  assert.equal(point.byPhase.pre_goal.liveModel.falseNegativeCount, 1);
+  assert.equal(point.byPhase.pre_goal.liveModel.falsePositiveCount, 0);
   assert.equal(point.byPhase.post_goal.liveModel.meanPredictedProbability, 0.7);
+  assert.equal(point.byPhase.post_goal.liveModel.falseNegativeCount, 0);
+  assert.equal(point.byPhase.post_goal.liveModel.falsePositiveCount, 0);
 });
