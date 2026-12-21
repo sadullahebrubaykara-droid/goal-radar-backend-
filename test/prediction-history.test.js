@@ -2201,9 +2201,11 @@ test('sağlayıcının kendi istatistik zaman damgası eski veya geçersizse kay
 
   const accepted = freshStatsSources([
     { stats: [{ key: 'xg', value: 1 }], providerUpdatedAt: freshIso },
-    { stats: [{ key: 'shots', value: 8 }] }
+    { stats: [{ key: 'shots', value: 8 }] },
+    { stats: [{ key: 'corners', value: 3 }], providerUpdatedAt: String(Math.floor((now - 30000) / 1000)) },
+    { stats: [{ key: 'cards', value: 1 }], providerUpdatedAt: now - 45000 }
   ], now);
-  assert.equal(accepted.length, 2);
+  assert.equal(accepted.length, 4);
 
   const filtered = freshStatsSources([
     { stats: [{ key: 'xg', value: 1 }], providerUpdatedAt: oldIso },
