@@ -149,7 +149,7 @@ function uniqueFirstRows(history, marketType) {
         typeof row.outcome !== 'boolean' || row.matchId == null ||
         !Number.isFinite(Number(row.probability)) ||
         Number(row.probability) < 0 || Number(row.probability) > 100 ||
-        !row.modelFeatures) continue;
+        !row.modelFeatures || !buildFeatureVector(row)) continue;
     const createdAt = Date.parse(row.createdAt || '');
     const resolvedAt = Date.parse(row.resolvedAt || '');
     if (!Number.isFinite(createdAt) || !Number.isFinite(resolvedAt) ||
