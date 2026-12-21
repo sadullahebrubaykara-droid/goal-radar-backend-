@@ -384,3 +384,40 @@ test('interval NextGoal baseline excludes target, canceled, future, and unpaired
   assert.equal(result.available, false);
   assert.equal(result.sampleCount, 0);
 });
+
+
+test('historical NextGoal baseline keeps home and away team markets independent', () => {
+  const rows = [
+    observation('home-1', true, { predictionType: 'first_half_home' }),
+    observation('home-2', true, { predictionType: 'first_half_home' }),
+    observation('home-3', false, { predictionType: 'first_half_home' }),
+    observation('away-1', false, { predictionType: 'first_half_away' }),
+    observation('away-2', false, { predictionType: 'first_half_away' }),
+    observation('away-3', true, { predictionType: 'first_half_away' })
+  ];
+  const estimate = predictionType => estimateHistoricalGoalProbability({
+    observations: rows,
+    results: [],
+    query: {
+      matchId: 'target',
+      predictionType,
+      minute: 30,
+      addedMinute: 0,
+      score: '0-0',
+      league: 'Test League',
+      asOf: AS_OF
+    },
+    minDistinctMatches: 3,
+    priorStrength: 0
+  });
+
+  const home = estimate('first_half_home');
+  const away = estimate('first_half_away');
+
+  assert.equal(home.available, true);
+  assert.equal(away.available, true);
+  assert.equal(home.sampleCount, 3);
+  assert.equal(away.sampleCount, 3);
+  assert.equal(home.probability, 66.7);
+  assert.equal(away.probability, 33.3);
+});
