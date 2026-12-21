@@ -94,7 +94,7 @@ test('calibration stays provisional when fewer than 100 same-clock matches exist
     assert.equal(result.calibrationSamples, 99);
     assert.equal(result.calibrated, false);
     assert.equal(result.olur, 40);
-    assert.match(result.calibrationNotice, /aynı dakika aralığındaki/);
+    assert.match(result.calibrationNotice, /farklı maç dakikaları karıştırılmaz/);
   } finally {
     predictionHistory.splice(originalLength);
   }
