@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { teamMatchKey, sameFixtureTeams } = require('../server');
+const { teamMatchKey, sameFixtureTeams, findBackupFixtureMatch } = require('../server');
 
 test('Amedspor and Amed Sport provider spellings resolve to one team key', () => {
   assert.equal(teamMatchKey('Amedspor'), teamMatchKey('Amed Sport'));
@@ -16,4 +16,67 @@ test('same fixture is recognized across Amedspor/Amed Sport provider spellings',
     ),
     true
   );
+});
+
+
+test('cross-provider fixture identity requires known matching kickoff times', () => {
+  const candidate = {
+    home: 'Amedspor',
+    away: 'Sakaryaspor',
+    kickoff: null,
+    country: 'Türkiye',
+    league: '1. Lig',
+    backupOnly: true
+  };
+  const incoming = {
+    home: 'Amed Sport',
+    away: 'Sakarya Spor',
+    kickoff: '2026-12-21T15:00:00Z',
+    country: 'Türkiye',
+    league: '1. Lig'
+  };
+
+  assert.equal(findBackupFixtureMatch([candidate], incoming), null);
+});
+
+test('cross-provider fixture identity accepts one strict matching fixture', () => {
+  const candidate = {
+    home: 'Amedspor',
+    away: 'Sakaryaspor',
+    kickoff: '2026-12-21T15:00:00Z',
+    country: 'Türkiye',
+    league: '1. Lig',
+    season: '2026',
+    backupOnly: true
+  };
+  const incoming = {
+    home: 'Amed Sport',
+    away: 'Sakarya Spor',
+    kickoff: '2026-12-21T16:00:00Z',
+    country: 'Türkiye',
+    league: '1. Lig',
+    season: '2026'
+  };
+
+  assert.equal(findBackupFixtureMatch([candidate], incoming), candidate);
+});
+
+test('cross-provider fixture identity rejects conflicting competitions', () => {
+  const candidate = {
+    home: 'Amedspor',
+    away: 'Sakaryaspor',
+    kickoff: '2026-12-21T15:00:00Z',
+    country: 'Türkiye',
+    league: '1. Lig',
+    backupOnly: true
+  };
+  const incoming = {
+    home: 'Amedspor',
+    away: 'Sakaryaspor',
+    kickoff: '2026-12-21T15:00:00Z',
+    country: 'Türkiye',
+    league: 'Türkiye Kupası'
+  };
+
+  assert.equal(findBackupFixtureMatch([candidate], incoming), null);
 });
