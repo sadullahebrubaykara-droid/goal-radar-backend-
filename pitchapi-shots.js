@@ -28,11 +28,12 @@ function aggregatePitchShotXg(payload, homeTeamId, awayTeamId, fetchedAt = null)
       continue;
     }
 
-    const periodLabel = String(
-      value.period || value.half || value.name || value.type || current.period || ''
-    ).toLowerCase();
-    const period = /second|2nd|2h|half.?2/.test(periodLabel) ? 2
-      : /first|1st|1h|half.?1/.test(periodLabel) ? 1 : current.period;
+    const rawPeriod = value.period ?? value.half ?? value.name ??
+      value.type ?? current.period ?? '';
+    const periodLabel = String(rawPeriod).toLowerCase().trim();
+    const period = periodLabel === '2' || /second|2nd|2h|half.?2/.test(periodLabel) ? 2
+      : periodLabel === '1' || /first|1st|1h|half.?1/.test(periodLabel) ? 1
+        : current.period;
 
     const rawXg = value.expected_goals ?? value.expectedGoals;
     const teamId = value.team_id ?? value.teamId ??
