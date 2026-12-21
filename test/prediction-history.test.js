@@ -2136,8 +2136,6 @@ test('takım ayrımları mevcut maç toplamıyla uyuşuyorsa güvenle tamamlanı
 });
 
 test('PitchAPI canlı ve detay istatistikleri arasında açık zaman damgası varsa en yeni veri önceliklidir', () => {
-test('PitchAPI canlı ve detay istatistikleri arasında açık zaman damgası varsa en yeni veri önceliklidir', () => {
-test('PitchAPI canlı ve detay istatistikleri arasında açık zaman damgası varsa en yeni veri önceliklidir', () => {
   const { orderPrimaryStatsSourcesByFreshness, summarizeMatchStats } = require('../server');
   const olderLive = {
     providerUpdatedAt: '2026-12-19T11:58:00.000Z',
@@ -2562,27 +2560,6 @@ test('tahmin snapshotları canlı faktörleri ve takım ayrımını eğitim içi
   assert.equal(row.modelFeatures.historicalSampleCount, 120);
 });
 
-  const { orderPrimaryStatsSourcesByFreshness, summarizeMatchStats } = require('../server');
-  const olderLive = {
-    providerUpdatedAt: '2026-12-19T11:58:00.000Z',
-    stats: [{ key: 'Expected Goals', value: 0.6 }]
-  };
-  const newerDetails = {
-    providerUpdatedAt: '2026-12-19T11:59:00.000Z',
-    stats: [{ key: 'Expected Goals', value: 1.1 }]
-  };
-
-  const ordered = orderPrimaryStatsSourcesByFreshness([olderLive, newerDetails]);
-  assert.equal(ordered[0], newerDetails);
-  assert.equal(summarizeMatchStats(ordered).xg, 1.1);
-
-  // Without comparable provider timestamps, preserve live-snapshot priority.
-  const untimedLive = { stats: [{ key: 'Expected Goals', value: 0.7 }] };
-  const untimedDetails = { stats: [{ key: 'Expected Goals', value: 1.2 }] };
-  const fallbackOrder = orderPrimaryStatsSourcesByFreshness([untimedLive, untimedDetails]);
-  assert.equal(fallbackOrder[0], untimedLive);
-  assert.equal(summarizeMatchStats(fallbackOrder).xg, 0.7);
-});
 
 test('sağlayıcının kendi istatistik zaman damgası eski veya geçersizse kaynak tahminden çıkarılır', () => {
   const { freshStatsSources, extractProviderStatsTimestamp } = require('../server');
