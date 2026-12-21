@@ -185,9 +185,10 @@ function evaluateLiveDecisionPoints(history, options = {}) {
             typeof row.outcome !== 'boolean' || row.matchId == null ||
             !Number.isFinite(Number(liveProbability)) ||
             Number(liveProbability) < 0 || Number(liveProbability) > 100) continue;
-        const minute = Number(row.minute);
-        const addedMinute = Number(row.addedMinute ?? 0);
-        const effectiveMinute = minute + addedMinute;
+        const minute = numberOrNull(row.minute);
+        const addedMinute = numberOrNull(row.addedMinute ?? 0);
+        const effectiveMinute = minute == null || addedMinute == null
+          ? null : minute + addedMinute;
         const createdAt = Date.parse(row.createdAt || '');
         const resolvedAt = Date.parse(row.resolvedAt || '');
         if (!Number.isFinite(minute) || minute < 0 ||
