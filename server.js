@@ -3019,7 +3019,7 @@ function restoreHalfTimeState(row) {
   }
 }
 
-function saveSnapshot(m, predictionType, pred, baseline = null, stats = null) {
+function saveSnapshot(m, predictionType, pred, baseline = null, stats = null, shadowShotXg = null) {
   if (!pred?.available) return;
   const half = predictionType.startsWith('first_half') ? 1
     : predictionType.startsWith('second_half') ? 2 : 3;
@@ -3096,7 +3096,7 @@ function saveSnapshot(m, predictionType, pred, baseline = null, stats = null) {
         schemaVersion: 1,
         metrics,
         shadow: (() => {
-          const shotXg = pitchApiShotXgCache.get(String(
+          const shotXg = shadowShotXg || pitchApiShotXgCache.get(String(
             m.providerMatchIds?.pitchapi ||
             (m.provider === 'pitchapi' ? (m.providerMatchId || m.id) : '')
           ))?.data;
@@ -3745,8 +3745,9 @@ async function analyze(m, live) {
   // cannot replace the per-shot breakdown needed for shadow evaluation.
   // Restrict requests to verified PitchAPI live fixtures; the per-match cache
   // limits repeat calls and protects the daily provider quota.
+  let shadowShotXg = null;
   if (isLive(m) && !m.backupOnly && pitchApiProviderId) {
-    await fetchPitchApiShotXg({
+    shadowShotXg = await fetchPitchApiShotXg({
       ...m,
       providerMatchIds: { ...(m.providerMatchIds || {}), pitchapi: String(pitchApiProviderId) }
     });
@@ -3974,16 +3975,16 @@ async function analyze(m, live) {
   lastPeriod.set(m.id, half);
 
   const ht = halfTimeScores.get(m.id);
-  saveSnapshot(m, 'remaining_match', remainingMatch, totalGoals(m), currentMatchStats);
+  saveSnapshot(m, 'remaining_match', remainingMatch, totalGoals(m), currentMatchStats, shadowShotXg);
   if (half === 1) {
-    saveSnapshot(m, 'first_half_total', calibratedFirstHalf.total, totalGoals(m), firstHalfStats);
-    saveSnapshot(m, 'first_half_home', calibratedFirstHalf.home, m.homeScore, firstHalfStats);
-    saveSnapshot(m, 'first_half_away', calibratedFirstHalf.away, m.awayScore, firstHalfStats);
+    saveSnapshot(m, 'first_half_total', calibratedFirstHalf.total, totalGoals(m), firstHalfStats, shadowShotXg);
+    saveSnapshot(m, 'first_half_home', calibratedFirstHalf.home, m.homeScore, firstHalfStats, shadowShotXg);
+    saveSnapshot(m, 'first_half_away', calibratedFirstHalf.away, m.awayScore, firstHalfStats, shadowShotXg);
   }
   if (half === 2 && ht) {
-    saveSnapshot(m, 'second_half_total', calibratedSecondHalf.total, totalGoals(m) - ht.total, secondHalfStats);
-    saveSnapshot(m, 'second_half_home', calibratedSecondHalf.home, Number(m.homeScore) - ht.home, secondHalfStats);
-    saveSnapshot(m, 'second_half_away', calibratedSecondHalf.away, Number(m.awayScore) - ht.away, secondHalfStats);
+    saveSnapshot(m, 'second_half_total', calibratedSecondHalf.total, totalGoals(m) - ht.total, secondHalfStats, shadowShotXg);
+    saveSnapshot(m, 'second_half_home', calibratedSecondHalf.home, Number(m.homeScore) - ht.home, secondHalfStats, shadowShotXg);
+    saveSnapshot(m, 'second_half_away', calibratedSecondHalf.away, Number(m.awayScore) - ht.away, secondHalfStats, shadowShotXg);
   }
   const activePrediction = half === 1 ? calibratedFirstHalf.total
     : half === 2 ? calibratedSecondHalf.total : null;
