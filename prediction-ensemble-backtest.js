@@ -165,9 +165,13 @@ function uniqueFirstRows(history, marketType) {
     const resolvedAt = Date.parse(row.resolvedAt || '');
     if (!Number.isFinite(createdAt) || !Number.isFinite(resolvedAt) ||
         resolvedAt < createdAt) continue;
-    const previous = byMatch.get(String(row.matchId));
-    if (!previous || createdAt < previous.createdAtMs) {
-      byMatch.set(String(row.matchId), { row, createdAtMs: createdAt });
+    const key = String(row.matchId);
+    const previous = byMatch.get(key);
+    const rowId = String(row.id || '');
+    const previousId = String(previous?.row?.id || '');
+    if (!previous || createdAt < previous.createdAtMs ||
+        (createdAt === previous.createdAtMs && rowId && (!previousId || rowId < previousId))) {
+      byMatch.set(key, { row, createdAtMs: createdAt });
     }
   }
   return [...byMatch.values()].sort((a, b) =>
