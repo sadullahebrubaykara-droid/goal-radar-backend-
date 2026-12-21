@@ -1,6 +1,7 @@
 'use strict';
 
 const { evaluateChronologicalEnsemble, evaluateLiveDecisionPoints } = require('./prediction-ensemble-backtest');
+const { calculateVakyrThreat, buildShadowComparison } = require('./vakyr-shadow');
 
 const express = require('express');
 const cors = require('cors');
@@ -4084,6 +4085,19 @@ async function analyze(m, live) {
     matchId: m.id,
     currentHalf: half,
     historicalBaseline,
+    shadowModels: buildShadowComparison({
+      vakyr: calculateVakyrThreat(currentMatchStats, m),
+      betpractice: half === 1
+        ? historicalBaseline.firstHalf.total
+        : half === 2
+          ? historicalBaseline.secondHalf.total
+          : historicalBaseline.remainingMatch,
+      liveModel: half === 1
+        ? calibratedFirstHalf.total
+        : half === 2
+          ? calibratedSecondHalf.total
+          : remainingMatch
+    }),
     predictionDiagnostics: {
       firstHalf: firstMarkets.diagnostics || null,
       secondHalf: secondMarkets.diagnostics || null,
