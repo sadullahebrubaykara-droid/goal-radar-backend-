@@ -5,7 +5,9 @@ const assert = require('node:assert/strict');
 const {
   buildPitchApiPostMatchContext,
   mergePostMatchShotXg,
-  isValidShotXg
+  isValidShotXg,
+  getPostMatchShotRetryPlan,
+  schedulePostMatchShotRetry
 } = require('../postmatch-pitchapi-shots');
 
 function result(overrides = {}) {
@@ -123,4 +125,50 @@ test('does not merge empty, malformed, or non-PitchAPI shot payloads', () => {
   assert.equal(mergePostMatchShotXg(result(), {
     ...shotXg, totalXg: NaN
   }), null);
+});
+
+test('waits at least 30 minutes after final whistle and honors persisted backoff', () => {
+  const finishedAt = '2026-12-21T14:00:00.000Z';
+  const row = result({ finishedAt });
+  const beforeWindow = Date.parse(finishedAt) + 29 * 60 * 1000;
+  assert.equal(getPostMatchShotRetryPlan(row, beforeWindow).due, false);
+  const eligible = getPostMatchShotRetryPlan(row, Date.parse(finishedAt) + 30 * 60 * 1000);
+  assert.equal(eligible.due, true);
+  assert.equal(eligible.reason, 'eligible');
+
+  const backedOff = result({
+    finishedAt,
+    statistics: {
+      _fixtureIdentity: result().statistics._fixtureIdentity,
+      _postMatchShotIngestion: { status: 'retry', nextAttemptAt: '2026-12-21T15:00:00.000Z' }
+    }
+  });
+  const duringBackoff = getPostMatchShotRetryPlan(backedOff, Date.parse('2026-12-21T14:59:00.000Z'));
+  assert.equal(duringBackoff.due, false);
+  assert.equal(duringBackoff.reason, 'retry_backoff');
+});
+
+test('never retries a completed ingestion and uses bounded retry delays', () => {
+  const row = result({
+    statistics: {
+      _fixtureIdentity: result().statistics._fixtureIdentity,
+      _postMatchShotIngestion: { status: 'complete' }
+    }
+  });
+  assert.deepEqual(getPostMatchShotRetryPlan(row, Date.now()), {
+    due: false, reason: 'complete', nextAttemptAt: null
+  });
+  const now = Date.parse('2026-12-21T15:00:00.000Z');
+  const emptyRetry = schedulePostMatchShotRetry({
+    finishedAt: '2026-12-21T14:00:00.000Z', attempts: 0, outcome: 'empty', nowMs: now
+  });
+  assert.equal(Date.parse(emptyRetry) - now, 30 * 60 * 1000);
+  const rateLimitRetry = schedulePostMatchShotRetry({
+    finishedAt: '2026-12-21T14:00:00.000Z', attempts: 0, outcome: 'rate_limit', nowMs: now
+  });
+  assert.equal(Date.parse(rateLimitRetry) - now, 30 * 60 * 1000);
+  const capped = schedulePostMatchShotRetry({
+    finishedAt: '2026-12-21T14:00:00.000Z', attempts: 99, outcome: 'error', nowMs: now
+  });
+  assert.equal(Date.parse(capped) - now, 24 * 60 * 60 * 1000);
 });
