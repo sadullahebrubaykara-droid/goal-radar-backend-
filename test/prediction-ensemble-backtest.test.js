@@ -4,7 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   buildFeatureVector,
-  evaluateChronologicalEnsemble
+  evaluateChronologicalEnsemble,
+  scoreProbabilities
 } = require('../prediction-ensemble-backtest');
 
 function trainingRow(index, overrides = {}) {
@@ -72,6 +73,22 @@ test('group ablation reports held-out impact without treating coefficients as fi
   const shares = market.relativeSignalShares;
   assert.ok(shares.every(item => item.positiveBrierImpactSharePercent >= 0));
   assert.ok(shares.reduce((sum, item) => sum + item.positiveBrierImpactSharePercent, 0) <= 100.1);
+});
+
+test('backtest reports probability calibration bins and aggregate calibration error', () => {
+  const metrics = scoreProbabilities(
+    [0.1, 0.2, 0.8, 0.9],
+    [0, 0, 1, 0]
+  );
+  assert.equal(metrics.count, 4);
+  assert.equal(metrics.meanPredictedProbability, 0.5);
+  assert.equal(metrics.observedRate, 0.25);
+  assert.ok(metrics.expectedCalibrationError > 0);
+  assert.equal(metrics.calibrationBins.length, 3);
+  assert.ok(metrics.calibrationBins.every(bin =>
+    bin.count > 0 && bin.meanPredicted >= 0 && bin.meanPredicted <= 1 &&
+    bin.observedRate >= 0 && bin.observedRate <= 1
+  ));
 });
 
 test('missing contextual statistics are distinguished from genuine zero values', () => {
