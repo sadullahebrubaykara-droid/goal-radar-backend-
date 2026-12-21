@@ -213,8 +213,12 @@ function evaluateLiveDecisionPoints(history, options = {}) {
             targetMinute - effectiveMinute > 5) continue;
         const key = String(row.matchId);
         const previous = selected.get(key);
+        const rowId = String(row.id || '');
+        const previousId = String(previous?.row?.id || '');
         if (!previous || effectiveMinute > previous.effectiveMinute ||
-            (effectiveMinute === previous.effectiveMinute && createdAt > previous.createdAt)) {
+            (effectiveMinute === previous.effectiveMinute && createdAt > previous.createdAt) ||
+            (effectiveMinute === previous.effectiveMinute && createdAt === previous.createdAt &&
+              rowId && (!previousId || rowId < previousId))) {
           selected.set(key, { row, effectiveMinute, createdAt });
         }
       }
