@@ -15,7 +15,7 @@ function aggregatePitchShotXg(payload, homeTeamId, awayTeamId, fetchedAt = null)
     homeShotsWithXg: 0, awayShotsWithXg: 0
   };
   const seen = new Set();
-  const seenShotIds = new Set();
+  const seenShotIds = new Map();
   const queue = [{ value: payload, period: null }];
   let usable = 0;
 
@@ -46,18 +46,29 @@ function aggregatePitchShotXg(payload, homeTeamId, awayTeamId, fetchedAt = null)
       const shotId = value.id ?? value.shot_id ?? value.shotId;
       const shotKey = shotId == null ? null : id + ':' + String(shotId);
       if (Number.isFinite(xg) && xg >= 0 && xg <= 1 &&
-          (id === homeId || id === awayId) && !seen.has(value) &&
-          (shotKey == null || !seenShotIds.has(shotKey))) {
+          (id === homeId || id === awayId) && !seen.has(value)) {
         seen.add(value);
-        if (shotKey != null) seenShotIds.add(shotKey);
-        usable += 1;
         const side = id === homeId ? 'home' : 'away';
-        totals[side + 'Xg'] += xg;
-        totals[side + 'ShotsWithXg'] += 1;
-        if (period === 1 || period === 2) {
-          const key = (period === 1 ? 'firstHalf' : 'secondHalf') +
-            (side === 'home' ? 'HomeXg' : 'AwayXg');
-          totals[key] += xg;
+        const previous = shotKey == null ? null : seenShotIds.get(shotKey);
+        if (previous) {
+          // A duplicate may first appear in a flat list without period context.
+          // Upgrade its period attribution when the nested period copy is seen.
+          if (previous.period == null && (period === 1 || period === 2)) {
+            const key = (period === 1 ? 'firstHalf' : 'secondHalf') +
+              (side === 'home' ? 'HomeXg' : 'AwayXg');
+            totals[key] += previous.xg;
+            previous.period = period;
+          }
+        } else {
+          if (shotKey != null) seenShotIds.set(shotKey, { xg, period });
+          usable += 1;
+          totals[side + 'Xg'] += xg;
+          totals[side + 'ShotsWithXg'] += 1;
+          if (period === 1 || period === 2) {
+            const key = (period === 1 ? 'firstHalf' : 'secondHalf') +
+              (side === 'home' ? 'HomeXg' : 'AwayXg');
+            totals[key] += xg;
+          }
         }
       }
     }
