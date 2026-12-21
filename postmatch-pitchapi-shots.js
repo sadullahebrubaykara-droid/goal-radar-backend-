@@ -10,7 +10,7 @@ function normalizeStatus(status) {
 
 function validScore(value) {
   if (typeof value === 'number') return Number.isInteger(value) && value >= 0;
-  if (typeof value !== 'string' || !/^\\d+$/.test(value.trim())) return false;
+  if (typeof value !== 'string' || !/^\d+$/.test(value.trim())) return false;
   return Number.isSafeInteger(Number(value));
 }
 
