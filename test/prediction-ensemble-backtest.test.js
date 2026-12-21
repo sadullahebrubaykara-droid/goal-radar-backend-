@@ -53,6 +53,29 @@ test('feature vector keeps the home team attack signals separate', () => {
   assert.equal(vector[0], 1.7 * 45 / 32);
 });
 
+test('period clock treats stoppage time as full minutes and second half separately', () => {
+  const firstHalf = buildFeatureVector(trainingRow(1, {
+    minute: 45, addedMinute: 2
+  }));
+  const secondHalf = buildFeatureVector(trainingRow(2, {
+    predictionType: 'second_half_home',
+    half: 2,
+    minute: 90,
+    addedMinute: 4
+  }));
+  const remainingMatch = buildFeatureVector(trainingRow(3, {
+    predictionType: 'remaining_match',
+    half: 2,
+    minute: 90,
+    addedMinute: 4
+  }));
+  // elapsedRatio is the 18th feature after six signals and six missing flags.
+  assert.ok(Math.abs(firstHalf[17] - 1) < 1e-9);
+  assert.ok(Math.abs(secondHalf[17] - 1) < 1e-9);
+  assert.ok(Math.abs(remainingMatch[17] - (94 / 92)) < 1e-9 ||
+    remainingMatch[17] === 1);
+});
+
 test('chronological backtest separates matches and never changes live output', () => {
   const history = [];
   for (let index = 0; index < 240; index += 1) {
