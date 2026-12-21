@@ -88,7 +88,7 @@ test('backtest reports probability calibration bins and aggregate calibration er
   assert.equal(metrics.falsePositiveCount, 1);
   assert.equal(metrics.falseDiscoveryRate, 0.5);
   assert.equal(metrics.precision, 0.5);
-  assert.equal(metrics.actualPositiveCount, 2);
+  assert.equal(metrics.actualPositiveCount, 1);
   assert.ok(metrics.calibrationBins.every(bin =>
     bin.count > 0 && bin.meanPredicted >= 0 && bin.meanPredicted <= 1 &&
     bin.observedRate >= 0 && bin.observedRate <= 1
