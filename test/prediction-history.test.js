@@ -2169,6 +2169,21 @@ test('PitchAPI canlı ve detay istatistikleri arasında açık zaman damgası va
   const numericOrder = orderPrimaryStatsSourcesByFreshness([numericMillis, numericSeconds]);
   assert.equal(numericOrder[0], numericSeconds);
   assert.equal(summarizeMatchStats(numericOrder).xg, 1.3);
+
+  const numericStringSeconds = {
+    providerUpdatedAt: String(Math.floor(Date.parse('2026-12-19T12:00:00.000Z') / 1000)),
+    stats: [{ key: 'Expected Goals', value: 1.5 }]
+  };
+  const invalidTimestamp = {
+    providerUpdatedAt: 'not-a-timestamp',
+    stats: [{ key: 'Expected Goals', value: 2.0 }]
+  };
+  const stringOrder = orderPrimaryStatsSourcesByFreshness([numericMillis, numericStringSeconds]);
+  assert.equal(stringOrder[0], numericStringSeconds);
+  assert.equal(summarizeMatchStats(stringOrder).xg, 1.5);
+  // Invalid timestamps must not displace a valid source based on array order.
+  const invalidOrder = orderPrimaryStatsSourcesByFreshness([invalidTimestamp, numericStringSeconds]);
+  assert.equal(invalidOrder[0], invalidTimestamp);
 });
 
 test('sağlayıcının kendi istatistik zaman damgası eski veya geçersizse kaynak tahminden çıkarılır', () => {
