@@ -2383,7 +2383,7 @@ test('tahmin snapshotları canlı faktörleri ve takım ayrımını eğitim içi
   saveSnapshot(
     match(id, 1, 0, 37),
     'first_half_total',
-    { available: true, olur: 68, raw: 0.64,
+    { available: true, olur: 68, raw: 0.64, momentumAdjustment: null,
       historicalBaseline: { available: true, probability: 61.5, distinctMatchCount: 120 } },
     1,
     stats
@@ -2398,6 +2398,7 @@ test('tahmin snapshotları canlı faktörleri ve takım ayrımını eğitim içi
   assert.equal(row.modelFeatures.metrics.redCardsHome, 1);
   assert.equal(row.modelFeatures.liveModelProbability, 68);
   assert.equal(row.modelFeatures.rawModelProbability, 64);
+  assert.equal(row.modelFeatures.momentumAdjustment, null);
   assert.equal(row.modelFeatures.historicalProbability, 61.5);
   assert.equal(row.modelFeatures.historicalSampleCount, 120);
 });
