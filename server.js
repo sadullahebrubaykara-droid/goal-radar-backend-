@@ -3459,26 +3459,51 @@ async function analyze(m, live) {
     minDistinctMatches: 100,
     priorStrength: 20
   });
+  const unavailableHistoricalBaseline = reason => ({
+    available: false,
+    probability: null,
+    reason
+  });
   const historicalBaseline = {
-    model: 'Betpractice-inspired NextGoal historical minute/score baseline',
+    model: 'Historical NextGoal minute/score reference',
     minuteBucketWidth: 5,
     predictionHorizon: 'current period end',
     minimumDistinctMatches: 100,
     remainingMatch: historicalBaselineFor('remaining_match'),
     firstHalf: half === 1
-      ? historicalBaselineFor('first_half_total')
-      : { available: false, probability: null, reason: 'İlk yarı tahmin dönemi etkin değil.' },
+      ? {
+          total: historicalBaselineFor('first_half_total'),
+          home: historicalBaselineFor('first_half_home'),
+          away: historicalBaselineFor('first_half_away')
+        }
+      : {
+          total: unavailableHistoricalBaseline('İlk yarı tahmin dönemi etkin değil.'),
+          home: unavailableHistoricalBaseline('İlk yarı tahmin dönemi etkin değil.'),
+          away: unavailableHistoricalBaseline('İlk yarı tahmin dönemi etkin değil.')
+        },
     secondHalf: half === 2
-      ? historicalBaselineFor('second_half_total')
-      : { available: false, probability: null, reason: 'İkinci yarı tahmin dönemi etkin değil.' },
+      ? {
+          total: historicalBaselineFor('second_half_total'),
+          home: historicalBaselineFor('second_half_home'),
+          away: historicalBaselineFor('second_half_away')
+        }
+      : {
+          total: unavailableHistoricalBaseline('İkinci yarı tahmin dönemi etkin değil.'),
+          home: unavailableHistoricalBaseline('İkinci yarı tahmin dönemi etkin değil.'),
+          away: unavailableHistoricalBaseline('İkinci yarı tahmin dönemi etkin değil.')
+        },
     nextGoalIntervals: [10, 20, 30].map(intervalMinutes => ({
       ...historicalIntervalFor(intervalMinutes),
       intervalMinutes
     }))
   };
   remainingMatch.historicalBaseline = historicalBaseline.remainingMatch;
-  calibratedFirstHalf.total.historicalBaseline = historicalBaseline.firstHalf;
-  calibratedSecondHalf.total.historicalBaseline = historicalBaseline.secondHalf;
+  calibratedFirstHalf.total.historicalBaseline = historicalBaseline.firstHalf.total;
+  calibratedFirstHalf.home.historicalBaseline = historicalBaseline.firstHalf.home;
+  calibratedFirstHalf.away.historicalBaseline = historicalBaseline.firstHalf.away;
+  calibratedSecondHalf.total.historicalBaseline = historicalBaseline.secondHalf.total;
+  calibratedSecondHalf.home.historicalBaseline = historicalBaseline.secondHalf.home;
+  calibratedSecondHalf.away.historicalBaseline = historicalBaseline.secondHalf.away;
 
   const analysis = {
     matchId: m.id,
