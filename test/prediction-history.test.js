@@ -1385,7 +1385,8 @@ test('kalibrasyon ve rapor boolean olmayan sonuçları çözülmüş maç saymaz
         league: 'Boolean Test Ligi',
         predictionType: 'first_half_total',
         probability: 60,
-        outcome: true
+        outcome: true,
+        createdAt: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString()
       });
     }
     predictionHistory.push({
