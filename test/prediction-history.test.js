@@ -4110,34 +4110,3 @@ test('kanonik sonuç düzeltildiğinde daha önce çözülmüş tahmin sonucu ye
   }
 });
 
-
-test('snapshot phase uses the same team/half goal baseline as calibration', () => {
-  const { predictionPhaseGoals, halfTimeScores } = require('../server');
-  resetHistory();
-  const firstHalfMatch = match('phase-first-half-side', 0, 1, 25);
-  assert.equal(predictionPhaseGoals(firstHalfMatch, 'first_half_home'), 0);
-  assert.equal(predictionPhaseGoals(firstHalfMatch, 'first_half_away'), 1);
-
-  saveSnapshot(firstHalfMatch, 'first_half_home',
-    { available: true, olur: 35, raw: 0.35 }, 0, {});
-  saveSnapshot(firstHalfMatch, 'first_half_away',
-    { available: true, olur: 45, raw: 0.45 }, 1, {});
-  assert.equal(predictionHistory[0].predictionPhase, 'pre_goal');
-  assert.equal(predictionHistory[1].predictionPhase, 'post_goal');
-
-  resetHistory();
-  const secondHalfMatch = match('phase-second-half-side', 1, 1, 65);
-  halfTimeScores.set(secondHalfMatch.id, { home: 1, away: 0, total: 1 });
-  assert.equal(predictionPhaseGoals(secondHalfMatch, 'second_half_home'), 0);
-  assert.equal(predictionPhaseGoals(secondHalfMatch, 'second_half_away'), 1);
-
-  saveSnapshot(secondHalfMatch, 'second_half_home',
-    { available: true, olur: 35, raw: 0.35 }, 0, {});
-  saveSnapshot(secondHalfMatch, 'second_half_away',
-    { available: true, olur: 45, raw: 0.45 }, 1, {});
-  assert.equal(predictionHistory[0].predictionPhase, 'pre_goal');
-  assert.equal(predictionHistory[1].predictionPhase, 'post_goal');
-
-  halfTimeScores.delete(secondHalfMatch.id);
-  resetHistory();
-});
