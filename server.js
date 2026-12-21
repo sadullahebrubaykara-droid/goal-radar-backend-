@@ -2621,10 +2621,13 @@ function calibrationSummary() {
   for (const row of resolved) {
     const key = String(row.matchId) + ':' + row.predictionType;
     const createdAt = Date.parse(row.createdAt || '');
-    const timestamp = Number.isFinite(createdAt) ? createdAt : 0;
+    if (!Number.isFinite(createdAt)) continue;
     const previous = firstByMatchMarket.get(key);
-    if (!previous || timestamp < previous.timestamp) {
-      firstByMatchMarket.set(key, { row, timestamp });
+    const rowId = String(row.id || '');
+    const previousId = String(previous?.row?.id || '');
+    if (!previous || createdAt < previous.timestamp ||
+        (createdAt === previous.timestamp && rowId && (!previousId || rowId < previousId))) {
+      firstByMatchMarket.set(key, { row, timestamp: createdAt });
     }
   }
   const rows = [...firstByMatchMarket.values()].map(item => item.row);
@@ -2754,10 +2757,13 @@ function performanceSummary(history = predictionHistory) {
   for (const row of eligible) {
     const key = String(row.matchId) + ':' + row.predictionType;
     const createdAt = Date.parse(row.createdAt || '');
-    const timestamp = Number.isFinite(createdAt) ? createdAt : 0;
+    if (!Number.isFinite(createdAt)) continue;
     const previous = first.get(key);
-    if (!previous || timestamp < previous.timestamp) {
-      first.set(key, { row, timestamp });
+    const rowId = String(row.id || '');
+    const previousId = String(previous?.row?.id || '');
+    if (!previous || createdAt < previous.timestamp ||
+        (createdAt === previous.timestamp && rowId && (!previousId || rowId < previousId))) {
+      first.set(key, { row, timestamp: createdAt });
     }
   }
   const rows = [...first.values()].map(item => item.row);
