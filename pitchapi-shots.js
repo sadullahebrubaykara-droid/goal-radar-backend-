@@ -15,6 +15,7 @@ function aggregatePitchShotXg(payload, homeTeamId, awayTeamId, fetchedAt = null)
     homeShotsWithXg: 0, awayShotsWithXg: 0
   };
   const seen = new Set();
+  const seenShotIds = new Set();
   const queue = [{ value: payload, period: null }];
   let usable = 0;
 
@@ -42,9 +43,13 @@ function aggregatePitchShotXg(payload, homeTeamId, awayTeamId, fetchedAt = null)
       const xg = typeof rawXg === 'number' ? rawXg
         : (typeof rawXg === 'string' && rawXg.trim() ? Number(rawXg) : NaN);
       const id = String(teamId);
+      const shotId = value.id ?? value.shot_id ?? value.shotId;
+      const shotKey = shotId == null ? null : id + ':' + String(shotId);
       if (Number.isFinite(xg) && xg >= 0 && xg <= 1 &&
-          (id === homeId || id === awayId) && !seen.has(value)) {
+          (id === homeId || id === awayId) && !seen.has(value) &&
+          (shotKey == null || !seenShotIds.has(shotKey))) {
         seen.add(value);
+        if (shotKey != null) seenShotIds.add(shotKey);
         usable += 1;
         const side = id === homeId ? 'home' : 'away';
         totals[side + 'Xg'] += xg;
@@ -57,8 +62,8 @@ function aggregatePitchShotXg(payload, homeTeamId, awayTeamId, fetchedAt = null)
       }
     }
 
-    for (const key of ['shots', 'periods', 'halves', 'first_half',
-      'firstHalf', 'second_half', 'secondHalf', 'data', 'result',
+    for (const key of ['periods', 'halves', 'first_half', 'firstHalf',
+      'second_half', 'secondHalf', 'shots', 'data', 'result',
       'response', 'payload', 'match']) {
       if (value[key] && typeof value[key] === 'object') {
         queue.push({ value: value[key], period });
