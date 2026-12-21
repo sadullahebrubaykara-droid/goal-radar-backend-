@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { calculateVakyrThreat, buildShadowComparison } = require('./vakyr-shadow');
+const { calculateVakyrThreat, buildShadowComparison } = require('../vakyr-shadow');
 
 test('VAKYR rejects missing clock and insufficient data', () => {
   assert.equal(calculateVakyrThreat({ xg: 1, shots: 4 }, {}).available, false);
