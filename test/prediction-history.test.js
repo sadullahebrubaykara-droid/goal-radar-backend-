@@ -3151,3 +3151,21 @@ test('snapshot feature capture rejects whitespace and boolean numeric fields', (
     possessionHome: 55
   });
 });
+
+
+test('database snapshot restore preserves missing probabilities instead of coercing them to zero', () => {
+  const { snapshotFromDatabase } = require('../server');
+  const base = {
+    id: 'db-probability-restore',
+    match_id: 'db-match',
+    prediction_type: 'first_half_away',
+    created_at: '2026-12-21T10:00:00.000Z',
+    resolved: false
+  };
+  assert.equal(snapshotFromDatabase({ ...base, probability: null }).probability, null);
+  assert.equal(snapshotFromDatabase({ ...base, probability: '' }).probability, null);
+  assert.equal(snapshotFromDatabase({ ...base, probability: '   ' }).probability, null);
+  assert.equal(snapshotFromDatabase({ ...base, probability: true }).probability, null);
+  assert.equal(snapshotFromDatabase({ ...base, probability: '42.5' }).probability, 42.5);
+  assert.equal(snapshotFromDatabase({ ...base, probability: 0 }).probability, 0);
+});
