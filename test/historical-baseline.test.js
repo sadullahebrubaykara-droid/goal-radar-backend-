@@ -618,3 +618,42 @@ test('interval baseline rejects snapshots whose goal total disagrees with score'
   assert.equal(result.available, false);
   assert.equal(result.sampleCount, 0);
 });
+
+
+test('interval baseline validates team-specific goal counts against that team score', () => {
+  const results = [{ matchId: 'away-goal-only', status: 'finished' }];
+  const rows = [
+    observation('away-goal-only', false, {
+      predictionType: 'first_half_home',
+      minute: 30,
+      score: '0-0',
+      goalsSoFar: 0,
+      createdAt: '2026-12-20T10:00:00.000Z'
+    }),
+    observation('away-goal-only', false, {
+      predictionType: 'first_half_home',
+      minute: 40,
+      score: '0-1',
+      goalsSoFar: 0,
+      createdAt: '2026-12-20T10:10:00.000Z'
+    })
+  ];
+  const result = estimateHistoricalIntervalGoalProbability({
+    observations: rows,
+    results,
+    query: {
+      matchId: 'target',
+      predictionType: 'first_half_home',
+      minute: 30,
+      score: '0-0',
+      asOf: AS_OF
+    },
+    intervalMinutes: 10,
+    minDistinctMatches: 1,
+    priorStrength: 0
+  });
+  assert.equal(result.available, true);
+  assert.equal(result.sampleCount, 1);
+  assert.equal(result.successes, 0);
+  assert.equal(result.probability, 0);
+});
