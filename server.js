@@ -3275,48 +3275,49 @@ function finishMatch(m) {
   if (previousCompleted && totalGoals(previousCompleted) != null) {
     const previousScore = String(previousCompleted.homeScore) + '-' + String(previousCompleted.awayScore);
     const incomingScore = totalGoals(m) == null ? null : String(m.homeScore) + '-' + String(m.awayScore);
-    if (incomingScore && incomingScore !== previousScore) {
-      const existingIndex = resultHistory.findIndex(row => row.matchId === m.id);
-      // A restored/in-memory completed marker can outlive a bounded history
-      // entry. Rebuild its canonical result rather than dropping a score conflict.
-      const canonical = existingIndex >= 0
-        ? resultHistory[existingIndex]
-        : {
-            matchId: m.id,
-            home: previousCompleted.home,
-            away: previousCompleted.away,
-            league: previousCompleted.league || '',
-            homeScore: previousCompleted.homeScore,
-            awayScore: previousCompleted.awayScore,
-            status: previousCompleted.status || 'FT',
-            statistics: previousCompleted.statistics || previousCompleted.finalStatistics || null,
-            events: normalizeMatchEvents(previousCompleted.events, previousCompleted),
-            finishedAt: previousCompleted.finishedAt || now()
-          };
-      if (existingIndex < 0) pushBounded(resultHistory, canonical, 1000);
-      if (canonical) {
-        const statistics = canonical.statistics && typeof canonical.statistics === 'object'
-          ? { ...canonical.statistics }
-          : {};
-        const audit = Array.isArray(statistics._resultAudit) ? [...statistics._resultAudit] : [];
-        const auditKey = [incomingScore, norm(m.status), String(m.provider || '')].join('|');
-        if (!audit.some(item => item.key === auditKey)) {
-          audit.push({
-            key: auditKey,
-            reportedHomeScore: m.homeScore,
-            reportedAwayScore: m.awayScore,
-            reportedStatus: m.status,
-            provider: m.provider || null,
-            sources: Array.isArray(m.sources) ? m.sources : [],
-            observedAt: now(),
-            reason: 'final_score_conflicts_with_canonical_result'
-          });
-          statistics._resultAudit = audit.slice(-10);
-          canonical.statistics = statistics;
-          persistResult(canonical);
-        }
+    const existingIndex = resultHistory.findIndex(row => row.matchId === m.id);
+    // A completed marker may outlive its bounded history row. Rebuild the
+    // canonical result even when the repeated provider score is identical.
+    const canonical = existingIndex >= 0
+      ? resultHistory[existingIndex]
+      : {
+          matchId: m.id,
+          home: previousCompleted.home,
+          away: previousCompleted.away,
+          league: previousCompleted.league || '',
+          homeScore: previousCompleted.homeScore,
+          awayScore: previousCompleted.awayScore,
+          status: previousCompleted.status || 'FT',
+          statistics: previousCompleted.statistics || previousCompleted.finalStatistics || null,
+          events: normalizeMatchEvents(previousCompleted.events, previousCompleted),
+          finishedAt: previousCompleted.finishedAt || now()
+        };
+    if (existingIndex < 0) pushBounded(resultHistory, canonical, 1000);
+
+    if (incomingScore && incomingScore !== previousScore && canonical) {
+      const statistics = canonical.statistics && typeof canonical.statistics === 'object'
+        ? { ...canonical.statistics }
+        : {};
+      const audit = Array.isArray(statistics._resultAudit) ? [...statistics._resultAudit] : [];
+      const auditKey = [incomingScore, norm(m.status), String(m.provider || '')].join('|');
+      if (!audit.some(item => item.key === auditKey)) {
+        audit.push({
+          key: auditKey,
+          reportedHomeScore: m.homeScore,
+          reportedAwayScore: m.awayScore,
+          reportedStatus: m.status,
+          provider: m.provider || null,
+          sources: Array.isArray(m.sources) ? m.sources : [],
+          observedAt: now(),
+          reason: 'final_score_conflicts_with_canonical_result'
+        });
+        statistics._resultAudit = audit.slice(-10);
+        canonical.statistics = statistics;
       }
     }
+    // Upsert the canonical copy to repair missing persistence without ever
+    // allowing a repeated or conflicting provider row to replace its score.
+    persistResult(canonical);
     return;
   }
 
