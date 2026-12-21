@@ -785,12 +785,12 @@ test('feature parser rejects blank strings and booleans instead of coercing them
 
 test('chronological and fixed-minute diagnostics reject null probabilities instead of treating them as zero', () => {
   const nullProbability = trainingRow(102, { probability: null });
-  const validProbability = trainingRow(103);
+  const validRows = Array.from({ length: 50 }, (_, index) => trainingRow(200 + index));
   const result = evaluateChronologicalEnsemble(
-    [nullProbability, validProbability],
-    { minimumTrainingMatches: 1, minimumTestMatches: 1 }
+    [nullProbability, ...validRows],
+    { minimumTrainMatches: 30, minimumTestMatches: 15 }
   );
-  assert.equal(result.markets.first_half_home?.sampleCount ?? 0, 1);
+  assert.equal(result.byMarket.first_half_home.sampleMatches, 50);
 
   const decisionRows = [
     trainingRow(104, {
@@ -812,5 +812,5 @@ test('chronological and fixed-minute diagnostics reject null probabilities inste
     marketTypes: ['first_half_home'],
     minimumMatches: 1
   });
-  assert.equal(decision.first_half_home[15].sampleCount, 1);
+  assert.equal(decision.byMarket.first_half_home[15].sampleMatches, 1);
 });
