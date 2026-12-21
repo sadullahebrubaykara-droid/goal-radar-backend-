@@ -70,9 +70,9 @@ test('period clock treats stoppage time as full minutes and second half separate
     addedMinute: 4
   }));
   // elapsedRatio is the 18th feature after six signals and six missing flags.
-  assert.ok(Math.abs(firstHalf[17] - 1) < 1e-9);
-  assert.ok(Math.abs(secondHalf[17] - 1) < 1e-9);
-  assert.ok(Math.abs(remainingMatch[17] - (94 / 92)) < 1e-9 ||
+  assert.ok(Math.abs(firstHalf[22] - 1) < 1e-9);
+  assert.ok(Math.abs(secondHalf[22] - 1) < 1e-9);
+  assert.ok(Math.abs(remainingMatch[22] - (94 / 92)) < 1e-9 ||
     remainingMatch[17] === 1);
 });
 
