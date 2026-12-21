@@ -3675,7 +3675,7 @@ test('finishMatch AET only resolves first-half markets and leaves 90-minute mark
     }
   } finally {
     resultHistory.splice(0, resultHistory.length, ...originalResults);
-    predictionHistory.splice(0, predictionHistory.length, ...predictionHistory.slice(originalLength));
+    predictionHistory.splice(originalLength);
     if (originalHalfTime) halfTimeScores.set(id, originalHalfTime);
     else halfTimeScores.delete(id);
   }
