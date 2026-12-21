@@ -229,6 +229,31 @@ test('AET sonucu normal ikinci yarı pazarlarını uzatma golleriyle sonuçland�
   }
 });
 
+test('reconciliation tüm uzatma ve penaltı final durumlarında ikinci yarı pazarlarını açık bırakır', () => {
+  const { reconcilePredictionsWithResults, predictionHistory, halfTimeScores } = require('../server');
+  for (const status of ['AET', 'after_extra_time', 'afterextratime', 'after_penalties']) {
+    resetHistory();
+    const id = 'aet-reconcile-' + status;
+    halfTimeScores.set(id, { home: 1, away: 0, total: 1 });
+    const types = ['remaining_match', 'first_half_total', 'first_half_home',
+      'first_half_away', 'second_half_total', 'second_half_home', 'second_half_away'];
+    for (const predictionType of types) predictionHistory.push({
+      id: id + ':' + predictionType, matchId: id, predictionType,
+      goalsSoFar: 0, probability: 60, outcome: null, resolved: false
+    });
+    reconcilePredictionsWithResults([{
+      matchId: id, homeScore: 3, awayScore: 2, status
+    }]);
+    for (const type of ['remaining_match', 'first_half_total', 'first_half_home', 'first_half_away']) {
+      assert.equal(predictionHistory.find(row => row.id === id + ':' + type).resolved, true, status + ':' + type);
+    }
+    for (const type of ['second_half_total', 'second_half_home', 'second_half_away']) {
+      assert.equal(predictionHistory.find(row => row.id === id + ':' + type).resolved, false, status + ':' + type);
+    }
+    halfTimeScores.delete(id);
+  }
+});
+
 test('devre arası ve maç sonu skoruyla altı pazar doğru sonuçlandırılır', () => {
   const { resolveHalfTimePredictions, predictionHistory } = require('../server');
   resetHistory();
