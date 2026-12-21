@@ -164,6 +164,61 @@ function uniqueFirstRows(history, marketType) {
   );
 }
 
+function evaluateLiveDecisionPoints(history, options = {}) {
+  const points = options.points || [15,  30, 40, 55, 70, 80];
+  const marketTypes = options.marketTypes || MARKET_TYPES;
+  const minimumMatches = Math.max(1, Number(options.minimumMatches) || 20);
+  const byMarket = {};
+  for (const marketType of marketTypes) {
+    const marketPoints = marketType.startsWith('first_half_')
+      ? points.filter(minute => minute <= 45)
+      : marketType.startsWith('second_half_')
+        ? points.filter(minute => minute > 45)
+        : points;
+    byMarket[marketType] = {};
+    for (const targetMinute of marketPoints) {
+      const selected = new Map();
+      for (const row of Array.isArray(history) ? history : []) {
+        if (row?.predictionType !== marketType || row.resolved !== true ||
+            typeof row.outcome !== 'boolean' || row.matchId == null ||
+            !Number.isFinite(Number(row.probability)) ||
+            Number(row.probability) < 0 || Number(row.probability) > 100) continue;
+        const minute = Number(row.minute);
+        const createdAt = Date.parse(row.createdAt || '');
+        const resolvedAt = Date.parse(row.resolvedAt || '');
+        if (!Number.isFinite(minute) || !Number.isFinite(createdAt) ||
+            !Number.isFinite(resolvedAt) || resolvedAt < createdAt ||
+            minute > targetMinute || targetMinute - minute > 5) continue;
+        const key = String(row.matchId);
+        const previous = selected.get(key);
+        if (!previous || minute > previous.minute ||
+            (minute === previous.minute && createdAt > previous.createdAt)) {
+          selected.set(key, { row, minute, createdAt });
+        }
+      }
+      const rows = [...selected.values()];
+      const metrics = rows.length >= minimumMatches
+        ? scoreProbabilities(rows.map(item => Number(item.row.probability) / 100),
+          rows.map(item => item.row.outcome ? 1 : 0))
+        : null;
+      byMarket[marketType][String(targetMinute)] = {
+        targetMinute,
+        sampleMatches: rows.length,
+        available: Boolean(metrics),
+        liveModel: metrics,
+        reason: metrics ? null : 'Bu karar dakikasında yeterli bağımsız maç örneği yok.'
+      };
+    }
+  }
+  return {
+    enabled: true,
+    mode: 'one_forecast_per_match_fixed_decision_point',
+    selection: 'Hedef dakikadan önceki en yakın tahmin; en fazla 5 dakika eski.',
+    minimumMatches,
+    byMarket
+  };
+}
+
 function sigmoid(value) {
   if (value >= 0) {
     const z = Math.exp(-Math.min(value, 35));
@@ -492,5 +547,6 @@ module.exports = {
   FEATURE_NAMES,
   buildFeatureVector,
   evaluateChronologicalEnsemble,
+  evaluateLiveDecisionPoints,
   scoreProbabilities
 };
