@@ -353,12 +353,15 @@ function reconcilePredictionsWithResults(results = resultHistory) {
       row.predictionType === 'remaining_match' &&
       !isSnapshotResolved(row)
     ).length;
-    resolvePredictions(matchId, 'remaining_match', goals);
-    resolvedCount += before;
+    const isAet = finalRows.some(row => isExtraTimeFinalStatus(row.status));
+    // remaining_match is a 90-minute market; AET final scores include extra time.
+    if (!isAet) {
+      resolvePredictions(matchId, 'remaining_match', goals);
+      resolvedCount += before;
+    }
     const ht = halfTimeScores.get(matchId);
     if (ht) {
       // If any provider confirms extra time, the final score cannot safely resolve 90-minute second-half markets.
-      const isAet = finalRows.some(row => isExtraTimeFinalStatus(row.status));
       const resolvableHalfMarkets = isAet
         ? ['first_half_total', 'first_half_home', 'first_half_away']
         : ['first_half_total', 'first_half_home', 'first_half_away',
@@ -3330,10 +3333,12 @@ function finishMatch(m) {
   });
 
   if (goals != null) {
-    resolvePredictions(m.id, 'remaining_match', goals);
+    const isAet = isExtraTimeFinalStatus(m.status);
+    // remaining_match is defined to the end of regular time, not extra time.
+    if (!isAet) resolvePredictions(m.id, 'remaining_match', goals);
     const ht = halfTimeScores.get(m.id);
     if (ht) resolveHalfTimePredictions(m.id, m.homeScore, m.awayScore, ht, {
-      includeSecondHalf: !isExtraTimeFinalStatus(m.status)
+      includeSecondHalf: !isAet
     });
   }
 
