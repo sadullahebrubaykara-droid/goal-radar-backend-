@@ -2135,6 +2135,17 @@ test('takım ayrımları mevcut maç toplamıyla uyuşuyorsa güvenle tamamlanı
   assert.equal(result.shotsAway, 9);
 });
 
+test('tek taraflı takım istatistiği maç toplamı veya sıfır üretmez', () => {
+  const { summarizeMatchStats } = require('../server');
+  const result = summarizeMatchStats([
+    { stats: [{ key: 'Total Shots', home: 8 }] }
+  ], { home: 'Home FC', away: 'Away FC' });
+
+  assert.equal(result.shotsHome, 8);
+  assert.equal(result.shotsAway, undefined);
+  assert.equal(result.shots, undefined);
+});
+
 test('xG takım ayrımlarında yalnızca küçük yuvarlama farkı kabul edilir', () => {
   const { summarizeMatchStats } = require('../server');
   const withinTolerance = summarizeMatchStats([
