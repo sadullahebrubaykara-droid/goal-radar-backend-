@@ -1923,7 +1923,24 @@ function predictHalfMarkets(stats, m, half) {
 
   if (remaining <= 0) {
     const closed = unavailable('Bu yarının süresi tamamlandı.');
-    return { total: closed, home: closed, away: closed };
+    return {
+      total: closed,
+      home: closed,
+      away: closed,
+      diagnostics: {
+        half,
+        status: 'period_complete',
+        reasonCode: 'period_complete',
+        minute,
+        addedMinute: added,
+        remainingMinutes: remaining,
+        requiredCoveragePercent: 75,
+        metricCoveragePercent: 0,
+        availableMetrics: [],
+        missingMetrics: ['xg', 'shotsOnTarget', 'shots', 'dangerousAttacks', 'attacks', 'possession'],
+        hasRealXg: false
+      }
+    };
   }
 
   const finiteNonNegative = value => {
@@ -1987,6 +2004,12 @@ function predictHalfMarkets(stats, m, half) {
   const totalWeight = weightedGoalMetrics.reduce((sum, item) => sum + item[1], 0);
   const metricCoverage = availableGoalWeight / totalWeight;
   const totalXg = weightedGoalValue / totalWeight;
+  const availableMetrics = weightedGoalMetrics
+    .filter(([metric]) => metricTotal(metric) != null)
+    .map(([metric]) => metric);
+  const missingMetrics = weightedGoalMetrics
+    .filter(([metric]) => metricTotal(metric) == null)
+    .map(([metric]) => metric);
 
   const baseTotalProbability = totalXg == null
     ? null
@@ -2121,7 +2144,30 @@ function predictHalfMarkets(stats, m, half) {
     away = makeMarket(awayProbability, 'Deplasman');
   }
 
-  return { total, home, away };
+  const reasonCode = !hasRealXg
+    ? 'missing_xg'
+    : metricCoverage < 0.75
+      ? 'low_coverage'
+      : baseTotalProbability == null
+        ? 'insufficient_data'
+        : 'prediction_created';
+  const diagnostics = {
+    half,
+    status: reasonCode,
+    reasonCode,
+    minute,
+    addedMinute: added,
+    elapsedMinutes: elapsed,
+    remainingMinutes: remaining,
+    hasRealXg,
+    xg: metricTotal('xg'),
+    metricCoveragePercent: Math.round(metricCoverage * 100),
+    requiredCoveragePercent: 75,
+    availableMetrics,
+    missingMetrics
+  };
+
+  return { total, home, away, diagnostics };
 }
 
 
@@ -3964,6 +4010,13 @@ async function analyze(m, live) {
     matchId: m.id,
     currentHalf: half,
     historicalBaseline,
+    predictionDiagnostics: {
+      firstHalf: firstMarkets.diagnostics || null,
+      secondHalf: secondMarkets.diagnostics || null,
+      halftimeBaselineAvailable: halfTimeScores.has(m.id),
+      halftimeStatsAvailable: Object.keys(halfTimeStats.get(m.id) || {}).length > 0,
+      liveDataMarkedStale: live?.stale === true
+    },
     firstHalf: calibratedFirstHalf,
     secondHalf: calibratedSecondHalf,
     remainingMatch,
