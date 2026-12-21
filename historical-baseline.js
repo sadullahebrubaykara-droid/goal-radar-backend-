@@ -76,6 +76,13 @@ function timestamp(value) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function compareStableRows(a, b) {
+  const timeA = Number.isFinite(a?.createdAtMs) ? a.createdAtMs : 0;
+  const timeB = Number.isFinite(b?.createdAtMs) ? b.createdAtMs : 0;
+  if (timeA !== timeB) return timeA - timeB;
+  return String(a?.id || '').localeCompare(String(b?.id || ''));
+}
+
 function chooseOnePerMatch(rows, targetMinute) {
   const byMatch = new Map();
   for (const row of rows) {
@@ -89,7 +96,7 @@ function chooseOnePerMatch(rows, targetMinute) {
     const rowDistance = Math.abs(rowElapsed - targetMinute);
     const previousDistance = Math.abs(previousElapsed - targetMinute);
     if (rowDistance < previousDistance ||
-        (rowDistance === previousDistance && row.createdAtMs > previous.createdAtMs)) {
+        (rowDistance === previousDistance && compareStableRows(row, previous) < 0)) {
       byMatch.set(row.matchId, row);
     }
   }
@@ -323,10 +330,13 @@ function estimateHistoricalIntervalGoalProbability({
       row.scoreState.home === targetScore.home &&
       row.scoreState.away === targetScore.away);
     if (!starts.length) continue;
-    const start = starts.reduce((best, row) =>
-      Math.abs(row.elapsed - targetElapsed) < Math.abs(best.elapsed - targetElapsed)
-        ? row : best
-    );
+    const start = starts.reduce((best, row) => {
+      const distance = Math.abs(row.elapsed - targetElapsed);
+      const bestDistance = Math.abs(best.elapsed - targetElapsed);
+      return distance < bestDistance ||
+        (distance === bestDistance && compareStableRows(row, best) < 0)
+        ? row : best;
+    });
     const expectedEnd = start.elapsed + interval;
     const endpoints = rows.filter(row =>
       row.elapsed > start.elapsed &&
@@ -336,10 +346,13 @@ function estimateHistoricalIntervalGoalProbability({
       Math.abs(row.elapsed - expectedEnd) <= tolerance
     );
     if (!endpoints.length) continue;
-    const end = endpoints.reduce((best, row) =>
-      Math.abs(row.elapsed - expectedEnd) < Math.abs(best.elapsed - expectedEnd)
-        ? row : best
-    );
+    const end = endpoints.reduce((best, row) => {
+      const distance = Math.abs(row.elapsed - expectedEnd);
+      const bestDistance = Math.abs(best.elapsed - expectedEnd);
+      return distance < bestDistance ||
+        (distance === bestDistance && compareStableRows(row, best) < 0)
+        ? row : best;
+    });
     pairs.push({
       matchId: start.matchId,
       leagueKey: start.leagueKey,
