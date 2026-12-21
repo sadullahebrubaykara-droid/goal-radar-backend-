@@ -4220,7 +4220,7 @@ async function analyze(m, live) {
       notificationPrediction.olur + remainingText;
 
     sendPushNotification(title, body, {
-      type: scoreChanged ? 'goal_prediction_update' : 'prediction_update',
+      type: scoreChanged ? 'goal' : 'prediction_update',
       matchId: m.id,
       probability: notificationPrediction.olur,
       minute: m.minute,
@@ -4230,6 +4230,15 @@ async function analyze(m, live) {
     }).catch(error => {
       console.warn('FCM bildirim gönderilemedi:', error.message);
     });
+  } else if (scoreChanged) {
+    // A goal is important even when the live stats are temporarily incomplete
+    // and no fresh OLUR/OLMAZ probability can be produced.
+    sendPushNotification('Gol oldu',
+      m.home + ' ' + m.homeScore + '-' + m.awayScore + ' ' + m.away +
+        ' • ' + m.minute + '’',
+      { type: 'goal', matchId: m.id, minute: m.minute,
+        score: String(m.homeScore) + '-' + String(m.awayScore) }
+    ).catch(error => console.warn('Gol bildirimi gönderilemedi:', error.message));
   }
 }
 
