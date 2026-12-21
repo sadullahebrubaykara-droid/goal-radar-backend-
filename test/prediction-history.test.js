@@ -4037,3 +4037,35 @@ test('yedi pazarın tamamında nokta-zamanlı özellikler eksik ve sıfır değe
     assert.equal(row.modelFeatures.context.predictionType, row.predictionType);
   }
 });
+
+test('kanonik sonuç düzeltildiğinde daha önce çözülmüş tahmin sonucu yeniden hesaplanır', () => {
+  const { resolvePredictions, predictionHistory } = require('../server');
+  const matchId = 'corrected-canonical-final-score';
+  const originalLength = predictionHistory.length;
+  const row = {
+    id: matchId + ':remaining_match',
+    matchId,
+    predictionType: 'remaining_match',
+    goalsSoFar: 0,
+    probability: 82,
+    outcome: false,
+    resolved: true,
+    createdAt: '2026-12-20T09:00:00.000Z',
+    resolvedAt: '2026-12-20T11:00:00.000Z'
+  };
+
+  try {
+    predictionHistory.push(row);
+    resolvePredictions(matchId, 'remaining_match', 1);
+    assert.equal(row.outcome, true);
+    assert.equal(row.resolved, true);
+    assert.notEqual(row.resolvedAt, '2026-12-20T11:00:00.000Z');
+
+    const resolvedAt = row.resolvedAt;
+    resolvePredictions(matchId, 'remaining_match', 1);
+    assert.equal(row.outcome, true);
+    assert.equal(row.resolvedAt, resolvedAt);
+  } finally {
+    predictionHistory.splice(originalLength);
+  }
+});
