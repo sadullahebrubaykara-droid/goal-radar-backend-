@@ -186,7 +186,12 @@ function evaluateLiveDecisionPoints(history, options = {}) {
   const awayPoints = options.awayPoints ||
     Array.from({ length: 18 }, (_, index) => (index + 1) * 5);
   const marketTypes = options.marketTypes || MARKET_TYPES;
-  const minimumMatches = Math.max(1, Number(options.minimumMatches) || 20);
+  // Graduated evidence policy: begin exploratory evaluation at 10 independent matches.
+  // Confidence is reported by sample size; 100 is not a hard availability gate.
+  const minimumMatches = Math.max(1, Number(options.minimumMatches) || 10);
+  const confidenceFor = count => count >= 100 ? 'stronger_sample' :
+    count >= 50 ? 'moderate_sample' : count >= 20 ? 'low_sample' :
+      count >= 10 ? 'exploratory_sample' : 'insufficient_sample';
   const byMarket = {};
   for (const marketType of marketTypes) {
     const selectedPoints = marketType.endsWith('_away') ? awayPoints : points;
@@ -283,6 +288,7 @@ function evaluateLiveDecisionPoints(history, options = {}) {
             : null;
           byPhase[phase] = {
             sampleMatches: phaseSelected.length,
+            confidence: confidenceFor(phaseSelected.length),
             available: Boolean(phaseMetrics),
             liveModel: phaseMetrics,
             reason: phaseMetrics ? null : 'Bu evrede yeterli bağımsız maç örneği yok.'
@@ -292,6 +298,7 @@ function evaluateLiveDecisionPoints(history, options = {}) {
       byMarket[marketType][String(targetMinute)] = {
         targetMinute,
         sampleMatches: rows.length,
+        confidence: confidenceFor(rows.length),
         available: Boolean(metrics),
         liveModel: metrics,
         ...(marketType.endsWith('_away') ? { byPhase } : {}),
