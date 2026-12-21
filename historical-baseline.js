@@ -44,6 +44,21 @@ function parseScoreState(value) {
   return null;
 }
 
+
+function isGoalCountConsistent(predictionType, goals, score) {
+  const type = String(predictionType || '');
+  const total = score.home + score.away;
+  if (type === 'first_half_total' || type === 'remaining_match') {
+    return goals === total;
+  }
+  if (type === 'first_half_home') return goals === score.home;
+  if (type === 'first_half_away') return goals === score.away;
+  if (type === 'second_half_total') return goals <= total;
+  if (type === 'second_half_home') return goals <= score.home;
+  if (type === 'second_half_away') return goals <= score.away;
+  return goals <= total;
+}
+
 function parseScoreDiff(value) {
   const score = parseScoreState(value);
   return score ? score.home - score.away : null;
@@ -279,7 +294,7 @@ function estimateHistoricalIntervalGoalProbability({
         createdAtMs >= asOfMs || resolvedAtMs >= asOfMs ||
         resolvedAtMs < createdAtMs || minute == null || added == null ||
         minute < 0 || added < 0 || goals == null || !Number.isSafeInteger(goals) ||
-        goals < 0 || !score || goals !== score.home + score.away) continue;
+        goals < 0 || !score || !isGoalCountConsistent(row.predictionType, goals, score)) continue;
     const item = {
       ...row,
       matchId: String(row.matchId),
