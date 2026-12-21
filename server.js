@@ -3035,21 +3035,12 @@ function resolveHalfTimePredictions(matchId, finalHomeScore, finalAwayScore, hal
 }
 
 function totalGoals(m) {
-  if (m.homeScore == null || m.awayScore == null) return null;
-
-  const parseScore = value => {
-    if (typeof value === 'string' && value.trim() === '') return null;
-    if (typeof value !== 'number' && typeof value !== 'string') return null;
-    const number = Number(value);
-    return Number.isFinite(number) && number >= 0 ? number : null;
-  };
-
-  const home = parseScore(m.homeScore);
-  const away = parseScore(m.awayScore);
-
-  if (home == null || away == null ||
-      !Number.isInteger(home) || !Number.isInteger(away)) return null;
-  return home + away;
+  if (!m || typeof m !== 'object') return null;
+  const home = parseValidGoalScore(m.homeScore);
+  const away = parseValidGoalScore(m.awayScore);
+  if (home == null || away == null) return null;
+  const total = home + away;
+  return Number.isSafeInteger(total) ? total : null;
 }
 
 
