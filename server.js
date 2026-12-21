@@ -11,13 +11,14 @@ const { aggregatePitchShotXg } = require('./pitchapi-shots');
 const {
   buildPitchApiPostMatchContext,
   mergePostMatchShotXg,
+  mergeRetrospectiveShotXgIntoModelFeatures,
   getPostMatchShotRetryPlan,
   schedulePostMatchShotRetry
 } = require('./postmatch-pitchapi-shots');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
-const BUILD_ID = 'gp-2026-12-20-notification-clock-alignment-v1';
+const BUILD_ID = 'gp-2026-12-21-retrospective-shot-xg-link-v1';
 const API_KEY = String(env.PITCHAPI_KEY || env.PITCHAPI_API_KEY || '').trim();
 const API_BASE = 'https://api.pitchapi.dev/v1'; // PitchAPI'nin resmi v1 adresi; Render ortam değişkenindeki hatalı base URL 404 üretmesin.
 const GOAL_API_KEY = String(env.GOAL_API_KEY || '').trim();
@@ -333,6 +334,24 @@ function persistSnapshot(row) {
       snapshotWriteChains.delete(row.id);
     }
   });
+}
+
+async function attachRetrospectiveShotXgToSnapshots(matchId, shotXg) {
+  const targetMatchId = String(matchId || '');
+  if (!targetMatchId || !Array.isArray(predictionHistory)) return 0;
+  let attached = 0;
+  for (const row of predictionHistory) {
+    if (String(row.matchId || '') !== targetMatchId) continue;
+    const merged = mergeRetrospectiveShotXgIntoModelFeatures(
+      row.modelFeatures || {},
+      shotXg
+    );
+    if (!merged) continue;
+    row.modelFeatures = merged;
+    await persistSnapshot(row);
+    attached += 1;
+  }
+  return attached;
 }
 
 function isExtraTimeFinalStatus(status) {
@@ -4527,6 +4546,7 @@ async function refreshPostMatchShotXg() {
 
       const context = buildPitchApiPostMatchContext(result);
       const key = context?.providerMatchId;
+      let retrospectiveShotXg = null;
       try {
         const payload = await pitchGet('/matches/' + enc(key) + '/shots');
         const payloadData = payload && typeof payload === 'object'
@@ -4570,6 +4590,7 @@ async function refreshPostMatchShotXg() {
           const merged = mergePostMatchShotXg(result, shotXg, now());
           if (!merged) throw new Error('Post-match shot xG validation failed');
           result.statistics = merged.statistics;
+          retrospectiveShotXg = shotXg;
           updatePostMatchShotState(result, {
             status: 'complete',
             attempts: attempts + 1,
@@ -4606,6 +4627,16 @@ async function refreshPostMatchShotXg() {
         }));
       }
       const outcomePersisted = await persistResult(result);
+      if (outcomePersisted && retrospectiveShotXg) {
+        const attachedSnapshots = await attachRetrospectiveShotXgToSnapshots(
+          result.matchId,
+          retrospectiveShotXg
+        );
+        console.info('[POST_MATCH_SHOTS] retrospective_snapshots_linked', JSON.stringify({
+          matchId: result.matchId,
+          snapshots: attachedSnapshots
+        }));
+      }
       if (!outcomePersisted) {
         updatePostMatchShotState(result, {
           status: 'retry',
