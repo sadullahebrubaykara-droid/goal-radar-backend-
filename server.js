@@ -218,7 +218,13 @@ function snapshotFromDatabase(row) {
       (Number(row.goals_so_far || 0) > 0 ? 'post_goal' : 'pre_goal'),
     ...(row.model_features && typeof row.model_features === 'object'
       ? { modelFeatures: row.model_features } : {}),
-    probability: Number(row.probability),
+    probability: (() => {
+      const value = row.probability;
+      if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+      if (typeof value !== 'string' || !value.trim()) return null;
+      const parsed = Number(value);
+      return Number.isFinite(parsed) ? parsed : null;
+    })(),
     outcome: row.outcome,
     resolved: typeof row.resolved === 'boolean'
       ? row.resolved
@@ -6482,6 +6488,7 @@ module.exports = {
   resolvePredictions,
   reconcilePredictionsWithResults,
   snapshotChunks,
+  snapshotFromDatabase,
   flushSnapshotBatchCollector,
   resolveHalfTimePredictions,
   totalGoals,
