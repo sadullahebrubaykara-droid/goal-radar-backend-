@@ -141,6 +141,15 @@ test('away-market diagnostics keep false positives and missed goals separate', (
   assert.equal(metrics.recall, 0.5);
   assert.equal(metrics.falseDiscoveryRate, 0.5);
   assert.equal(metrics.falsePositiveRate, 0.5);
+  assert.deepEqual(metrics.thresholdDiagnostics.map(item => item.threshold),
+    [0.3, 0.4, 0.5, 0.6, 0.7]);
+  const atHalf = metrics.thresholdDiagnostics.find(item => item.threshold === 0.5);
+  assert.equal(atHalf.truePositiveCount, 1);
+  assert.equal(atHalf.falsePositiveCount, 1);
+  assert.equal(atHalf.falseNegativeCount, 1);
+  assert.equal(atHalf.trueNegativeCount, 1);
+  assert.equal(atHalf.recall, 0.5);
+  assert.equal(atHalf.falseDiscoveryRate, 0.5);
 });
 
 test('all-negative predictions expose class imbalance instead of implying strong accuracy', () => {
