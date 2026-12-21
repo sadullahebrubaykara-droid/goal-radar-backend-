@@ -1416,11 +1416,20 @@ function summarizeMatchStats(sources, match = null) {
         ? home + away
         : found[stat];
 
-      // Merge missing team splits from later providers even when an earlier
-      // source already supplied a match total (e.g. PitchAPI + SportAPI).
+      // A provider's team splits may only complement an earlier match
+      // total when both sides are present and reconcile to that total.
+      // Otherwise we'd combine observations from different snapshots and
+      // publish internally contradictory home/away and total values.
+      const hasExistingTotal = result[stat] != null;
+      const hasCompleteSplit = home != null && away != null;
+      const splitTolerance = stat === 'xg' ? 0.05 : 0;
+      const splitReconciles = hasCompleteSplit && hasExistingTotal &&
+        Math.abs((home + away) - result[stat]) <= splitTolerance;
       if (result[stat] == null && total != null) result[stat] = total;
-      if (result[stat + 'Home'] == null && home != null) result[stat + 'Home'] = home;
-      if (result[stat + 'Away'] == null && away != null) result[stat + 'Away'] = away;
+      if (result[stat + 'Home'] == null && home != null &&
+          (!hasExistingTotal || splitReconciles)) result[stat + 'Home'] = home;
+      if (result[stat + 'Away'] == null && away != null &&
+          (!hasExistingTotal || splitReconciles)) result[stat + 'Away'] = away;
       // A missing opponent split is unknown, not zero. Never synthesize
       // a match total from only the home or away value.
       if (result[stat] == null &&
