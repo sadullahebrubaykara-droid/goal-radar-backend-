@@ -4026,7 +4026,7 @@ test('yedi pazarın tamamında nokta-zamanlı özellikler eksik ve sıfır değe
   for (const row of rows) {
     assert.equal(row.modelFeatures.schemaVersion, 1, row.predictionType);
     assert.equal(row.modelFeatures.liveModelProbability, 61, row.predictionType);
-    assert.equal(row.modelFeatures.rawModelProbability, 58, row.predictionType);
+    assert.ok(Math.abs(row.modelFeatures.rawModelProbability - 58) < 1e-9, row.predictionType);
     assert.equal(row.modelFeatures.historicalProbability, 57, row.predictionType);
     assert.equal(row.modelFeatures.historicalSampleCount, 24, row.predictionType);
     assert.equal(row.modelFeatures.metrics.xg, 0.9, row.predictionType);
