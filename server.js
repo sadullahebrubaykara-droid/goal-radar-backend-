@@ -2808,11 +2808,17 @@ function pushBounded(list, item, limit = HISTORY_LIMIT) {
   }
 }
 
+function parseValidGoalScore(value) {
+  if (typeof value !== 'number' && typeof value !== 'string') return null;
+  if (typeof value === 'string' && !value.trim()) return null;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+}
+
 function createHalfTimeStateSnapshot(m, stats, homeScore, awayScore) {
-  const home = Number(homeScore);
-  const away = Number(awayScore);
-  if (!Number.isFinite(home) || !Number.isFinite(away) ||
-      home < 0 || away < 0) return null;
+  const home = parseValidGoalScore(homeScore);
+  const away = parseValidGoalScore(awayScore);
+  if (home == null || away == null || !m?.id) return null;
   const safeStats = {};
   if (stats && typeof stats === 'object') {
     for (const [key, value] of Object.entries(stats)) {
@@ -2847,11 +2853,12 @@ function restoreHalfTimeState(row) {
   if (!row || row.predictionType !== 'halftime_state' || !row.matchId) return false;
   try {
     const state = JSON.parse(row.score || '');
-    const home = Number(state.home);
-    const away = Number(state.away);
-    const total = Number(state.total);
-    if (![home, away, total].every(Number.isFinite) ||
-        home < 0 || away < 0 || total !== home + away) return false;
+    if (!state || typeof state !== 'object' || Array.isArray(state)) return false;
+    const home = parseValidGoalScore(state.home);
+    const away = parseValidGoalScore(state.away);
+    const total = parseValidGoalScore(state.total);
+    if (home == null || away == null || total == null ||
+        total !== home + away) return false;
     halfTimeScores.set(row.matchId, { home, away, total });
     halfTimeGoals.set(row.matchId, total);
     if (state.stats && typeof state.stats === 'object') {
@@ -3005,22 +3012,15 @@ function resolvePredictions(matchId, predictionType, finalTotalGoals) {
 }
 
 function resolveHalfTimePredictions(matchId, finalHomeScore, finalAwayScore, halfTime) {
-  const rawScores = [finalHomeScore, finalAwayScore,
-    halfTime?.home, halfTime?.away, halfTime?.total];
-  if (rawScores.some(value => value == null ||
-      (typeof value === 'string' && value.trim() === ''))) return false;
+  if (!halfTime || typeof halfTime !== 'object' || Array.isArray(halfTime)) return false;
+  const home = parseValidGoalScore(finalHomeScore);
+  const away = parseValidGoalScore(finalAwayScore);
+  const htHome = parseValidGoalScore(halfTime.home);
+  const htAway = parseValidGoalScore(halfTime.away);
+  const htTotal = parseValidGoalScore(halfTime.total);
 
-  const home = Number(finalHomeScore);
-  const away = Number(finalAwayScore);
-  const htHome = Number(halfTime.home);
-  const htAway = Number(halfTime.away);
-  const htTotal = Number(halfTime.total);
-
-  // Son skor ve devre arası kaydı eksik/uyumsuzsa hiçbir pazarı çözme.
-  if (![home, away, htHome, htAway, htTotal].every(Number.isFinite) ||
-      [home, away, htHome, htAway, htTotal].some(value => value < 0) ||
-      !Number.isInteger(home) || !Number.isInteger(away) ||
-      !Number.isInteger(htHome) || !Number.isInteger(htAway) ||
+  // Eksik, boolean, kesirli veya uyumsuz skor hiçbir pazarı çözmez.
+  if ([home, away, htHome, htAway, htTotal].some(value => value == null) ||
       htTotal !== htHome + htAway || home < htHome || away < htAway) {
     return false;
   }
