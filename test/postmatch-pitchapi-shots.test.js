@@ -95,7 +95,12 @@ test('merges shot xG into shadow while preserving canonical result fields', () =
     statistics: {
       existingMetric: 17,
       shadow: { anotherExperiment: { value: 1 } },
-      _fixtureIdentity: { provider: 'pitchapi' }
+      _fixtureIdentity: {
+        provider: 'pitchapi',
+        providerMatchId: 'pitch-match-1',
+        providerMatchIds: { pitchapi: 'pitch-match-1' },
+        providerTeamIds: { pitchapi: { home: 'home-id', away: 'away-id' } }
+      }
     }
   });
   const updated = mergePostMatchShotXg(original, shotXg, '2026-12-21T15:00:00.000Z');
