@@ -3046,7 +3046,9 @@ function saveSnapshot(m, predictionType, pred, baseline = null, stats = null) {
     goalsSoFar: goals,
     predictionPhase: Number(goals) > 0 ? 'post_goal' : 'pre_goal',
     modelFeatures: (() => {
-      if (!stats || typeof stats !== 'object') return null;
+      // Preserve shadow-only shot xG even when the regular stats provider
+      // has not returned a usable team-stat object yet.
+      const sourceStats = stats && typeof stats === 'object' ? stats : {};
       const featureKeys = [
         'xg', 'xgHome', 'xgAway',
         'shotsOnTarget', 'shotsOnTargetHome', 'shotsOnTargetAway',
@@ -3070,7 +3072,7 @@ function saveSnapshot(m, predictionType, pred, baseline = null, stats = null) {
         return Number.isFinite(parsed) ? parsed : null;
       };
       for (const key of featureKeys) {
-        const number = strictNumber(stats[key]);
+        const number = strictNumber(sourceStats[key]);
         if (number != null) metrics[key] = number;
       }
       const historical = strictNumber(pred.historicalBaseline?.probability);
@@ -4258,7 +4260,9 @@ async function fetchPitchApiShotXg(match) {
   const providerId = match?.providerMatchIds?.pitchapi ||
     (match?.provider === 'pitchapi' ? (match.providerMatchId || match.id) : null);
   const teamIds = match?.providerTeamIds?.pitchapi || {};
-  if (!providerId || !teamIds.home || !teamIds.away) return null;
+  if (providerId == null || String(providerId).trim() === '' ||
+      teamIds.home == null || teamIds.away == null ||
+      String(teamIds.home).trim() === '' || String(teamIds.away).trim() === '') return null;
   const key = String(providerId);
   const cached = pitchApiShotXgCache.get(key);
   const nowMs = Date.now();
