@@ -316,7 +316,7 @@ function persistSnapshot(row) {
 
 function isFinalResultStatus(status) {
   const normalized = String(status || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  return ['finished', 'ft', 'fulltime', 'afterextratime', 'afterpenalties'].includes(normalized);
+  return ['finished', 'ft', 'fulltime', 'aet', 'afterextratime', 'afterpenalties'].includes(normalized);
 }
 
 function reconcilePredictionsWithResults(results = resultHistory) {
