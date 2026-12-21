@@ -2209,6 +2209,9 @@ test('performans raporu ev sahibi ve deplasman gol pazarlarını ayrı kapsar', 
   assert.equal(summary.byMarket.first_half_away.count, 1);
   assert.equal(summary.byMarket.first_half_away.accuracy, 0);
   assert.equal(summary.byMarket.first_half_total.count, 1);
+  assert.equal(summary.byMarket.first_half_away.falsePositiveCount, 1);
+  assert.equal(summary.byMarket.first_half_away.falseDiscoveryRate, 1);
+  assert.equal(summary.byMarket.first_half_home.falsePositiveCount, 0);
 });
 
 test('90 doğruluk doğrulaması tekrarlı anlık görüntüleri bağımsız maç gibi saymaz', () => {
