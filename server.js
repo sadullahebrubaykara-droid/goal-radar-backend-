@@ -2452,22 +2452,19 @@ function calibrationSummary() {
     row.matchId != null
   );
 
-  // Count only the latest resolved forecast per match and market.
-  const latestByMatchMarket = new Map();
+  // Use the first available forecast per match and market. Selecting terminal
+  // snapshots can bias results toward near-end decisions and hide early misses.
+  const firstByMatchMarket = new Map();
   for (const row of resolved) {
-    // One resolved observation per match and market. Do not count pre-goal
-    // and post-goal snapshots as separate match outcomes in aggregate metrics.
     const key = String(row.matchId) + ':' + row.predictionType;
-    const minute = Math.max(0, Number(row.minute || 0)) +
-      Math.max(0, Number(row.addedMinute || 0)) / 10;
-    const timestamp = Date.parse(row.resolvedAt || row.createdAt || '') || 0;
-    const previous = latestByMatchMarket.get(key);
-    if (!previous || minute > previous.minute ||
-        (minute === previous.minute && timestamp > previous.timestamp)) {
-      latestByMatchMarket.set(key, { row, minute, timestamp });
+    const createdAt = Date.parse(row.createdAt || '');
+    const timestamp = Number.isFinite(createdAt) ? createdAt : 0;
+    const previous = firstByMatchMarket.get(key);
+    if (!previous || timestamp < previous.timestamp) {
+      firstByMatchMarket.set(key, { row, timestamp });
     }
   }
-  const rows = [...latestByMatchMarket.values()].map(item => item.row);
+  const rows = [...firstByMatchMarket.values()].map(item => item.row);
   const byMatch = new Map();
   const byMarket = {};
 
@@ -2588,23 +2585,19 @@ function performanceSummary(history = predictionHistory) {
     Number(row.probability) >= 0 &&
     Number(row.probability) <= 100
   );
-  // Evaluate only the latest resolved forecast per match and market.
-  // Repeated snapshots from one fixture must not masquerade as independent samples.
-  const latest = new Map();
+  // Match calibrationSummary and the chronological backtest: retain the
+  // first available forecast per fixture and market, not the terminal snapshot.
+  const first = new Map();
   for (const row of eligible) {
-    // Keep the performance endpoint consistent with calibrationSummary:
-    // one latest resolved result per fixture and market, across goal phases.
     const key = String(row.matchId) + ':' + row.predictionType;
-    const minute = Math.max(0, Number(row.minute || 0)) +
-      Math.max(0, Number(row.addedMinute || 0)) / 10;
-    const timestamp = Date.parse(row.resolvedAt || row.createdAt || '') || 0;
-    const previous = latest.get(key);
-    if (!previous || minute > previous.minute ||
-        (minute === previous.minute && timestamp > previous.timestamp)) {
-      latest.set(key, { row, minute, timestamp });
+    const createdAt = Date.parse(row.createdAt || '');
+    const timestamp = Number.isFinite(createdAt) ? createdAt : 0;
+    const previous = first.get(key);
+    if (!previous || timestamp < previous.timestamp) {
+      first.set(key, { row, timestamp });
     }
   }
-  const rows = [...latest.values()].map(item => item.row);
+  const rows = [...first.values()].map(item => item.row);
   const scored = rows.map(row => {
     const probability = Number(row.probability) / 100;
     const outcome = row.outcome ? 1 : 0;
