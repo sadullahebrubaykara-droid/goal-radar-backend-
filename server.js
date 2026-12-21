@@ -4312,6 +4312,33 @@ async function fetchPitchApiShotXg(match) {
   pitchApiShotXgDiagnostics.lastAttemptAt = now();
   try {
     const payload = await pitchGet('/matches/' + enc(key) + '/shots');
+    const payloadData = payload && typeof payload === 'object' ? (payload.data ?? payload) : null;
+    const periods = Array.isArray(payloadData?.periods) ? payloadData.periods : [];
+    const shots = periods.flatMap(period =>
+      Array.isArray(period?.shots) ? period.shots : []
+    );
+    const shotShape = {
+      topLevelKeys: payload && typeof payload === 'object' ? Object.keys(payload).slice(0, 20) : [],
+      dataType: Array.isArray(payloadData) ? 'array' : typeof payloadData,
+      dataKeys: payloadData && typeof payloadData === 'object' && !Array.isArray(payloadData)
+        ? Object.keys(payloadData).slice(0, 20) : [],
+      periodCount: periods.length,
+      periodNames: periods.slice(0, 4).map(period => String(period?.period ?? period?.name ?? 'unknown')),
+      shotCount: shots.length,
+      sampleShotKeys: shots[0] && typeof shots[0] === 'object'
+        ? Object.keys(shots[0]).slice(0, 24) : [],
+      shotsWithTeamId: shots.filter(shot =>
+        shot?.team_id != null || shot?.teamId != null ||
+        shot?.team?.id != null || shot?.participant?.id != null
+      ).length,
+      shotsWithXg: shots.filter(shot =>
+        shot?.expected_goals != null || shot?.expectedGoals != null
+      ).length,
+      shotsForKnownTeams: shots.filter(shot => {
+        const id = shot?.team_id ?? shot?.teamId ?? shot?.team?.id ?? shot?.participant?.id;
+        return id != null && (String(id) === String(teamIds.home) || String(id) === String(teamIds.away));
+      }).length
+    };
     const data = aggregatePitchShotXg(payload, teamIds.home, teamIds.away, now());
     pitchApiShotXgCache.set(key, { at: Date.now(), data });
     if (data) {
@@ -4324,7 +4351,8 @@ async function fetchPitchApiShotXg(match) {
       console.info('[SHOT_XG_DIAG] empty_response', JSON.stringify({
         matchId: key,
         attempts: pitchApiShotXgDiagnostics.attempts,
-        emptyResponses: pitchApiShotXgDiagnostics.emptyResponses
+        emptyResponses: pitchApiShotXgDiagnostics.emptyResponses,
+        payloadShape: shotShape
       }));
     }
     if (data) {
