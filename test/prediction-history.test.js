@@ -1571,7 +1571,8 @@ test('takım pazarı kalibrasyonu eski faz etiketli kayıtları dışarıda bır
     const result = calibratePrediction(
       { available: true, olur: 60, olmaz: 40 },
       'first_half_home',
-      'Ortak Faz Sürüm Ligi'
+      'Ortak Faz Sürüm Ligi',
+      1
     );
     assert.equal(result.calibrated, false);
     assert.equal(result.calibrationSamples, 1);
