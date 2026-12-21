@@ -2271,6 +2271,35 @@ test('korner ve kart modelinde null istatistik sıfır sayılmaz', () => {
 });
 
 
+test('snapshot bucket hesabı uzatma dakikalarını tam dakika olarak sayar', () => {
+  resetHistory();
+  const id = 'stoppage-snapshot-bucket';
+  const stats = { xg: 0.8, xgHome: 0.5, xgAway: 0.3 };
+  saveSnapshot(
+    match(id, 1, 0, 44, { addedMinute: 4 }),
+    'first_half_total',
+    { available: true, olur: 60, raw: 0.6 },
+    0,
+    stats
+  );
+  const before = predictionHistory.filter(item =>
+    item.matchId === id && item.predictionType === 'first_half_total'
+  );
+  assert.equal(before.length, 1);
+
+  saveSnapshot(
+    match(id, 1, 0, 45, { addedMinute: 0 }),
+    'first_half_total',
+    { available: true, olur: 61, raw: 0.61 },
+    0,
+    stats
+  );
+  const after = predictionHistory.filter(item =>
+    item.matchId === id && item.predictionType === 'first_half_total'
+  );
+  assert.equal(after.length, 2);
+});
+
 test('tahmin snapshotları canlı faktörleri ve takım ayrımını eğitim için saklar', () => {
   resetHistory();
   const id = 'model-feature-capture';
