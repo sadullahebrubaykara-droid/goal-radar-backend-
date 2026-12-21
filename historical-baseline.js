@@ -271,10 +271,12 @@ function estimateHistoricalIntervalGoalProbability({
     return { available: false, probability: null, reason: 'asOf, dakika, skor, pazar veya aralık geçersiz.', modelVersion: MODEL_VERSION };
   }
 
+  const excluded = buildExcludedMatchIds(results);
   const finished = new Set(
     results.filter(result => {
       const status = String(result?.status || '').toLowerCase().replace(/[^a-z0-9]/g, '');
       return result?.matchId != null &&
+        !excluded.has(String(result.matchId)) &&
         ['finished', 'ft', 'fulltime', 'afterextratime', 'afterpenalties'].includes(status);
     }).map(result => String(result.matchId))
   );
