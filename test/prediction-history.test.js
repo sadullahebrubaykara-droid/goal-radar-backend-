@@ -438,6 +438,29 @@ test('eski devre tahmini gerçek xG olmadan şutlardan sahte xG üretmez', () =>
   assert.equal(zeroXg.available, true);
 });
 
+test('ev sahibi ve deplasman pazarları yanlış pozitifleri ayrı raporlar', () => {
+  const { calibrationSummary, predictionHistory } = require('../server');
+  resetHistory();
+  const base = {
+    minute: 35,
+    createdAt: '2026-12-18T20:00:00.000Z',
+    resolvedAt: '2026-12-18T21:00:00.000Z'
+  };
+  predictionHistory.push(
+    { ...base, matchId: 'side-fp-home', predictionType: 'first_half_home', probability: 80, outcome: true },
+    { ...base, matchId: 'side-fp-away', predictionType: 'first_half_away', probability: 80, outcome: false },
+    { ...base, matchId: 'side-fp-away-2', predictionType: 'first_half_away', probability: 30, outcome: true }
+  );
+
+  const report = calibrationSummary();
+  assert.equal(report.byMarket.first_half_home.truePositiveCount, 1);
+  assert.equal(report.byMarket.first_half_home.falsePositiveCount, 0);
+  assert.equal(report.byMarket.first_half_away.truePositiveCount, 0);
+  assert.equal(report.byMarket.first_half_away.falsePositiveCount, 1);
+  assert.equal(report.byMarket.first_half_away.falseNegativeCount, 1);
+  assert.equal(report.byMarket.first_half_away.falseDiscoveryRate, 1);
+});
+
 test('kalan maç pazarı kalibrasyon ve performans raporlarına dahil edilir', () => {
   const { calibrationSummary, performanceSummary, predictionHistory } = require('../server');
   resetHistory();
