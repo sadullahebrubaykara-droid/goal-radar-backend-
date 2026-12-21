@@ -4461,6 +4461,7 @@ function completedFixtureCandidates(results = [...completed.values()]) {
     const identity = result?.statistics?._fixtureIdentity || {};
     return {
       ...result,
+      _canonicalResult: result,
       kickoff: identity.kickoff || null,
       country: identity.country || '',
       season: identity.season || null,
@@ -4472,7 +4473,8 @@ function completedFixtureCandidates(results = [...completed.values()]) {
 }
 
 function findCompletedFixtureMatch(normalized, results = [...completed.values()]) {
-  return findBackupFixtureMatch(completedFixtureCandidates(results), normalized);
+  const matched = findBackupFixtureMatch(completedFixtureCandidates(results), normalized);
+  return matched?._canonicalResult || null;
 }
 
 function attachCompletedProviderIdentity(canonical, normalized, provider) {
