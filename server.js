@@ -2860,10 +2860,26 @@ function performanceSummary(history = predictionHistory) {
       verified_90: count >= 100 && lower95 >= 90
     };
   });
+  const matches = new Map();
+  for (const row of rows) {
+    const key = String(row.matchId);
+    if (!matches.has(key)) matches.set(key, []);
+    matches.get(key).push(row);
+  }
+  const matchGroups = [...matches.values()];
+  const correctMatches = matchGroups.filter(group =>
+    group.every(row => (Number(row.probability) >= 50) === Boolean(row.outcome))
+  ).length;
+
   const ninetyBand = confidenceBands.find(band => band.range === '90-100');
   return {
     count: rows.length,
     resolvedMarkets: rows.length,
+    evaluatedMatches: matchGroups.length,
+    correctMatches,
+    measuredMatchAccuracy: matchGroups.length
+      ? Math.round(correctMatches / matchGroups.length * 1000) / 10
+      : null,
     accuracy: scored.length
       ? Math.round(scored.filter(row => row.correct).length / scored.length * 1000) / 10
       : null,
