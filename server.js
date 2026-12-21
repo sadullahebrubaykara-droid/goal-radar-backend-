@@ -2710,10 +2710,27 @@ function performanceSummary(history = predictionHistory) {
       [...new Set(rows.map(row => row.predictionType))].sort().map(type => {
         const marketRows = scored.filter((_, index) => rows[index].predictionType === type);
         const correct = marketRows.filter(row => row.correct).length;
+        const truePositive = marketRows.filter(row => row.probability >= 50 && row.outcome === 1).length;
+        const falsePositive = marketRows.filter(row => row.probability >= 50 && row.outcome === 0).length;
+        const falseNegative = marketRows.filter(row => row.probability < 50 && row.outcome === 1).length;
+        const trueNegative = marketRows.filter(row => row.probability < 50 && row.outcome === 0).length;
+        const predictedPositive = truePositive + falsePositive;
+        const actualPositive = truePositive + falseNegative;
         return [type, {
           count: marketRows.length,
           accuracy: marketRows.length
             ? Math.round(correct / marketRows.length * 1000) / 10 : null,
+          predictedPositiveCount: predictedPositive,
+          actualPositiveCount: actualPositive,
+          truePositiveCount: truePositive,
+          falsePositiveCount: falsePositive,
+          falseNegativeCount: falseNegative,
+          trueNegativeCount: trueNegative,
+          precision: predictedPositive ? Math.round(truePositive / predictedPositive * 1000) / 1000 : null,
+          falseDiscoveryRate: predictedPositive ? Math.round(falsePositive / predictedPositive * 1000) / 1000 : null,
+          falsePositiveRate: falsePositive + trueNegative
+            ? Math.round(falsePositive / (falsePositive + trueNegative) * 1000) / 1000 : null,
+          recall: actualPositive ? Math.round(truePositive / actualPositive * 1000) / 1000 : null,
           brier: marketRows.length
             ? marketRows.reduce((sum, row) => sum + row.brier, 0) / marketRows.length : null,
           logLoss: marketRows.length
