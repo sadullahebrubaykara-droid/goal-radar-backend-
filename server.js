@@ -79,6 +79,19 @@ const lastPeriod = new Map();
 const sportApiStatsCache = new Map();
 const pitchApiStatsCache = new Map();
 const pitchApiShotXgCache = new Map();
+const pitchApiShotXgDiagnostics = {
+  attempts: 0, successes: 0, emptyResponses: 0,
+  missingMatchIdChecks: 0, missingTeamIdChecks: 0,
+  missingIdentityMatchIds: new Set(), errors: 0,
+  lastAttemptAt: null, lastSuccessAt: null, lastStatus: 'not_checked'
+};
+const MAX_TRACKED_MISSING_SHOT_XG_IDENTITIES = 250;
+function trackMissingShotXgIdentity(matchId) {
+  // Keep diagnostic cardinality bounded on a long-running service.
+  if (pitchApiShotXgDiagnostics.missingIdentityMatchIds.size < MAX_TRACKED_MISSING_SHOT_XG_IDENTITIES) {
+    pitchApiShotXgDiagnostics.missingIdentityMatchIds.add(String(matchId));
+  }
+}
 const pitchLiveStreams = new Map();
 const pitchLiveSnapshots = new Map();
 const goalApiStatsCache = new Map();
@@ -3728,11 +3741,11 @@ async function analyze(m, live) {
   const currentMatchStats = summarizeMatchStats(sources, m);
   // Shot-level xG is captured for shadow research only. It is deliberately
   // not merged into currentMatchStats or any live probability calculation.
-  // Shadow shot data is useful whenever either team's xG split is absent.
-  // A combined match xG must not suppress the per-team shot breakdown.
-  const hasTeamXg = currentMatchStats.xgHome != null &&
-    currentMatchStats.xgAway != null;
-  if (!hasTeamXg && !m.backupOnly && pitchApiProviderId) {
+  // Collect shot-level xG independently of aggregate team xG: the latter
+  // cannot replace the per-shot breakdown needed for shadow evaluation.
+  // Restrict requests to verified PitchAPI live fixtures; the per-match cache
+  // limits repeat calls and protects the daily provider quota.
+  if (isLive(m) && !m.backupOnly && pitchApiProviderId) {
     await fetchPitchApiShotXg({
       ...m,
       providerMatchIds: { ...(m.providerMatchIds || {}), pitchapi: String(pitchApiProviderId) }
@@ -4260,24 +4273,47 @@ async function fetchPitchApiShotXg(match) {
   const providerId = match?.providerMatchIds?.pitchapi ||
     (match?.provider === 'pitchapi' ? (match.providerMatchId || match.id) : null);
   const teamIds = match?.providerTeamIds?.pitchapi || {};
-  if (providerId == null || String(providerId).trim() === '' ||
-      teamIds.home == null || teamIds.away == null ||
-      String(teamIds.home).trim() === '' || String(teamIds.away).trim() === '') return null;
+  if (providerId == null || String(providerId).trim() === '') {
+    pitchApiShotXgDiagnostics.missingMatchIdChecks += 1;
+    trackMissingShotXgIdentity(match?.id || 'unknown');
+    pitchApiShotXgDiagnostics.lastStatus = 'missing_match_id';
+    return null;
+  }
+  if (teamIds.home == null || teamIds.away == null ||
+      String(teamIds.home).trim() === '' || String(teamIds.away).trim() === '') {
+    pitchApiShotXgDiagnostics.missingTeamIdChecks += 1;
+    trackMissingShotXgIdentity(match?.id || providerId);
+    pitchApiShotXgDiagnostics.lastStatus = 'missing_team_ids';
+    return null;
+  }
   const key = String(providerId);
   const cached = pitchApiShotXgCache.get(key);
   const nowMs = Date.now();
   // This is shadow-only research data, so use a long TTL to protect the
   // user's daily PitchAPI quota while live matches are analyzed repeatedly.
   if (cached && nowMs - cached.at < (cached.data ? 15 * 60 * 1000 : 10 * 60 * 1000)) {
+    pitchApiShotXgDiagnostics.lastStatus = cached.data ? 'cache_hit' : 'cached_empty';
     return cached.data;
   }
+  pitchApiShotXgDiagnostics.attempts += 1;
+  pitchApiShotXgDiagnostics.lastAttemptAt = now();
   try {
     const payload = await pitchGet('/matches/' + enc(key) + '/shots');
     const data = aggregatePitchShotXg(payload, teamIds.home, teamIds.away, now());
     pitchApiShotXgCache.set(key, { at: Date.now(), data });
+    if (data) {
+      pitchApiShotXgDiagnostics.successes += 1;
+      pitchApiShotXgDiagnostics.lastSuccessAt = now();
+      pitchApiShotXgDiagnostics.lastStatus = 'ok';
+    } else {
+      pitchApiShotXgDiagnostics.emptyResponses += 1;
+      pitchApiShotXgDiagnostics.lastStatus = 'empty_response';
+    }
     return data;
   } catch (error) {
     pitchApiShotXgCache.set(key, { at: Date.now(), data: null });
+    pitchApiShotXgDiagnostics.errors += 1;
+    pitchApiShotXgDiagnostics.lastStatus = error.status ? 'http_' + error.status : 'network_error';
     console.warn('PitchAPI şut xG verisi alınamadı:', key,
       error.status || 'network_error', error.message);
     return null;
@@ -5551,6 +5587,12 @@ app.get('/health', (req, res) => {
     pitchapi_daily_rate_ceiling_estimate: 12343,
     pitchapi_live_requests_per_minute: LIVE_REQUESTS_PER_MINUTE,
     pitchapi_request_gap_ms: REQUEST_GAP_MS,
+    pitchapi_shot_xg: {
+      ...pitchApiShotXgDiagnostics,
+      missingIdentityMatchIds: undefined,
+      missingIdentityMatchesTracked: pitchApiShotXgDiagnostics.missingIdentityMatchIds.size,
+      missingIdentityTrackingLimit: MAX_TRACKED_MISSING_SHOT_XG_IDENTITIES
+    },
     providers: {
       pitchapi: API_KEY ? 'configured' : 'missing_key',
       goal_api: providerStatus.goal,
