@@ -13,7 +13,7 @@ const CONTEXT_SIGNALS = [
   'bigChanceRate', 'cornerRate', 'shotAccuracy', 'xgPerShot', 'ownRedCards', 'opponentRedCards',
   'ownYellowCards', 'opponentYellowCards', 'scoreDiff', 'scoreTotal',
   'elapsedRatio', 'remainingMinutes', 'historicalProbability',
-  'historicalAvailable', 'momentumAdjustment'
+  'historicalAvailable', 'historicalSampleStrength', 'momentumAdjustment'
 ];
 const FEATURE_NAMES = [
   ...CORE_SIGNALS,
@@ -66,7 +66,7 @@ function buildFeatureVector(row) {
   const scoreParts = String(row.score || '').match(/^(\d+)\s*[-:]\s*(\d+)$/);
   const homeScore = scoreParts ? Number(scoreParts[1]) : null;
   const awayScore = scoreParts ? Number(scoreParts[2]) : null;
-  const elapsedDenominator = half === 1 ? 47 : 47;
+  const elapsedDenominator = half === 3 ? 92 : 47;
   const own = key => numberOrNull(metrics[key + (side === 'away' ? 'Away' : 'Home')]);
   const opponent = key => numberOrNull(metrics[key + (side === 'home' ? 'Away' : 'Home')]);
   const total = key => metricFor(metrics, key, 'total');
@@ -95,6 +95,9 @@ function buildFeatureVector(row) {
     : side === 'home' ? home - away
       : side === 'away' ? away - home : Math.abs(home - away);
   const historical = numberOrNull(model.historicalProbability);
+  const historicalSamples = numberOrNull(model.historicalSampleCount);
+  const historicalSampleStrength = historicalSamples == null ? 0
+    : Math.min(1, Math.log1p(Math.max(0, historicalSamples)) / Math.log(1001));
   const momentum = numberOrNull(model.momentumAdjustment);
   const raw = [
     rate(pick('xg'), elapsed),
@@ -115,6 +118,7 @@ function buildFeatureVector(row) {
     remaining,
     historical == null ? null : historical / 100,
     historical == null ? 0 : 1,
+    historicalSampleStrength,
     momentum
   ];
   const values = raw.slice(0, CORE_SIGNALS.length);
@@ -283,7 +287,7 @@ function evaluateChronologicalEnsemble(history, options = {}) {
     const groupFor = name => {
       const key = name.replace(/Missing$/, '');
       if (CORE_SIGNALS.includes(key)) return 'six_live_factors';
-      if (['historicalProbability', 'historicalAvailable'].includes(key)) return 'historical_next_goal';
+      if (['historicalProbability', 'historicalAvailable', 'historicalSampleStrength'].includes(key)) return 'historical_next_goal';
       if (key === 'momentumAdjustment') return 'recent_momentum';
       if (['bigChanceRate', 'cornerRate', 'ownRedCards', 'opponentRedCards',
         'ownYellowCards', 'opponentYellowCards'].includes(key)) return 'goal_threat_conditions';
