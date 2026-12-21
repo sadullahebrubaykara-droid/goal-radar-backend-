@@ -285,7 +285,8 @@ function evaluateChronologicalEnsemble(history, options = {}) {
       Number(item.row.modelFeatures.historicalProbability) / 100
     ), historicalRows.map(item => item.row.outcome ? 1 : 0));
     const groupFor = name => {
-      const key = name.replace(/Missing$/, '');
+      if (name.endsWith('Missing')) return 'data_coverage';
+      const key = name;
       if (CORE_SIGNALS.includes(key)) return 'six_live_factors';
       if (['historicalProbability', 'historicalAvailable', 'historicalSampleStrength'].includes(key)) return 'historical_next_goal';
       if (key === 'momentumAdjustment') return 'recent_momentum';
