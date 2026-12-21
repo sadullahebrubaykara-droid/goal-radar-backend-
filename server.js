@@ -7,6 +7,7 @@ const cors = require('cors');
 const crypto = require('crypto');
 const { estimateHistoricalGoalProbability, estimateHistoricalIntervalGoalProbability } = require('./historical-baseline');
 const { resolveClockTimestamp, applyEstimatedClock, unwrapLiveSnapshot, extractClock } = require('./live-clock');
+const { aggregatePitchShotXg } = require('./pitchapi-shots');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
@@ -77,6 +78,7 @@ const halfTimeStats = new Map();
 const lastPeriod = new Map();
 const sportApiStatsCache = new Map();
 const pitchApiStatsCache = new Map();
+const pitchApiShotXgCache = new Map();
 const pitchLiveStreams = new Map();
 const pitchLiveSnapshots = new Map();
 const goalApiStatsCache = new Map();
@@ -3044,7 +3046,9 @@ function saveSnapshot(m, predictionType, pred, baseline = null, stats = null) {
     goalsSoFar: goals,
     predictionPhase: Number(goals) > 0 ? 'post_goal' : 'pre_goal',
     modelFeatures: (() => {
-      if (!stats || typeof stats !== 'object') return null;
+      // Preserve shadow-only shot xG even when the regular stats provider
+      // has not returned a usable team-stat object yet.
+      const sourceStats = stats && typeof stats === 'object' ? stats : {};
       const featureKeys = [
         'xg', 'xgHome', 'xgAway',
         'shotsOnTarget', 'shotsOnTargetHome', 'shotsOnTargetAway',
@@ -3068,7 +3072,7 @@ function saveSnapshot(m, predictionType, pred, baseline = null, stats = null) {
         return Number.isFinite(parsed) ? parsed : null;
       };
       for (const key of featureKeys) {
-        const number = strictNumber(stats[key]);
+        const number = strictNumber(sourceStats[key]);
         if (number != null) metrics[key] = number;
       }
       const historical = strictNumber(pred.historicalBaseline?.probability);
@@ -3078,6 +3082,13 @@ function saveSnapshot(m, predictionType, pred, baseline = null, stats = null) {
       return {
         schemaVersion: 1,
         metrics,
+        shadow: (() => {
+          const shotXg = pitchApiShotXgCache.get(String(
+            m.providerMatchIds?.pitchapi ||
+            (m.provider === 'pitchapi' ? (m.providerMatchId || m.id) : '')
+          ))?.data;
+          return shotXg ? { shotXg } : {};
+        })(),
         context: {
           half,
           elapsedMinute: half === 2
@@ -3715,6 +3726,18 @@ async function analyze(m, live) {
     total: unavailable(reason), home: unavailable(reason), away: unavailable(reason)
   });
   const currentMatchStats = summarizeMatchStats(sources, m);
+  // Shot-level xG is captured for shadow research only. It is deliberately
+  // not merged into currentMatchStats or any live probability calculation.
+  // Shadow shot data is useful whenever either team's xG split is absent.
+  // A combined match xG must not suppress the per-team shot breakdown.
+  const hasTeamXg = currentMatchStats.xgHome != null &&
+    currentMatchStats.xgAway != null;
+  if (!hasTeamXg && !m.backupOnly && pitchApiProviderId) {
+    await fetchPitchApiShotXg({
+      ...m,
+      providerMatchIds: { ...(m.providerMatchIds || {}), pitchapi: String(pitchApiProviderId) }
+    });
+  }
   // Backup-only fixtures have no verified PitchAPI clock. Publish their
   // real statistics for the match card, then exit before any prediction,
   // notification, calibration, halftime, or snapshot side effects.
@@ -4229,6 +4252,34 @@ async function fetchPitchApiStats(match) {
       error.status || 'network_error', error.message);
     // Never feed an old cached statistics payload into a fresh prediction after a provider error.
     // Missing current stats must make the market unavailable rather than silently reuse stale values.
+    return null;
+  }
+}
+
+async function fetchPitchApiShotXg(match) {
+  const providerId = match?.providerMatchIds?.pitchapi ||
+    (match?.provider === 'pitchapi' ? (match.providerMatchId || match.id) : null);
+  const teamIds = match?.providerTeamIds?.pitchapi || {};
+  if (providerId == null || String(providerId).trim() === '' ||
+      teamIds.home == null || teamIds.away == null ||
+      String(teamIds.home).trim() === '' || String(teamIds.away).trim() === '') return null;
+  const key = String(providerId);
+  const cached = pitchApiShotXgCache.get(key);
+  const nowMs = Date.now();
+  // This is shadow-only research data, so use a long TTL to protect the
+  // user's daily PitchAPI quota while live matches are analyzed repeatedly.
+  if (cached && nowMs - cached.at < (cached.data ? 15 * 60 * 1000 : 10 * 60 * 1000)) {
+    return cached.data;
+  }
+  try {
+    const payload = await pitchGet('/matches/' + enc(key) + '/shots');
+    const data = aggregatePitchShotXg(payload, teamIds.home, teamIds.away, now());
+    pitchApiShotXgCache.set(key, { at: Date.now(), data });
+    return data;
+  } catch (error) {
+    pitchApiShotXgCache.set(key, { at: Date.now(), data: null });
+    console.warn('PitchAPI şut xG verisi alınamadı:', key,
+      error.status || 'network_error', error.message);
     return null;
   }
 }
