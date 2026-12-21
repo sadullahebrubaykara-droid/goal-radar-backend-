@@ -925,6 +925,10 @@ test('geçersiz skor toplam gol sayısı olarak kabul edilmez', () => {
   assert.equal(totalGoals({ homeScore: '2', awayScore: 1 }), 3);
   assert.equal(totalGoals({ homeScore: 1.5, awayScore: 1 }), null);
   assert.equal(totalGoals({ homeScore: 2, awayScore: '0.5' }), null);
+  assert.equal(totalGoals({ homeScore: Number.MAX_SAFE_INTEGER, awayScore: 1 }), null);
+  assert.equal(totalGoals({ homeScore: '9007199254740992', awayScore: 0 }), null);
+  assert.equal(totalGoals({ homeScore: true, awayScore: 0 }), null);
+  assert.equal(totalGoals({ homeScore: -1, awayScore: 0 }), null);
 });
 
 test('maçın kalanına ait tahmin istatistik yoksa kullanılamaz olarak döner', () => {
