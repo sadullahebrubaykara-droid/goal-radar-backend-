@@ -514,6 +514,10 @@ function evaluateChronologicalEnsemble(history, options = {}) {
       liveRows.map(item => liveModelProbabilityForRow(item.row) / 100),
       liveRows.map(item => item.row.outcome ? 1 : 0)
     );
+    const learnedOnLiveSample = scoreProbabilities(
+      liveRows.map(item => model.predict(item.vector)),
+      liveRows.map(item => item.row.outcome ? 1 : 0)
+    );
     const historicalRows = test.filter(item =>
       numberOrNull(item.row.modelFeatures.historicalProbability) != null
     );
@@ -573,6 +577,8 @@ function evaluateChronologicalEnsemble(history, options = {}) {
           ? item.row.resolvedAt : latest, train[0].row.resolvedAt),
       testFrom: test[0].row.createdAt,
       liveModel: live,
+      learnedOnLiveSample,
+      liveComparisonMatches: liveRows.length,
       historicalReference: historical,
       liveOnHistoricalSample,
       learnedOnHistoricalSample,
@@ -594,8 +600,12 @@ function evaluateChronologicalEnsemble(history, options = {}) {
         learnedOnHistoricalSample.brier < historical.brier
       ),
       learnedSignals: learned,
-      learnedBeatsLiveBrier: Boolean(live && learned.brier < live.brier),
-      learnedBeatsLiveLogLoss: Boolean(live && learned.logLoss < live.logLoss),
+      learnedBeatsLiveBrier: Boolean(
+        live && learnedOnLiveSample && learnedOnLiveSample.brier < live.brier
+      ),
+      learnedBeatsLiveLogLoss: Boolean(
+        live && learnedOnLiveSample && learnedOnLiveSample.logLoss < live.logLoss
+      ),
       relativeSignalShares,
       ablationImpact,
       leadingSignals: model.coefficients.slice(0, 8)
