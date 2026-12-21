@@ -4526,7 +4526,8 @@ function mergeBackupMatch(raw, provider) {
     const canonical = resultHistory.find(row => row.matchId === completedMatch.matchId) || completedMatch;
     const incomingGoals = totalGoals(normalized);
     const canonicalGoals = totalGoals(canonical);
-    if (incomingGoals != null && canonicalGoals != null && incomingGoals !== canonicalGoals) {
+    if (isFinalResultStatus(normalized.status) &&
+        incomingGoals != null && canonicalGoals != null && incomingGoals !== canonicalGoals) {
       const statistics = canonical.statistics && typeof canonical.statistics === 'object'
         ? { ...canonical.statistics }
         : {};
