@@ -3829,6 +3829,17 @@ function hasSufficientPitchStats(data, match = null, half = 0) {
   return true;
 }
 
+function parseStatsTimestamp(raw) {
+  if (raw == null || raw === '') return null;
+  const numeric = typeof raw === 'number' || /^\\d+(?:\\.\\d+)?$/.test(String(raw).trim())
+    ? Number(raw)
+    : NaN;
+  const parsed = Number.isFinite(numeric) && numeric > 0
+    ? new Date(numeric < 1e12 ? numeric * 1000 : numeric).getTime()
+    : Date.parse(String(raw));
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 function extractProviderStatsTimestamp(source) {
   if (!source || typeof source !== 'object') return undefined;
   const containers = [
@@ -3853,13 +3864,7 @@ function extractProviderStatsTimestamp(source) {
     for (const container of containers) {
       for (const key of keys) {
         if (!Object.prototype.hasOwnProperty.call(container, key)) continue;
-        const raw = container[key];
-        if (raw == null || raw === '') return null;
-        const numeric = Number(raw);
-        const parsed = Number.isFinite(numeric) && numeric > 0
-          ? new Date(numeric < 1e12 ? numeric * 1000 : numeric).getTime()
-          : Date.parse(String(raw));
-        return Number.isFinite(parsed) ? parsed : null;
+        return parseStatsTimestamp(container[key]);
       }
     }
   }
@@ -3890,7 +3895,7 @@ function orderPrimaryStatsSourcesByFreshness(sources) {
   const timestampFor = source => {
     if (!source || typeof source !== 'object') return null;
     const timestamp = source.providerUpdatedAt != null
-      ? (Date.parse(String(source.providerUpdatedAt)) || null)
+      ? parseStatsTimestamp(source.providerUpdatedAt)
       : extractProviderStatsTimestamp(source);
     return Number.isFinite(timestamp) ? timestamp : null;
   };
@@ -3921,7 +3926,7 @@ function freshStatsSources(sources, currentTime = Date.now()) {
     }
 
     const timestamp = source.providerUpdatedAt != null
-      ? (Date.parse(String(source.providerUpdatedAt)) || null)
+      ? parseStatsTimestamp(source.providerUpdatedAt)
       : extractProviderStatsTimestamp(source);
     if (timestamp === undefined) return true;
     // If a provider publishes its own stats timestamp, require it to be recent.
