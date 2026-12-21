@@ -3985,3 +3985,55 @@ test('performans raporu maç bazlı başarıyı pazar sayısından bağımsız h
   assert.equal(summary.byMarket.first_half_total.count, 2);
   assert.equal(summary.byMarket.first_half_away.count, 2);
 });
+
+test('yedi pazarın tamamında nokta-zamanlı özellikler eksik ve sıfır değerleri ayırarak yakalanır', () => {
+  resetHistory();
+  const id = 'feature-capture-all-markets';
+  const m = match(id, 1, 0, 62);
+  const stats = {
+    xg: 0.9, xgHome: 0.6, xgAway: 0.3,
+    shots: 12, shotsHome: 8, shotsAway: 4,
+    shotsOnTarget: 5, shotsOnTargetHome: 4, shotsOnTargetAway: 1,
+    dangerousAttacks: 31, dangerousAttacksHome: 20, dangerousAttacksAway: 11,
+    attacks: 74, attacksHome: 43, attacksAway: 31,
+    possession: 55, possessionHome: 55, possessionAway: 45,
+    bigChances: 2, bigChancesHome: 2, bigChancesAway: 0,
+    corners: 6, cornersHome: 4, cornersAway: 2,
+    redCards: 0, redCardsHome: 0, redCardsAway: 0,
+    yellowCards: 3, yellowCardsHome: 1, yellowCardsAway: 2,
+    saves: 2, savesHome: 1, savesAway: 1,
+    fouls: 18, foulsHome: 9, foulsAway: 9,
+    xgUnusedBlank: ' '
+  };
+  const markets = [
+    'remaining_match',
+    'first_half_total', 'first_half_home', 'first_half_away',
+    'second_half_total', 'second_half_home', 'second_half_away'
+  ];
+
+  for (const predictionType of markets) {
+    saveSnapshot(m, predictionType, {
+      available: true,
+      olur: 61,
+      raw: 0.58,
+      momentumAdjustment: 0.04,
+      historicalBaseline: { available: true, probability: 57, distinctMatchCount: 24 }
+    }, predictionType.startsWith('first_half') ? 0 : 1, stats);
+  }
+
+  const rows = predictionHistory.filter(row => row.matchId === id);
+  assert.equal(rows.length, markets.length);
+  for (const row of rows) {
+    assert.equal(row.modelFeatures.schemaVersion, 1, row.predictionType);
+    assert.equal(row.modelFeatures.liveModelProbability, 61, row.predictionType);
+    assert.equal(row.modelFeatures.rawModelProbability, 58, row.predictionType);
+    assert.equal(row.modelFeatures.historicalProbability, 57, row.predictionType);
+    assert.equal(row.modelFeatures.historicalSampleCount, 24, row.predictionType);
+    assert.equal(row.modelFeatures.metrics.xg, 0.9, row.predictionType);
+    assert.equal(row.modelFeatures.metrics.xgHome, 0.6, row.predictionType);
+    assert.equal(row.modelFeatures.metrics.xgAway, 0.3, row.predictionType);
+    assert.equal(row.modelFeatures.metrics.redCardsHome, 0, row.predictionType);
+    assert.equal(Object.hasOwn(row.modelFeatures.metrics, 'xgUnusedBlank'), false);
+    assert.equal(row.modelFeatures.context.predictionType, row.predictionType);
+  }
+});
