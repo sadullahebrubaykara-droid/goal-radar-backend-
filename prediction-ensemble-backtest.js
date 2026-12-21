@@ -13,7 +13,8 @@ const CONTEXT_SIGNALS = [
   'bigChanceRate', 'cornerRate', 'shotAccuracy', 'xgPerShot', 'ownRedCards', 'opponentRedCards',
   'ownYellowCards', 'opponentYellowCards', 'scoreDiff', 'scoreTotal',
   'elapsedRatio', 'remainingMinutes', 'historicalProbability',
-  'historicalAvailable', 'historicalSampleStrength', 'momentumAdjustment'
+  'historicalAvailable', 'historicalSampleStrength', 'momentumAdjustment',
+  'ownSavesRate', 'opponentSavesRate', 'ownFoulsRate', 'opponentFoulsRate'
 ];
 const FEATURE_NAMES = [
   ...CORE_SIGNALS,
@@ -121,7 +122,11 @@ function buildFeatureVector(row) {
     historical == null ? null : historical / 100,
     historical == null ? 0 : 1,
     historicalSampleStrength,
-    momentum
+    momentum,
+    rate(pick('saves'), elapsed),
+    rate(side === 'total' ? null : opponent('saves'), elapsed),
+    rate(pick('fouls'), elapsed),
+    rate(side === 'total' ? null : opponent('fouls'), elapsed)
   ];
   const values = raw.slice(0, CORE_SIGNALS.length);
   const missing = values.map(value => value == null ? 1 : 0);
@@ -293,7 +298,8 @@ function evaluateChronologicalEnsemble(history, options = {}) {
       if (['historicalProbability', 'historicalAvailable', 'historicalSampleStrength'].includes(key)) return 'historical_next_goal';
       if (key === 'momentumAdjustment') return 'recent_momentum';
       if (['bigChanceRate', 'cornerRate', 'ownRedCards', 'opponentRedCards',
-        'ownYellowCards', 'opponentYellowCards'].includes(key)) return 'goal_threat_conditions';
+        'ownYellowCards', 'opponentYellowCards', 'ownSavesRate', 'opponentSavesRate',
+        'ownFoulsRate', 'opponentFoulsRate'].includes(key)) return 'goal_threat_conditions';
       return 'match_state_and_time';
     };
     const groupMagnitudes = new Map();
