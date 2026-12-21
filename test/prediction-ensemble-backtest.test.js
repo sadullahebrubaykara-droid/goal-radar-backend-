@@ -394,7 +394,8 @@ test('fixed-minute diagnostics select one latest eligible forecast per match wit
   const rows = [
     { ...base, id: 'early', minute: 14, probability: 20,
       createdAt: '2026-01-01T00:14:00.000Z' },
-    { ...base, id: 'near', minute: 15, probability: 70,
+    { ...base, id: 'near', minute: 15, probability: 40,
+      modelFeatures: { liveModelProbability: 70 },
       createdAt: '2026-01-01T00:15:00.000Z' },
     { ...base, id: 'future', minute: 16, probability: 99,
       createdAt: '2026-01-01T00:16:00.000Z' }
