@@ -1605,6 +1605,31 @@ test('kırmızı kart olayları sıralı olmasa da gelecek dakika tahmini etkile
   assert.equal(actual.away.olur, expected.away.olur);
 });
 
+test('kırmızı kart istatistiği ile aynı olay kaydı iki kez sayılmaz', () => {
+  const { predictHalfMarkets } = require('../server');
+  const stats = {
+    xg: 1.4, xgHome: 0.8, xgAway: 0.6,
+    shotsOnTargetHome: 4, shotsOnTargetAway: 3,
+    shotsHome: 8, shotsAway: 7,
+    dangerousAttacksHome: 25, dangerousAttacksAway: 22,
+    attacksHome: 50, attacksAway: 48,
+    possessionHome: 52, possessionAway: 48
+  };
+  const eventOnly = match('red-card-event-only', 0, 1, 35);
+  eventOnly.events = [
+    { type: 'Card', detail: 'Red Card', minute: 18, team: { name: 'Home FC' } }
+  ];
+  const statAndEvent = match('red-card-stat-and-event', 0, 1, 35);
+  statAndEvent.events = eventOnly.events;
+  const eventResult = predictHalfMarkets(stats, eventOnly, 1);
+  const combinedResult = predictHalfMarkets({
+    ...stats, redCardsHome: 1, redCardsAway: 0
+  }, statAndEvent, 1);
+
+  assert.equal(combinedResult.home.olur, eventResult.home.olur);
+  assert.equal(combinedResult.away.olur, eventResult.away.olur);
+});
+
 test('istatistik ayrıştırıcı genel anahtar yerine geçerli sağlayıcı etiketini bulur', () => {
   const { summarizeMatchStats } = require('../server');
   const m = match('provider-label-fallback');
