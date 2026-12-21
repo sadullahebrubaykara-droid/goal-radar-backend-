@@ -198,8 +198,9 @@ test('chronological backtest separates matches and never changes live output', (
   assert.equal(result.deploymentEligible, false);
   assert.equal(market.available, true);
   assert.equal(market.sampleMatches, 240);
-  assert.equal(market.trainMatches + market.testMatches, 240);
+  assert.equal(market.trainMatches + market.testMatches + market.purgedTrainMatches, 240);
   assert.ok(Date.parse(market.testFrom) > Date.parse(market.trainThrough));
+  assert.ok(Date.parse(market.testFrom) > Date.parse(market.trainingOutcomeKnownThrough));
   assert.equal(market.learnedSignals.count, market.testMatches);
   assert.ok(market.leadingSignals.some(item => item.signal === 'xgRate'));
   assert.ok(market.relativeSignalShares.some(item => item.group === 'six_live_factors'));
@@ -212,6 +213,26 @@ test('chronological backtest separates matches and never changes live output', (
   const shareTotal = market.relativeSignalShares.reduce((sum, item) =>
     sum + item.positiveBrierImpactSharePercent, 0);
   assert.ok(shareTotal >= 0 && shareTotal <= 100.1);
+});
+
+test('training rows are purged when their outcomes were not known at test start', () => {
+  const rows = Array.from({ length: 180 }, (_, index) => trainingRow(index));
+  const cutoffIndex = Math.floor(rows.length * 0.7);
+  const testStart = Date.parse(rows[cutoffIndex].createdAt);
+  // This early forecast resolves after the first held-out forecast exists.
+  rows[0] = {
+    ...rows[0],
+    resolvedAt: new Date(testStart + 3600000).toISOString()
+  };
+  const result = evaluateChronologicalEnsemble(rows, {
+    marketTypes: ['first_half_home'],
+    minimumTrainMatches: 30,
+    minimumTestMatches: 15
+  });
+  const market = result.byMarket.first_half_home;
+  assert.equal(market.available, true);
+  assert.equal(market.purgedTrainMatches, 1);
+  assert.ok(Date.parse(market.trainingOutcomeKnownThrough) < Date.parse(market.testFrom));
 });
 
 test('insufficient historical matches abstain instead of publishing coefficients', () => {
