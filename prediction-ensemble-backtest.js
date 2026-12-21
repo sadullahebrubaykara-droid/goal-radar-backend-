@@ -179,10 +179,12 @@ function evaluateLiveDecisionPoints(history, options = {}) {
     for (const targetMinute of marketPoints) {
       const selected = new Map();
       for (const row of Array.isArray(history) ? history : []) {
+        const liveProbability = row?.modelFeatures?.liveModelProbability ??
+          row?.probability;
         if (row?.predictionType !== marketType || row.resolved !== true ||
             typeof row.outcome !== 'boolean' || row.matchId == null ||
-            !Number.isFinite(Number(row.probability)) ||
-            Number(row.probability) < 0 || Number(row.probability) > 100) continue;
+            !Number.isFinite(Number(liveProbability)) ||
+            Number(liveProbability) < 0 || Number(liveProbability) > 100) continue;
         const minute = Number(row.minute);
         const addedMinute = Number(row.addedMinute ?? 0);
         const effectiveMinute = minute + addedMinute;
@@ -202,7 +204,7 @@ function evaluateLiveDecisionPoints(history, options = {}) {
       }
       const rows = [...selected.values()];
       const metrics = rows.length >= minimumMatches
-        ? scoreProbabilities(rows.map(item => Number(item.row.probability) / 100),
+        ? scoreProbabilities(rows.map(item => Number(item.row.modelFeatures?.liveModelProbability ?? item.row.probability) / 100),
           rows.map(item => item.row.outcome ? 1 : 0))
         : null;
       byMarket[marketType][String(targetMinute)] = {
