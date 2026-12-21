@@ -244,7 +244,7 @@ function evaluateLiveDecisionPoints(history, options = {}) {
           for (const row of Array.isArray(history) ? history : []) {
             const liveProbability = liveModelProbabilityForRow(row);
             if (row?.predictionType !== marketType ||
-                row.predictionPhase !== phase ||
+                (row.predictionPhase || (Number(row.goalsSoFar || 0) > 0 ? 'post_goal' : 'pre_goal')) !== phase ||
                 row.resolved !== true || typeof row.outcome !== 'boolean' ||
                 row.matchId == null || liveProbability == null ||
                 liveProbability < 0 || liveProbability > 100) continue;
