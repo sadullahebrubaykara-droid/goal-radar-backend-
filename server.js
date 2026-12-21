@@ -314,6 +314,11 @@ function persistSnapshot(row) {
   });
 }
 
+function isExtraTimeFinalStatus(status) {
+  const normalized = String(status || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  return ['aet', 'afterextratime', 'afterpenalties'].includes(normalized);
+}
+
 function isFinalResultStatus(status) {
   const normalized = String(status || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   return ['finished', 'ft', 'fulltime', 'aet', 'afterextratime', 'afterpenalties'].includes(normalized);
@@ -3259,7 +3264,7 @@ function finishMatch(m) {
     resolvePredictions(m.id, 'remaining_match', goals);
     const ht = halfTimeScores.get(m.id);
     if (ht) resolveHalfTimePredictions(m.id, m.homeScore, m.awayScore, ht, {
-      includeSecondHalf: !['aet', 'after_extra_time'].includes(norm(m.status))
+      includeSecondHalf: !isExtraTimeFinalStatus(m.status)
     });
   }
 
