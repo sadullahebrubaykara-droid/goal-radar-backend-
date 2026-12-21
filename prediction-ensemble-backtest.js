@@ -385,7 +385,9 @@ function scoreProbabilities(probabilities, labels) {
   const specificity = actualNegativeCount ? trueNegative / actualNegativeCount : null;
   const balancedAccuracy = sensitivity == null || specificity == null
     ? null : (sensitivity + specificity) / 2;
-  const thresholdDiagnostics = [0.3, 0.4, 0.5, 0.6, 0.7].map(threshold => {
+  // Include conservative thresholds so away-market false positives can be
+  // inspected without changing the live model's fixed 50% decision threshold.
+  const thresholdDiagnostics = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95].map(threshold => {
     let tp = 0, fp = 0, fn = 0, tn = 0;
     for (let index = 0; index < probabilities.length; index += 1) {
       const predicted = probabilities[index] >= threshold;
