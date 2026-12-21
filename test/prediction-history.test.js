@@ -2415,7 +2415,7 @@ test('snapshot kaydı eksik veya geçersiz maç dakikasını sıfır olarak uydu
   const invalidClockMatches = [
     { id: 'null-minute', minute: null },
     { id: 'blank-minute', minute: '' },
-    { id: 'missing-minute' },
+    { id: 'missing-minute', minute: undefined },
     { id: 'negative-minute', minute: -1 },
     { id: 'invalid-added-minute', minute: 35, addedMinute: ' ' }
   ];
