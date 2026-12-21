@@ -3293,10 +3293,29 @@ function finishMatch(m) {
     awayScore: m.awayScore,
     status: m.status,
     // Lig bilgisi JSONB içinde saklanır; geçmiş model örnekleri ligden ayrıştırılabilir.
-    statistics: finalStatistics ? {
-      ...finalStatistics,
-      _modelMeta: { league: m.league || '', capturedAt: now() }
-    } : null,
+    statistics: {
+      ...(finalStatistics && typeof finalStatistics === 'object' ? finalStatistics : {}),
+      _modelMeta: { league: m.league || '', capturedAt: now() },
+      // Keep provider identity and kickoff context with the canonical result.
+      // This enables later cross-provider duplicate audits without guessing
+      // from team names or changing the primary match_id key.
+      _fixtureIdentity: {
+        kickoff: m.kickoff || null,
+        country: m.country || '',
+        season: m.season == null ? null : String(m.season),
+        provider: m.provider || null,
+        providerMatchId: m.providerMatchId || String(m.id),
+        providerMatchIds: m.providerMatchIds && typeof m.providerMatchIds === 'object'
+          ? { ...m.providerMatchIds }
+          : {},
+        providerLeagueIds: m.providerLeagueIds && typeof m.providerLeagueIds === 'object'
+          ? { ...m.providerLeagueIds }
+          : {},
+        providerTeamIds: m.providerTeamIds && typeof m.providerTeamIds === 'object'
+          ? JSON.parse(JSON.stringify(m.providerTeamIds))
+          : {}
+      }
+    },
     events: normalizeMatchEvents(m.events, m),
     finishedAt: now()
   };
