@@ -4317,7 +4317,11 @@ async function fetchPitchApiShotXg(match) {
     const shots = periods.flatMap(period =>
       Array.isArray(period?.shots) ? period.shots : []
     );
+    const responseMatchId = payloadData?.match_id ?? payloadData?.matchId ?? null;
     const shotShape = {
+      responseMatchIdPresent: responseMatchId != null,
+      responseMatchIdMatchesRequest: responseMatchId == null
+        ? null : String(responseMatchId) === String(key),
       topLevelKeys: payload && typeof payload === 'object' ? Object.keys(payload).slice(0, 20) : [],
       dataType: Array.isArray(payloadData) ? 'array' : typeof payloadData,
       dataKeys: payloadData && typeof payloadData === 'object' && !Array.isArray(payloadData)
