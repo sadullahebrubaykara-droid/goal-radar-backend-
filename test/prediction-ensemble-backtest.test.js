@@ -74,6 +74,36 @@ test('group ablation reports held-out impact without treating coefficients as fi
   assert.ok(shares.reduce((sum, item) => sum + item.positiveBrierImpactSharePercent, 0) <= 100.1);
 });
 
+test('missing contextual statistics are distinguished from genuine zero values', () => {
+  const row = trainingRow(4, {
+    modelFeatures: {
+      schemaVersion: 1,
+      metrics: {
+        xgHome: 0, shotsOnTargetHome: 0, shotsHome: 0,
+        dangerousAttacksHome: 0, attacksHome: 0, possessionHome: 50,
+        bigChancesHome: null, cornersHome: 0,
+        savesHome: null, savesAway: 0, foulsHome: null, foulsAway: 0
+      },
+      liveModelProbability: 50,
+      historicalProbability: null,
+      momentumAdjustment: null
+    }
+  });
+  const vector = buildFeatureVector(row);
+  const names = require('../prediction-ensemble-backtest').FEATURE_NAMES;
+  const value = name => vector[names.indexOf(name)];
+  assert.equal(value('cornerRate'), 0);
+  assert.equal(value('cornerRateMissing'), 0);
+  assert.equal(value('bigChanceRate'), 0);
+  assert.equal(value('bigChanceRateMissing'), 1);
+  assert.equal(value('ownSavesRateMissing'), 1);
+  assert.equal(value('opponentSavesRateMissing'), 0);
+  assert.equal(value('ownFoulsRateMissing'), 1);
+  assert.equal(value('opponentFoulsRateMissing'), 0);
+  assert.equal(value('historicalProbabilityMissing'), 1);
+  assert.equal(value('momentumAdjustmentMissing'), 1);
+});
+
 test('opponent saves and fouls are retained as separate defensive-context features', () => {
   const row = trainingRow(0, {
     modelFeatures: {
