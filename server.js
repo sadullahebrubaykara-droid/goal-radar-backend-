@@ -6479,6 +6479,7 @@ module.exports = {
   leagueStrengthTotalAdjustment,
   leagueStrengthShareAdjustment,
   calibratePrediction,
+  isValidProbabilityPercent,
   performanceSummary,
   calibrationSummary,
   summarizeMatchStats,
