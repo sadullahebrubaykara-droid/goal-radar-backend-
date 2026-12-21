@@ -3645,6 +3645,42 @@ test('finishMatch only resolves 90-minute remaining forecasts from 90-minute fin
 });
 
 
+test('finishMatch AET only resolves first-half markets and leaves 90-minute markets unknown', () => {
+  const { finishMatch, predictionHistory, resultHistory, halfTimeScores } = require('../server');
+  const id = 'finish-aet-90-minute-markets';
+  const originalResults = [...resultHistory];
+  const originalLength = predictionHistory.length;
+  const originalHalfTime = halfTimeScores.get(id);
+  try {
+    halfTimeScores.set(id, { home: 1, away: 0, total: 1 });
+    for (const predictionType of [
+      'remaining_match', 'first_half_total', 'first_half_home', 'first_half_away',
+      'second_half_total', 'second_half_home', 'second_half_away'
+    ]) {
+      predictionHistory.push({
+        id: id + ':' + predictionType, matchId: id, predictionType,
+        goalsSoFar: 0, probability: 60, outcome: null, resolved: false
+      });
+    }
+    finishMatch({
+      id, home: 'Ev', away: 'Dep', homeScore: 3, awayScore: 2, status: 'AET'
+    });
+    for (const predictionType of ['first_half_total', 'first_half_home', 'first_half_away']) {
+      assert.equal(predictionHistory.find(row => row.id === id + ':' + predictionType).resolved, true, predictionType);
+    }
+    for (const predictionType of ['remaining_match', 'second_half_total', 'second_half_home', 'second_half_away']) {
+      const row = predictionHistory.find(item => item.id === id + ':' + predictionType);
+      assert.equal(row.resolved, false, predictionType);
+      assert.equal(row.outcome, null, predictionType);
+    }
+  } finally {
+    resultHistory.splice(0, resultHistory.length, ...originalResults);
+    predictionHistory.splice(0, predictionHistory.length, ...predictionHistory.slice(originalLength));
+    if (originalHalfTime) halfTimeScores.set(id, originalHalfTime);
+    else halfTimeScores.delete(id);
+  }
+});
+
 test('reconciliation rejects conflicting provider terminal statuses and final scores', () => {
   const { reconcilePredictionsWithResults } = require('../server');
   for (const [id, rows] of [
