@@ -8,6 +8,12 @@ const crypto = require('crypto');
 const { estimateHistoricalGoalProbability, estimateHistoricalIntervalGoalProbability } = require('./historical-baseline');
 const { resolveClockTimestamp, applyEstimatedClock, unwrapLiveSnapshot, extractClock } = require('./live-clock');
 const { aggregatePitchShotXg } = require('./pitchapi-shots');
+const {
+  buildPitchApiPostMatchContext,
+  mergePostMatchShotXg,
+  getPostMatchShotRetryPlan,
+  schedulePostMatchShotRetry
+} = require('./postmatch-pitchapi-shots');
 
 const env = process.env;
 const PORT = Number(env.PORT || 10000);
@@ -4365,6 +4371,127 @@ async function fetchPitchApiShotXg(match) {
   }
 }
 
+
+const POST_MATCH_SHOT_LOOP_MS = 15 * 60 * 1000;
+const POST_MATCH_SHOT_BATCH_SIZE = 2;
+let postMatchShotLoopRunning = false;
+
+function updatePostMatchShotState(result, statePatch) {
+  const statistics = result.statistics && typeof result.statistics === 'object'
+    ? { ...result.statistics } : {};
+  statistics._postMatchShotIngestion = {
+    ...(statistics._postMatchShotIngestion || {}),
+    ...statePatch
+  };
+  result.statistics = statistics;
+}
+
+async function refreshPostMatchShotXg() {
+  if (postMatchShotLoopRunning || !API_KEY || !Array.isArray(resultHistory)) return;
+  postMatchShotLoopRunning = true;
+  try {
+    const currentTime = Date.now();
+    const candidates = resultHistory
+      .filter(result => buildPitchApiPostMatchContext(result))
+      .map(result => ({ result, plan: getPostMatchShotRetryPlan(result, currentTime) }))
+      .filter(item => item.plan?.due)
+      .sort((a, b) => Date.parse(a.result.finishedAt) - Date.parse(b.result.finishedAt))
+      .slice(0, POST_MATCH_SHOT_BATCH_SIZE);
+
+    for (const { result } of candidates) {
+      const previousState = result.statistics?._postMatchShotIngestion || {};
+      const attempts = Math.max(0, Number(previousState.attempts) || 0);
+      const attemptedAt = now();
+      // Persist a short crash-recovery backoff before the network call. The
+      // final outcome below replaces this provisional marker.
+      updatePostMatchShotState(result, {
+        status: 'retry',
+        attempts: attempts + 1,
+        lastAttemptAt: attemptedAt,
+        nextAttemptAt: schedulePostMatchShotRetry({
+          finishedAt: result.finishedAt,
+          attempts,
+          outcome: 'error',
+          nowMs: Date.now()
+        }),
+        lastOutcome: 'in_progress'
+      });
+      await persistResult(result);
+
+      const context = buildPitchApiPostMatchContext(result);
+      const key = context?.providerMatchId;
+      try {
+        const payload = await pitchGet('/matches/' + enc(key) + '/shots');
+        const shotXg = aggregatePitchShotXg(
+          payload,
+          context.providerTeamIds.pitchapi.home,
+          context.providerTeamIds.pitchapi.away,
+          now()
+        );
+        if (!shotXg) {
+          updatePostMatchShotState(result, {
+            status: 'retry',
+            attempts: attempts + 1,
+            lastAttemptAt: attemptedAt,
+            nextAttemptAt: schedulePostMatchShotRetry({
+              finishedAt: result.finishedAt,
+              attempts: attempts + 1,
+              outcome: 'empty',
+              nowMs: Date.now()
+            }),
+            lastOutcome: 'empty_response'
+          });
+          console.info('[POST_MATCH_SHOTS] empty_response', JSON.stringify({
+            matchId: result.matchId,
+            attempts: attempts + 1,
+            nextAttemptAt: result.statistics._postMatchShotIngestion.nextAttemptAt
+          }));
+        } else {
+          const merged = mergePostMatchShotXg(result, shotXg, now());
+          if (!merged) throw new Error('Post-match shot xG validation failed');
+          result.statistics = merged.statistics;
+          updatePostMatchShotState(result, {
+            status: 'complete',
+            attempts: attempts + 1,
+            lastAttemptAt: attemptedAt,
+            completedAt: now(),
+            nextAttemptAt: null,
+            lastOutcome: 'success'
+          });
+          console.info('[POST_MATCH_SHOTS] success', JSON.stringify({
+            matchId: result.matchId,
+            shotsWithXg: shotXg.totalShotsWithXg,
+            totalXg: shotXg.totalXg
+          }));
+        }
+      } catch (error) {
+        const outcome = Number(error.status) === 429 ? 'rate_limit' : 'error';
+        updatePostMatchShotState(result, {
+          status: 'retry',
+          attempts: attempts + 1,
+          lastAttemptAt: attemptedAt,
+          nextAttemptAt: schedulePostMatchShotRetry({
+            finishedAt: result.finishedAt,
+            attempts: attempts + 1,
+            outcome,
+            nowMs: Date.now()
+          }),
+          lastOutcome: outcome,
+          lastErrorStatus: Number(error.status) || null
+        });
+        console.warn('[POST_MATCH_SHOTS] request_failed', JSON.stringify({
+          matchId: result.matchId,
+          status: Number(error.status) || 'network_error',
+          nextAttemptAt: result.statistics._postMatchShotIngestion.nextAttemptAt
+        }));
+      }
+      await persistResult(result);
+    }
+  } finally {
+    postMatchShotLoopRunning = false;
+  }
+}
+
 function normalizeGoalApiStats(payload, match, requestedHalf = 0) {
   const rows = [];
   const providerTimestamp = extractProviderStatsTimestamp(payload);
@@ -6916,6 +7043,7 @@ async function start() {
   await runLoop(refreshFixtures, FIXTURE_MS, 'fixtures');
   await runLoop(refreshLive, LIVE_MS, 'live');
   await runLoop(refreshPreMatch, PREMATCH_MS, 'prematch');
+  await runLoop(refreshPostMatchShotXg, POST_MATCH_SHOT_LOOP_MS, 'post_match_shots');
 }
 
 if (require.main === module) {
