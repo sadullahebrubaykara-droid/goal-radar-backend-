@@ -2479,7 +2479,7 @@ function calibrationSummary() {
   const resolved = predictionHistory.filter(row =>
     isSnapshotResolved(row) &&
     marketTypes.includes(row.predictionType) &&
-    Number.isFinite(Number(row.probability)) &&
+    isValidProbabilityPercent(row.probability) &&
     Number(row.probability) >= 0 &&
     Number(row.probability) <= 100 &&
     row.matchId != null
@@ -2614,7 +2614,7 @@ function performanceSummary(history = predictionHistory) {
     isSnapshotResolved(row) &&
     ['first_half_total', 'first_half_home', 'first_half_away', 'second_half_total', 'second_half_home', 'second_half_away', 'remaining_match'].includes(row.predictionType) &&
     row.matchId != null &&
-    Number.isFinite(Number(row.probability)) &&
+    isValidProbabilityPercent(row.probability) &&
     Number(row.probability) >= 0 &&
     Number(row.probability) <= 100
   );
