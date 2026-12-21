@@ -10,7 +10,7 @@ const CORE_SIGNALS = [
   'dangerousAttacksRate', 'attacksRate', 'possessionEdge'
 ];
 const CONTEXT_SIGNALS = [
-  'bigChanceRate', 'cornerRate', 'ownRedCards', 'opponentRedCards',
+  'bigChanceRate', 'cornerRate', 'shotAccuracy', 'xgPerShot', 'ownRedCards', 'opponentRedCards',
   'ownYellowCards', 'opponentYellowCards', 'scoreDiff', 'scoreTotal',
   'elapsedRatio', 'remainingMinutes', 'historicalProbability',
   'historicalAvailable', 'momentumAdjustment'
@@ -76,6 +76,13 @@ function buildFeatureVector(row) {
       (numberOrNull(metrics.possessionHome) != null
         ? Math.abs(numberOrNull(metrics.possessionHome) - 50) : null)
     : own('possession');
+  const selectedShots = pick('shots');
+  const selectedShotsOnTarget = pick('shotsOnTarget');
+  const selectedXg = pick('xg');
+  const shotAccuracy = selectedShots != null && selectedShots > 0 && selectedShotsOnTarget != null
+    ? selectedShotsOnTarget / selectedShots : null;
+  const xgPerShot = selectedShots != null && selectedShots > 0 && selectedXg != null
+    ? selectedXg / selectedShots : null;
   const ownRed = side === 'total'
     ? total('redCards') : own('redCards');
   const oppRed = side === 'total' ? null : opponent('redCards');
@@ -99,6 +106,8 @@ function buildFeatureVector(row) {
       ? Math.abs(possession - 50) / 50 : possession / 100),
     rate(pick('bigChances'), elapsed),
     rate(pick('corners'), elapsed),
+    shotAccuracy,
+    xgPerShot,
     ownRed, oppRed, ownYellow, oppYellow,
     scoreDiff,
     home == null || away == null ? null : home + away,
