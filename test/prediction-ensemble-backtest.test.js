@@ -47,6 +47,36 @@ function trainingRow(index, overrides = {}) {
   };
 }
 
+test('total-market possession edge uses home share, not additive possession total', () => {
+  const row = trainingRow(0, {
+    predictionType: 'first_half_total',
+    modelFeatures: {
+      schemaVersion: 1,
+      metrics: { possession: 100, possessionHome: 60, possessionAway: 40 },
+      liveModelProbability: 50,
+      historicalProbability: null
+    }
+  });
+  const vector = buildFeatureVector(row);
+  assert.equal(vector[5], 0.2);
+});
+
+test('total-market possession remains missing when only a synthetic 100 percent total exists', () => {
+  const row = trainingRow(0, {
+    predictionType: 'first_half_total',
+    modelFeatures: {
+      schemaVersion: 1,
+      metrics: { possession: 100 },
+      liveModelProbability: 50,
+      historicalProbability: null
+    }
+  });
+  const vector = buildFeatureVector(row);
+  const names = require('../prediction-ensemble-backtest').FEATURE_NAMES;
+  assert.equal(vector[names.indexOf('possessionEdge')], 0);
+  assert.equal(vector[names.indexOf('possessionEdgeMissing')], 1);
+});
+
 test('feature vector keeps the home team attack signals separate', () => {
   const vector = buildFeatureVector(trainingRow(0));
   assert.ok(vector);
