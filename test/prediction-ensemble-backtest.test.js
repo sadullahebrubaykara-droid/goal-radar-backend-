@@ -613,7 +613,7 @@ test('default chronological training threshold scales with the feature count', (
     Array.from({ length: 180 }, (_, index) => trainingRow(index)),
     { marketTypes: ['first_half_home'] }
   );
-  assert.equal(result.minimumTrainMatches, 260);
+  assert.equal(result.minimumTrainMatches, 520);
   assert.equal(result.byMarket.first_half_home.available, false);
   assert.match(result.byMarket.first_half_home.reason, /yetersiz/);
 });
