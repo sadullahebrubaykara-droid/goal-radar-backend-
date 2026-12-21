@@ -2582,7 +2582,7 @@ function calibrationSummary() {
 function performanceSummary(history = predictionHistory) {
   const eligible = history.filter(row =>
     isSnapshotResolved(row) &&
-    ['first_half_total', 'second_half_total', 'remaining_match'].includes(row.predictionType) &&
+    ['first_half_total', 'first_half_home', 'first_half_away', 'second_half_total', 'second_half_home', 'second_half_away', 'remaining_match'].includes(row.predictionType) &&
     row.matchId != null &&
     Number.isFinite(Number(row.probability)) &&
     Number(row.probability) >= 0 &&
@@ -2706,6 +2706,21 @@ function performanceSummary(history = predictionHistory) {
     logLoss: scored.length
       ? scored.reduce((sum, row) => sum + row.logLoss, 0) / scored.length
       : null,
+    byMarket: Object.fromEntries(
+      [...new Set(rows.map(row => row.predictionType))].sort().map(type => {
+        const marketRows = scored.filter((_, index) => rows[index].predictionType === type);
+        const correct = marketRows.filter(row => row.correct).length;
+        return [type, {
+          count: marketRows.length,
+          accuracy: marketRows.length
+            ? Math.round(correct / marketRows.length * 1000) / 10 : null,
+          brier: marketRows.length
+            ? marketRows.reduce((sum, row) => sum + row.brier, 0) / marketRows.length : null,
+          logLoss: marketRows.length
+            ? marketRows.reduce((sum, row) => sum + row.logLoss, 0) / marketRows.length : null
+        }];
+      })
+    ),
     buckets,
     confidenceBands,
     chronologicalEnsemble: evaluateChronologicalEnsemble(history),
