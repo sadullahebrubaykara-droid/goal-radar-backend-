@@ -3474,6 +3474,17 @@ test('sonuç geri yükleme geçersiz ve kimliksiz satırları atlar', () => {
   const { restoreResultRows } = require('../server');
   assert.deepEqual(restoreResultRows(null), []);
   assert.deepEqual(restoreResultRows([{ home: 'Ev', away: 'Dep' }]), []);
+  const rows = [
+    { match_id: 'cancelled-row', home_score: 2, away_score: 1, status: 'canceled' },
+    { match_id: 'live-row', home_score: 1, away_score: 0, status: 'live' },
+    { match_id: 'missing-score', home_score: null, away_score: 0, status: 'FT' },
+    { match_id: 'boolean-score', home_score: true, away_score: 0, status: 'FT' },
+    { match_id: 'fractional-score', home_score: 1.5, away_score: 0, status: 'FT' },
+    { match_id: 'negative-score', home_score: -1, away_score: 0, status: 'FT' },
+    { match_id: 'valid-aet', home_score: 2, away_score: 1, status: 'AET' }
+  ];
+  const restored = restoreResultRows(rows);
+  assert.deepEqual(restored.map(row => row.matchId), ['valid-aet']);
 });
 
 test('tamamlanmış maç yedek sağlayıcı kimliğiyle güvenli biçimde bulunur', () => {
