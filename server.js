@@ -1528,7 +1528,9 @@ function marketStatsForHalf(sources, match, half) {
       'corners', 'cornersHome', 'cornersAway',
       'yellowCards', 'yellowCardsHome', 'yellowCardsAway',
       'redCards', 'redCardsHome', 'redCardsAway',
-      'bigChances', 'bigChancesHome', 'bigChancesAway']) {
+      'bigChances', 'bigChancesHome', 'bigChancesAway',
+      'saves', 'savesHome', 'savesAway',
+      'fouls', 'foulsHome', 'foulsAway']) {
         if (result[key] == null &&
             overall[key] != null &&
             atHalfTime[key] != null) {
@@ -6407,6 +6409,7 @@ module.exports = {
   currentHalf,
   hasReliableHalfTimeBoundary,
   halfStats,
+  marketStatsForHalf,
   predict,
   predictRemainingMatch,
   combineMatchStats,
