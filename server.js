@@ -412,6 +412,36 @@ function restoreResultRows(rows) {
     }
     const canonical = canonicalById.get(matchId);
     const incomingGoals = totalGoals(result);
+    // AET final scores include extra time. If any provider's persisted row
+    // confirms extra time, retain that conservative status regardless of
+    // database ordering so 90-minute markets cannot be resolved from it.
+    const canonicalIsAet = isExtraTimeFinalStatus(canonical.status);
+    const incomingIsAet = isExtraTimeFinalStatus(result.status);
+    if (canonicalIsAet || incomingIsAet) {
+      if (!canonicalIsAet) canonical.status = result.status;
+      if (norm(canonical.status) !== norm(result.status)) {
+        const statistics = canonical.statistics && typeof canonical.statistics === 'object'
+          ? { ...canonical.statistics }
+          : {};
+        const audit = Array.isArray(statistics._resultAudit) ? [...statistics._resultAudit] : [];
+        const identity = result.statistics?._fixtureIdentity || {};
+        const provider = identity.provider || 'restored_duplicate';
+        const key = ['status', norm(result.status), provider].join('|');
+        if (!audit.some(item => item.key === key)) {
+          audit.push({
+            key,
+            reportedStatus: result.status,
+            canonicalStatus: canonical.status,
+            provider,
+            sources: [provider],
+            observedAt: result.finishedAt || now(),
+            reason: 'duplicate_persisted_match_id_extra_time_status_conflict'
+          });
+          statistics._resultAudit = audit.slice(-10);
+          canonical.statistics = statistics;
+        }
+      }
+    }
     const canonicalGoals = totalGoals(canonical);
     if (isFinalResultStatus(result.status) &&
         isFinalResultStatus(canonical.status) &&
