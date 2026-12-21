@@ -411,11 +411,11 @@ function scoreProbabilities(probabilities, labels) {
  */
 function evaluateChronologicalEnsemble(history, options = {}) {
   const requestedMinimumTrain = Number(options.minimumTrainMatches);
-  // 52 feature values need a materially larger default training cohort to
-  // reduce coefficient variance; explicit lower values remain available for tests.
+  // Use at least ten training matches per feature by default to reduce
+  // coefficient variance; explicit lower values remain available for tests.
   const minimumTrain = Number.isFinite(requestedMinimumTrain) && requestedMinimumTrain > 0
     ? Math.max(30, Math.floor(requestedMinimumTrain))
-    : Math.max(100, FEATURE_NAMES.length * 5);
+    : Math.max(100, FEATURE_NAMES.length * 10);
   const minimumTest = Math.max(15, Number(options.minimumTestMatches) || 30);
   const marketTypes = options.marketTypes || MARKET_TYPES;
   const byMarket = {};
