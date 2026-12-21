@@ -497,3 +497,70 @@ test('fixed-minute diagnostics reject missing or blank minute values', () => {
   assert.equal(point.sampleMatches, 1);
   assert.equal(point.liveModel.count, 1);
 });
+
+
+test('fixed-minute diagnostics deduplicate snapshots and score home and away markets independently', () => {
+  const homeEarly = trainingRow(0, {
+    id: 'home-early',
+    matchId: 'home-match-a',
+    predictionType: 'first_half_home',
+    minute: 14,
+    probability: 20,
+    outcome: false,
+    modelFeatures: { liveModelProbability: 20 }
+  });
+  const homeLatest = {
+    ...homeEarly,
+    id: 'home-latest',
+    minute: 15,
+    probability: 80,
+    outcome: true,
+    createdAt: '2026-01-01T00:15:00.000Z',
+    modelFeatures: { liveModelProbability: 80 }
+  };
+  const homeOther = trainingRow(1, {
+    id: 'home-other',
+    matchId: 'home-match-b',
+    predictionType: 'first_half_home',
+    minute: 15,
+    probability: 60,
+    outcome: false,
+    modelFeatures: { liveModelProbability: 60 }
+  });
+  const awayA = trainingRow(2, {
+    id: 'away-a',
+    matchId: 'away-match-a',
+    predictionType: 'first_half_away',
+    minute: 15,
+    probability: 40,
+    outcome: true,
+    modelFeatures: { liveModelProbability: 40 }
+  });
+  const awayB = trainingRow(3, {
+    id: 'away-b',
+    matchId: 'away-match-b',
+    predictionType: 'first_half_away',
+    minute: 15,
+    probability: 20,
+    outcome: false,
+    modelFeatures: { liveModelProbability: 20 }
+  });
+
+  const result = evaluateLiveDecisionPoints(
+    [homeEarly, homeLatest, homeOther, awayA, awayB],
+    {
+      marketTypes: ['first_half_home', 'first_half_away'],
+      points: [15],
+      minimumMatches: 1
+    }
+  );
+
+  const home = result.byMarket.first_half_home['15'];
+  const away = result.byMarket.first_half_away['15'];
+  assert.equal(home.sampleMatches, 2);
+  assert.equal(home.liveModel.count, 2);
+  assert.equal(home.liveModel.meanPredictedProbability, 0.7);
+  assert.equal(away.sampleMatches, 2);
+  assert.equal(away.liveModel.count, 2);
+  assert.equal(away.liveModel.meanPredictedProbability, 0.3);
+});
