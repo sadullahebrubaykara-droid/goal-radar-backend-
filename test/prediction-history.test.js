@@ -3521,6 +3521,22 @@ test('sonuç geri yükleme aynı maç kimliğini tekilleştirir ve skor çelişk
   assert.equal(restored[1].matchId, 'same-match');
 });
 
+test('sonuç geri yükleme sağlayıcı sırasından bağımsız olarak AET bilgisini korur', () => {
+  const { restoreResultRows } = require('../server');
+  for (const statuses of [['FT', 'AET'], ['AET', 'FT']]) {
+    const rows = statuses.map((status, index) => ({
+      match_id: 'aet-restore-' + statuses.join('-'),
+      home: 'Ev', away: 'Dep', home_score: 3, away_score: 2,
+      status,
+      finished_at: index === 0 ? '2026-12-21T20:01:00.000Z' : '2026-12-21T20:00:00.000Z',
+      statistics: { _fixtureIdentity: { provider: index === 0 ? 'pitchapi' : 'sportapi' } }
+    }));
+    const restored = restoreResultRows(rows);
+    assert.equal(restored.length, 1);
+    assert.equal(restored[0].status, 'AET');
+  }
+});
+
 test('sonuç geri yükleme geçersiz ve kimliksiz satırları atlar', () => {
   const { restoreResultRows } = require('../server');
   assert.deepEqual(restoreResultRows(null), []);
