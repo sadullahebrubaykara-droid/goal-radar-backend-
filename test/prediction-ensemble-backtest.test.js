@@ -303,6 +303,37 @@ test('chronological backtest separates matches and never changes live output', (
   assert.ok(shareTotal >= 0 && shareTotal <= 100.1);
 });
 
+test('backtest selects the first available decision snapshot, not the terminal-minute snapshot', () => {
+  const rows = Array.from({ length: 180 }, (_, index) => trainingRow(index));
+  const targetIndex = 150;
+  rows[targetIndex] = {
+    ...rows[targetIndex],
+    modelFeatures: {
+      ...rows[targetIndex].modelFeatures,
+      liveModelProbability: 10
+    }
+  };
+  rows.push({
+    ...rows[targetIndex],
+    id: 'later-terminal-snapshot',
+    createdAt: new Date(Date.parse(rows[targetIndex].createdAt) + 60000).toISOString(),
+    modelFeatures: {
+      ...rows[targetIndex].modelFeatures,
+      liveModelProbability: 90
+    }
+  });
+  const result = evaluateChronologicalEnsemble(rows, {
+    marketTypes: ['first_half_home'],
+    minimumTrainMatches: 30,
+    minimumTestMatches: 15
+  });
+  assert.equal(result.byMarket.first_half_home.available, true);
+  assert.equal(result.byMarket.first_half_home.testMatches, 54);
+  // Match 150 is a negative outcome. The first 10% forecast is retained;
+  // the later 90% terminal snapshot must not replace it.
+  assert.equal(result.byMarket.first_half_home.liveModel.brier, 0.2456);
+});
+
 test('training rows are purged when their outcomes were not known at test start', () => {
   const rows = Array.from({ length: 180 }, (_, index) => trainingRow(index));
   const cutoffIndex = Math.floor(rows.length * 0.7);
