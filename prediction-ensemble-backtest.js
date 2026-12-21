@@ -358,6 +358,35 @@ function scoreProbabilities(probabilities, labels) {
   const specificity = actualNegativeCount ? trueNegative / actualNegativeCount : null;
   const balancedAccuracy = sensitivity == null || specificity == null
     ? null : (sensitivity + specificity) / 2;
+  const thresholdDiagnostics = [0.3, 0.4, 0.5, 0.6, 0.7].map(threshold => {
+    let tp = 0, fp = 0, fn = 0, tn = 0;
+    for (let index = 0; index < probabilities.length; index += 1) {
+      const predicted = probabilities[index] >= threshold;
+      const actual = labels[index] === 1;
+      if (predicted && actual) tp += 1;
+      else if (predicted && !actual) fp += 1;
+      else if (!predicted && actual) fn += 1;
+      else tn += 1;
+    }
+    const positive = tp + fn;
+    const negative = fp + tn;
+    const predictedPositive = tp + fp;
+    const sensitivityAtThreshold = positive ? tp / positive : null;
+    const specificityAtThreshold = negative ? tn / negative : null;
+    return {
+      threshold,
+      truePositiveCount: tp,
+      falsePositiveCount: fp,
+      falseNegativeCount: fn,
+      trueNegativeCount: tn,
+      precision: predictedPositive ? Math.round(tp / predictedPositive * 1000) / 1000 : null,
+      recall: sensitivityAtThreshold == null ? null : Math.round(sensitivityAtThreshold * 1000) / 1000,
+      falsePositiveRate: negative ? Math.round(fp / negative * 1000) / 1000 : null,
+      falseDiscoveryRate: predictedPositive ? Math.round(fp / predictedPositive * 1000) / 1000 : null,
+      balancedAccuracy: sensitivityAtThreshold == null || specificityAtThreshold == null
+        ? null : Math.round((sensitivityAtThreshold + specificityAtThreshold) / 2 * 1000) / 1000
+    };
+  });
   const calibrationBins = bins.filter(bin => bin.count > 0).map(bin => ({
     range: [bin.lower, bin.upper],
     count: bin.count,
@@ -401,6 +430,7 @@ function scoreProbabilities(probabilities, labels) {
     meanPredictedProbability: Math.round(predictedTotal / count * 1000) / 1000,
     observedRate: Math.round(observedTotal / count * 1000) / 1000,
     expectedCalibrationError: Math.round(expectedCalibrationError * 10000) / 10000,
+    thresholdDiagnostics,
     calibrationBins
   };
 }
