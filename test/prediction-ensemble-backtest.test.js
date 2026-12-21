@@ -126,6 +126,23 @@ test('backtest reports probability calibration bins and aggregate calibration er
   ));
 });
 
+test('away-market diagnostics keep false positives and missed goals separate', () => {
+  const metrics = scoreProbabilities(
+    [0.7, 0.8, 0.2, 0.3],
+    [0, 1, 1, 0]
+  );
+
+  assert.equal(metrics.count, 4);
+  assert.equal(metrics.truePositiveCount, 1);
+  assert.equal(metrics.falsePositiveCount, 1);
+  assert.equal(metrics.falseNegativeCount, 1);
+  assert.equal(metrics.trueNegativeCount, 1);
+  assert.equal(metrics.precision, 0.5);
+  assert.equal(metrics.recall, 0.5);
+  assert.equal(metrics.falseDiscoveryRate, 0.5);
+  assert.equal(metrics.falsePositiveRate, 0.5);
+});
+
 test('all-negative predictions expose class imbalance instead of implying strong accuracy', () => {
   const metrics = scoreProbabilities(
     [0.02, 0.03, 0.08, 0.12],
