@@ -316,7 +316,8 @@ function estimateHistoricalIntervalGoalProbability({
   const pairs = [];
   for (const rows of byMatch.values()) {
     rows.sort((a, b) => a.elapsed - b.elapsed || a.createdAtMs - b.createdAtMs);
-    const starts = rows.filter(row => row.bucket === targetBucket &&
+    const starts = rows.filter(row => row.elapsed <= targetElapsed &&
+      row.bucket === targetBucket &&
       row.scoreState.home === targetScore.home &&
       row.scoreState.away === targetScore.away);
     if (!starts.length) continue;
