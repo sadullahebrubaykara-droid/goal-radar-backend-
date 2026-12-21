@@ -125,6 +125,22 @@ test('backtest reports probability calibration bins and aggregate calibration er
   ));
 });
 
+test('all-negative predictions expose class imbalance instead of implying strong accuracy', () => {
+  const metrics = scoreProbabilities(
+    [0.02, 0.03, 0.08, 0.12],
+    [0, 0, 0, 0]
+  );
+  assert.equal(metrics.accuracy, 100);
+  assert.equal(metrics.actualPositiveCount, 0);
+  assert.equal(metrics.actualNegativeCount, 4);
+  assert.equal(metrics.predictedPositiveCount, 0);
+  assert.equal(metrics.balancedAccuracy, null);
+  assert.equal(metrics.majorityClassBaselineAccuracy, 1);
+  assert.equal(metrics.accuracyLiftVsMajorityBaseline, 0);
+  assert.equal(metrics.classImbalanceWarning, true);
+  assert.equal(metrics.positiveClassRate, 0);
+});
+
 test('missing contextual statistics are distinguished from genuine zero values', () => {
   const row = trainingRow(4, {
     modelFeatures: {
