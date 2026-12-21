@@ -2596,6 +2596,8 @@ function isValidProbabilityPercent(value) {
   return Number.isFinite(parsed) && parsed >= 0 && parsed <= 100;
 }
 
+const SHARED_PHASE_MARKETS = new Set(['first_half_home', 'first_half_away', 'second_half_home', 'second_half_away']);
+
 function calibratePrediction(pred, predictionType, league = null, goalsAtSnapshot = 0, matchContext = null) {
   if (!pred?.available) return pred;
   const predictionPhase = Number(goalsAtSnapshot || 0) > 0
@@ -2609,6 +2611,7 @@ function calibratePrediction(pred, predictionType, league = null, goalsAtSnapsho
     row.predictionType === predictionType &&
     isSnapshotResolved(row) &&
     isValidProbabilityPercent(row.probability) &&
+    (!SHARED_PHASE_MARKETS.has(predictionType) || row.modelFeatures?.calibrationPhaseVersion === 2) &&
     (row.predictionPhase || (Number(row.goalsSoFar || 0) > 0 ? 'post_goal' : 'pre_goal')) === predictionPhase &&
     (!matchContext?.matchId || String(row.matchId || '') !== String(matchContext.matchId))
   );
@@ -2725,6 +2728,7 @@ function calibrationSummary() {
   const resolved = predictionHistory.filter(row =>
     isSnapshotResolved(row) &&
     marketTypes.includes(row.predictionType) &&
+    (!SHARED_PHASE_MARKETS.has(row.predictionType) || row.modelFeatures?.calibrationPhaseVersion === 2) &&
     isValidProbabilityPercent(row.probability) &&
     Number(row.probability) >= 0 &&
     Number(row.probability) <= 100 &&
@@ -3211,6 +3215,7 @@ function saveSnapshot(m, predictionType, pred, baseline = null, stats = null, sh
       const momentumValue = strictNumber(pred.momentumAdjustment);
       return {
         schemaVersion: 1,
+        calibrationPhaseVersion: 2,
         metrics,
         shadow: (() => {
           const shotXg = shadowShotXg || pitchApiShotXgCache.get(String(
