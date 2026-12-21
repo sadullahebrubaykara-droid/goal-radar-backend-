@@ -2887,7 +2887,8 @@ function saveSnapshot(m, predictionType, pred, baseline = null, stats = null) {
         historicalProbability: pred.historicalBaseline?.available &&
           Number.isFinite(historical) ? historical : null,
         historicalSampleCount: Number(pred.historicalBaseline?.distinctMatchCount || 0),
-        momentumAdjustment: Number.isFinite(Number(pred.momentumAdjustment))
+        momentumAdjustment: pred.momentumAdjustment != null &&
+          Number.isFinite(Number(pred.momentumAdjustment))
           ? Number(pred.momentumAdjustment) : null
       };
     })(),
