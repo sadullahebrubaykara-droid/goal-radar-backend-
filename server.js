@@ -4283,8 +4283,17 @@ async function fetchPitchApiShotXg(match) {
   if (teamIds.home == null || teamIds.away == null ||
       String(teamIds.home).trim() === '' || String(teamIds.away).trim() === '') {
     pitchApiShotXgDiagnostics.missingTeamIdChecks += 1;
-    trackMissingShotXgIdentity(match?.id || providerId);
+    const identityKey = String(match?.id || providerId);
+    const firstMissingIdentity = !pitchApiShotXgDiagnostics.missingIdentityMatchIds.has(identityKey);
+    trackMissingShotXgIdentity(identityKey);
     pitchApiShotXgDiagnostics.lastStatus = 'missing_team_ids';
+    if (firstMissingIdentity) {
+      console.warn('[SHOT_XG_DIAG] missing_team_ids', JSON.stringify({
+        matchId: identityKey,
+        hasHomeTeamId: teamIds.home != null && String(teamIds.home).trim() !== '',
+        hasAwayTeamId: teamIds.away != null && String(teamIds.away).trim() !== ''
+      }));
+    }
     return null;
   }
   const key = String(providerId);
@@ -4312,6 +4321,18 @@ async function fetchPitchApiShotXg(match) {
     } else {
       pitchApiShotXgDiagnostics.emptyResponses += 1;
       pitchApiShotXgDiagnostics.lastStatus = 'empty_response';
+      console.info('[SHOT_XG_DIAG] empty_response', JSON.stringify({
+        matchId: key,
+        attempts: pitchApiShotXgDiagnostics.attempts,
+        emptyResponses: pitchApiShotXgDiagnostics.emptyResponses
+      }));
+    }
+    if (data) {
+      console.info('[SHOT_XG_DIAG] success', JSON.stringify({
+        matchId: key,
+        shots: data.shots?.length ?? null,
+        totalXg: data.totalXg ?? null
+      }));
     }
     return data;
   } catch (error) {
