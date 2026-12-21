@@ -37,7 +37,8 @@ function buildPitchApiPostMatchContext(result) {
   // fallback is allowed only when the recorded primary provider is PitchAPI.
   const providerId = matchIds.pitchapi != null && String(matchIds.pitchapi).trim()
     ? String(matchIds.pitchapi).trim()
-    : identity.provider === 'pitchapi' && identity.providerMatchId != null
+    : identity.provider === 'pitchapi' && identity.providerMatchId != null &&
+      String(identity.providerMatchId).trim() !== String(result.matchId || '').trim()
       ? String(identity.providerMatchId).trim() : '';
   const homeTeamId = pitchTeams.home == null ? '' : String(pitchTeams.home).trim();
   const awayTeamId = pitchTeams.away == null ? '' : String(pitchTeams.away).trim();
