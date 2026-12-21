@@ -49,6 +49,27 @@ test('özellik snapshotları Supabase JSONB alanına kaydedilip geri yüklenir',
   assert.equal(restored.matchId, row.matchId);
 });
 
+test('snapshot zaman metadata tahmin motorunun gerçek ufkuyla eşleşir', () => {
+  resetHistory();
+  const stats = {
+    xg: 1.2, shotsOnTarget: 4, shots: 8,
+    dangerousAttacks: 50, attacks: 100, possession: 55
+  };
+
+  saveSnapshot(match('snapshot-remaining-horizon', 1, 0, 75),
+    'remaining_match', { available: true, olur: 40, raw: 0.4 }, 1, stats);
+  const remaining = predictionHistory[0].modelFeatures.context;
+  assert.equal(remaining.elapsedMinute, 75);
+  assert.equal(remaining.remainingMinutes, 20);
+
+  resetHistory();
+  saveSnapshot(match('snapshot-second-half-horizon', 1, 0, 45),
+    'second_half_total', { available: true, olur: 40, raw: 0.4 }, 0, stats);
+  const secondHalf = predictionHistory[0].modelFeatures.context;
+  assert.equal(secondHalf.elapsedMinute, 1);
+  assert.equal(secondHalf.remainingMinutes, 46);
+});
+
 test('eski veritabanı snapshotları model_features olmadan da yüklenebilir', () => {
   const { snapshotFromDatabase } = require('../server');
   const restored = snapshotFromDatabase({
