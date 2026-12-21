@@ -385,9 +385,14 @@ function evaluateChronologicalEnsemble(history, options = {}) {
     const historical = scoreProbabilities(historicalRows.map(item =>
       Number(item.row.modelFeatures.historicalProbability) / 100
     ), historicalRows.map(item => item.row.outcome ? 1 : 0));
+    const historicalLabels = historicalRows.map(item => item.row.outcome ? 1 : 0);
     const liveOnHistoricalSample = scoreProbabilities(historicalRows.map(item =>
       Number(item.row.modelFeatures.liveModelProbability ?? item.row.probability) / 100
-    ), historicalRows.map(item => item.row.outcome ? 1 : 0));
+    ), historicalLabels);
+    const learnedOnHistoricalSample = scoreProbabilities(
+      historicalRows.map(item => model.predict(item.vector)),
+      historicalLabels
+    );
     const groups = [...new Set(FEATURE_NAMES.map(featureGroup))];
     const ablationImpact = groups.map(group => {
       const retainedIndexes = FEATURE_NAMES.map((name, index) => ({ name, index }))
@@ -428,7 +433,24 @@ function evaluateChronologicalEnsemble(history, options = {}) {
       liveModel: live,
       historicalReference: historical,
       liveOnHistoricalSample,
+      learnedOnHistoricalSample,
       historicalCoverageMatches: historicalRows.length,
+      historicalBeatsLiveBrierOnSameMatches: Boolean(
+        historical && liveOnHistoricalSample &&
+        historical.brier < liveOnHistoricalSample.brier
+      ),
+      historicalBeatsLiveLogLossOnSameMatches: Boolean(
+        historical && liveOnHistoricalSample &&
+        historical.logLoss < liveOnHistoricalSample.logLoss
+      ),
+      learnedBeatsLiveBrierOnHistoricalMatches: Boolean(
+        learnedOnHistoricalSample && liveOnHistoricalSample &&
+        learnedOnHistoricalSample.brier < liveOnHistoricalSample.brier
+      ),
+      learnedBeatsHistoricalBrierOnSameMatches: Boolean(
+        learnedOnHistoricalSample && historical &&
+        learnedOnHistoricalSample.brier < historical.brier
+      ),
       learnedSignals: learned,
       learnedBeatsLiveBrier: learned.brier < live.brier,
       learnedBeatsLiveLogLoss: learned.logLoss < live.logLoss,
