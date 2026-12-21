@@ -1460,6 +1460,34 @@ test('kalibrasyon eski ama daha yakın görünen tahmini seçerek sonuç yanlıl
   }
 });
 
+test('kalibrasyon eşit dakika ve zaman damgasında kimliğe göre kararlı son tahmini seçer', () => {
+  const { calibratePrediction, predictionHistory } = require('../server');
+  const originalLength = predictionHistory.length;
+  try {
+    const common = {
+      matchId: 'calibration-stable-tie',
+      league: 'Kararlı Seçim Ligi',
+      predictionType: 'first_half_total',
+      minute: 30,
+      createdAt: '2026-12-20T10:30:00.000Z',
+      resolvedAt: '2026-12-20T10:31:00.000Z'
+    };
+    predictionHistory.push(
+      { ...common, id: 'z-later-id', probability: 82, outcome: false },
+      { ...common, id: 'a-earlier-id', probability: 60, outcome: true }
+    );
+    const result = calibratePrediction(
+      { available: true, olur: 60, olmaz: 40 },
+      'first_half_total',
+      'Kararlı Seçim Ligi'
+    );
+    assert.equal(result.calibrated, false);
+    assert.equal(result.calibrationSamples, 1);
+  } finally {
+    predictionHistory.splice(originalLength);
+  }
+});
+
 test('kalibrasyon aynı maçın çoklu anlık görüntülerini ayrı maç saymaz', () => {
   const { calibratePrediction, predictionHistory } = require('../server');
   const originalLength = predictionHistory.length;
