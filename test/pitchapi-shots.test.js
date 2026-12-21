@@ -50,3 +50,18 @@ test('supports wrapped and flat shot payloads', () => {
   assert.equal(result.homeXg, 0.25);
   assert.equal(result.awayXg, 0.15);
 });
+
+test('parses the documented PitchAPI data.periods.shots envelope', () => {
+  const result = aggregatePitchShotXg({ data: { match_id: 'm_abc123', periods: [
+    { period: 'FirstHalf', shots: [
+      { id: 's_000001', team_id: 't_home1', expected_goals: 0.38 }
+    ] },
+    { period: 'SecondHalf', shots: [
+      { id: 's_000002', team_id: 't_away1', expected_goals: 0.12 }
+    ] }
+  ] } }, 't_home1', 't_away1');
+  assert.equal(result.homeXg, 0.38);
+  assert.equal(result.awayXg, 0.12);
+  assert.equal(result.firstHalfHomeXg, 0.38);
+  assert.equal(result.secondHalfAwayXg, 0.12);
+});
