@@ -1445,7 +1445,9 @@ function halfStats(sources, half, match = null) {
     corners: null, cornersHome: null, cornersAway: null,
     yellowCards: null, yellowCardsHome: null, yellowCardsAway: null,
     redCards: null, redCardsHome: null, redCardsAway: null,
-    bigChances: null, bigChancesHome: null, bigChancesAway: null
+    bigChances: null, bigChancesHome: null, bigChancesAway: null,
+    saves: null, savesHome: null, savesAway: null,
+    fouls: null, foulsHome: null, foulsAway: null
   };
 
   for (const source of sources) {
@@ -1462,7 +1464,8 @@ function halfStats(sources, half, match = null) {
 
     for (const stat of [
       'shots', 'shotsOnTarget', 'xg', 'dangerousAttacks', 'attacks',
-      'possession', 'corners', 'yellowCards', 'redCards', 'bigChances'
+      'possession', 'corners', 'yellowCards', 'redCards', 'bigChances',
+      'saves', 'fouls'
     ]) {
       const home = found[stat + 'Home'];
       const away = found[stat + 'Away'];
@@ -1499,7 +1502,9 @@ function marketStatsForHalf(sources, match, half) {
       'corners', 'cornersHome', 'cornersAway',
       'yellowCards', 'yellowCardsHome', 'yellowCardsAway',
       'redCards', 'redCardsHome', 'redCardsAway',
-      'bigChances', 'bigChancesHome', 'bigChancesAway']) {
+      'bigChances', 'bigChancesHome', 'bigChancesAway',
+      'saves', 'savesHome', 'savesAway',
+      'fouls', 'foulsHome', 'foulsAway']) {
       if (result[key] == null && overall[key] != null) {
         result[key] = overall[key];
       }
