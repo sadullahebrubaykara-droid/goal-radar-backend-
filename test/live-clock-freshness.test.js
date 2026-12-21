@@ -7,7 +7,8 @@ const {
   unwrapLiveSnapshot,
   extractClock,
   resolveClockTimestamp,
-  applyEstimatedClock
+  applyEstimatedClock,
+  hasScoreClockContradiction
 } = require('../live-clock');
 
 test('anchors the clock to fetched_at rather than receipt time', () => {
@@ -119,4 +120,30 @@ test('does not treat a plain kickoff time string as an elapsed match clock', () 
     minute: null,
     added: null
   });
+});
+
+
+test('rejects a scored live match with an unadvanced zero-minute clock', () => {
+  assert.equal(hasScoreClockContradiction({
+    live: true, minute: 0, addedMinute: 0, homeScore: 3, awayScore: 0
+  }), true);
+});
+
+test('accepts a zero-minute scoreless kickoff', () => {
+  assert.equal(hasScoreClockContradiction({
+    live: true, minute: 0, addedMinute: 0, homeScore: 0, awayScore: 0
+  }), false);
+});
+
+test('accepts a scored match when its clock has advanced', () => {
+  assert.equal(hasScoreClockContradiction({
+    live: true, minute: 12, addedMinute: 0, homeScore: 1, awayScore: 0
+  }), false);
+});
+
+test('does not infer a clock contradiction from missing or invalid clock data', () => {
+  assert.equal(hasScoreClockContradiction({ homeScore: 2, awayScore: 0 }), false);
+  assert.equal(hasScoreClockContradiction({
+    minute: 'unknown', homeScore: 2, awayScore: 0
+  }), false);
 });
