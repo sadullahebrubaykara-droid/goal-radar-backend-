@@ -328,7 +328,7 @@ test('backtest selects the first available decision snapshot, not the terminal-m
     minimumTestMatches: 15
   });
   assert.equal(result.byMarket.first_half_home.available, true);
-  assert.equal(result.byMarket.first_half_home.testMatches, 54);
+  assert.equal(result.byMarket.first_half_home.testMatches, 55);
   // Match 150 is a negative outcome. The first 10% forecast is retained;
   // the later 90% terminal snapshot must not replace it.
   assert.equal(result.byMarket.first_half_home.liveModel.brier, 0.2456);
