@@ -1,5 +1,7 @@
 'use strict';
 
+const { evaluateChronologicalEnsemble } = require('./prediction-ensemble-backtest');
+
 const express = require('express');
 const cors = require('cors');
 const crypto = require('crypto');
@@ -2809,6 +2811,18 @@ function saveSnapshot(m, predictionType, pred, baseline = null, stats = null) {
       return {
         schemaVersion: 1,
         metrics,
+        context: {
+          half,
+          elapsedMinute: half === 2
+            ? Math.max(1, minute - 45 + added / 10)
+            : Math.max(1, minute + added / 10),
+          remainingMinutes: Math.max(0,
+            (half === 1 || half === 2 ? 47 : 92) -
+            (half === 2 ? Math.max(1, minute - 45 + added / 10)
+              : Math.max(1, minute + added / 10))),
+          score,
+          predictionType
+        },
         liveModelProbability: Number.isFinite(Number(pred.raw))
           ? Number(pred.raw) * 100 : Number(pred.olur),
         historicalProbability: pred.historicalBaseline?.available &&
@@ -6288,6 +6302,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  evaluateChronologicalEnsemble,
   normalizeMatch,
   parsePitchSseFrame,
   teamMatchKey,
