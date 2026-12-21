@@ -3609,6 +3609,40 @@ test('sonuç geçmişi kaydı eksikse tamamlanmış maçın kanonik skoru yenide
   }
 });
 
+test('aynı FT sonucu tekrar geldiğinde eksik sonuç geçmişi yeniden kurulur', () => {
+  const { finishMatch, resultHistory, completed } = require('../server');
+  const id = 'repeat-final-rebuild-history';
+  const originalResults = [...resultHistory];
+  const previousCompleted = completed.get(id);
+  try {
+    resultHistory.splice(0, resultHistory.length, ...resultHistory.filter(row => row.matchId !== id));
+    completed.set(id, {
+      id, matchId: id, home: 'Ev', away: 'Dep', league: 'Test',
+      homeScore: 2, awayScore: 1, status: 'FT',
+      statistics: {
+        _fixtureIdentity: { provider: 'pitchapi', providerMatchId: 'p-123' }
+      },
+      events: [], finishedAt: '2026-12-20T12:00:00.000Z'
+    });
+
+    finishMatch({
+      id, home: 'Ev', away: 'Dep', league: 'Test',
+      homeScore: 2, awayScore: 1, status: 'FT', provider: 'pitchapi'
+    });
+
+    const restored = resultHistory.find(row => row.matchId === id);
+    assert.ok(restored, 'canonical result row should be rebuilt');
+    assert.equal(restored.homeScore, 2);
+    assert.equal(restored.awayScore, 1);
+    assert.equal(restored.status, 'FT');
+    assert.equal(restored.statistics._fixtureIdentity.providerMatchId, 'p-123');
+  } finally {
+    resultHistory.splice(0, resultHistory.length, ...originalResults);
+    if (previousCompleted) completed.set(id, previousCompleted);
+    else completed.delete(id);
+  }
+});
+
 test('finishMatch only resolves 90-minute remaining forecasts from 90-minute final scores', () => {
   const { finishMatch, predictionHistory, resultHistory } = require('../server');
   for (const status of ['finished', 'FT', 'AET']) {
