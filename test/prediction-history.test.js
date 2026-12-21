@@ -2135,6 +2135,25 @@ test('takım ayrımları mevcut maç toplamıyla uyuşuyorsa güvenle tamamlanı
   assert.equal(result.shotsAway, 9);
 });
 
+test('xG takım ayrımlarında yalnızca küçük yuvarlama farkı kabul edilir', () => {
+  const { summarizeMatchStats } = require('../server');
+  const withinTolerance = summarizeMatchStats([
+    { stats: [{ key: 'Expected Goals', value: 1.0 }] },
+    { stats: [{ key: 'Expected Goals', home: 0.6, away: 0.45 }] }
+  ]);
+  assert.equal(withinTolerance.xg, 1.0);
+  assert.equal(withinTolerance.xgHome, 0.6);
+  assert.equal(withinTolerance.xgAway, 0.45);
+
+  const outsideTolerance = summarizeMatchStats([
+    { stats: [{ key: 'Expected Goals', value: 1.0 }] },
+    { stats: [{ key: 'Expected Goals', home: 0.6, away: 0.46 }] }
+  ]);
+  assert.equal(outsideTolerance.xg, 1.0);
+  assert.equal(outsideTolerance.xgHome, undefined);
+  assert.equal(outsideTolerance.xgAway, undefined);
+});
+
 test('PitchAPI canlı ve detay istatistikleri arasında açık zaman damgası varsa en yeni veri önceliklidir', () => {
   const { orderPrimaryStatsSourcesByFreshness, summarizeMatchStats } = require('../server');
   const olderLive = {
