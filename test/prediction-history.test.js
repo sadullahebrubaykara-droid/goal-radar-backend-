@@ -3212,3 +3212,60 @@ test('calibration probability validation rejects null, blank, boolean, and out-o
     assert.equal(isValidProbabilityPercent(value), true);
   }
 });
+
+
+test('result reconciliation resolves forecasts only for explicit final statuses', () => {
+  const { reconcilePredictionsWithResults } = require('../server');
+  for (const status of ['canceled', 'postponed', 'abandoned', 'live', 'halftime', '']) {
+    resetHistory();
+    const id = 'non-final-' + (status || 'missing');
+    predictionHistory.push({
+      id: id + ':remaining_match:legacy',
+      matchId: id,
+      predictionType: 'remaining_match',
+      goalsSoFar: 0,
+      probability: 62,
+      outcome: false,
+      resolved: false,
+      createdAt: '2026-12-20T10:00:00.000Z'
+    });
+    const count = reconcilePredictionsWithResults([{
+      matchId: id,
+      homeScore: 1,
+      awayScore: 0,
+      status
+    }]);
+    const row = predictionHistory.find(item => item.matchId === id);
+    assert.equal(count, 0, status);
+    assert.equal(row.resolved, false, status);
+    assert.equal(row.outcome, false, status);
+  }
+});
+
+test('result reconciliation accepts supported full-time and extra-time statuses', () => {
+  const { reconcilePredictionsWithResults } = require('../server');
+  for (const status of ['finished', 'FT', 'full-time', 'AET', 'after_penalties']) {
+    resetHistory();
+    const id = 'final-' + status;
+    predictionHistory.push({
+      id: id + ':remaining_match:legacy',
+      matchId: id,
+      predictionType: 'remaining_match',
+      goalsSoFar: 0,
+      probability: 62,
+      outcome: false,
+      resolved: false,
+      createdAt: '2026-12-20T10:00:00.000Z'
+    });
+    const count = reconcilePredictionsWithResults([{
+      matchId: id,
+      homeScore: 1,
+      awayScore: 0,
+      status
+    }]);
+    const row = predictionHistory.find(item => item.matchId === id);
+    assert.equal(count, 1, status);
+    assert.equal(row.resolved, true, status);
+    assert.equal(row.outcome, true, status);
+  }
+});
