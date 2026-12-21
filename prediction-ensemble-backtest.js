@@ -288,6 +288,13 @@ function scoreProbabilities(probabilities, labels) {
     bins[binIndex].observedTotal += y;
   }
   const count = probabilities.length;
+  const actualPositiveCount = truePositive + falseNegative;
+  const actualNegativeCount = trueNegative + falsePositive;
+  const majorityClassBaselineAccuracy = Math.max(actualPositiveCount, actualNegativeCount) / count;
+  const sensitivity = actualPositiveCount ? truePositive / actualPositiveCount : null;
+  const specificity = actualNegativeCount ? trueNegative / actualNegativeCount : null;
+  const balancedAccuracy = sensitivity == null || specificity == null
+    ? null : (sensitivity + specificity) / 2;
   const calibrationBins = bins.filter(bin => bin.count > 0).map(bin => ({
     range: [bin.lower, bin.upper],
     count: bin.count,
@@ -303,7 +310,13 @@ function scoreProbabilities(probabilities, labels) {
     accuracy: Math.round(correct / count * 1000) / 10,
     threshold: 0.5,
     predictedPositiveCount: truePositive + falsePositive,
-    actualPositiveCount: truePositive + falseNegative,
+    actualPositiveCount,
+    actualNegativeCount,
+    positiveClassRate: Math.round(actualPositiveCount / count * 1000) / 1000,
+    majorityClassBaselineAccuracy: Math.round(majorityClassBaselineAccuracy * 1000) / 1000,
+    accuracyLiftVsMajorityBaseline: Math.round((correct / count - majorityClassBaselineAccuracy) * 1000) / 1000,
+    balancedAccuracy: balancedAccuracy == null ? null : Math.round(balancedAccuracy * 1000) / 1000,
+    classImbalanceWarning: actualPositiveCount === 0 || actualNegativeCount === 0,
     truePositiveCount: truePositive,
     falsePositiveCount: falsePositive,
     falseNegativeCount: falseNegative,
