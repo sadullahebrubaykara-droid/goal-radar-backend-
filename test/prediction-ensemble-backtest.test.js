@@ -178,6 +178,44 @@ test('opponent saves and fouls are retained as separate defensive-context featur
   assert.equal(value('opponentFoulsRate'), 14 * 45 / 32);
 });
 
+test('away-team feature vector uses away attack and home defensive signals', () => {
+  const row = trainingRow(0, {
+    predictionType: 'first_half_away',
+    modelFeatures: {
+      schemaVersion: 1,
+      metrics: {
+        xgHome: 1.4, xgAway: 0.6,
+        shotsOnTargetHome: 6, shotsOnTargetAway: 2,
+        shotsHome: 10, shotsAway: 4,
+        dangerousAttacksHome: 40, dangerousAttacksAway: 18,
+        attacksHome: 70, attacksAway: 30,
+        possessionHome: 60, possessionAway: 40,
+        bigChancesHome: 3, bigChancesAway: 1,
+        cornersHome: 7, cornersAway: 2,
+        savesHome: 1, savesAway: 4,
+        foulsHome: 12, foulsAway: 8
+      },
+      liveModelProbability: 50,
+      historicalProbability: null
+    }
+  });
+  const vector = buildFeatureVector(row);
+  const names = require('../prediction-ensemble-backtest').FEATURE_NAMES;
+  const value = name => vector[names.indexOf(name)];
+  assert.equal(value('xgRate'), 0.6 * 45 / 32);
+  assert.equal(value('shotsOnTargetRate'), 2 * 45 / 32);
+  assert.equal(value('shotRate'), 4 * 45 / 32);
+  assert.equal(value('dangerousAttackRate'), 18 * 45 / 32);
+  assert.equal(value('attackRate'), 30 * 45 / 32);
+  assert.equal(value('possessionShare'), 0.4);
+  assert.equal(value('bigChanceRate'), 1 * 45 / 32);
+  assert.equal(value('cornerRate'), 2 * 45 / 32);
+  assert.equal(value('ownSavesRate'), 4 * 45 / 32);
+  assert.equal(value('opponentSavesRate'), 1 * 45 / 32);
+  assert.equal(value('ownFoulsRate'), 8 * 45 / 32);
+  assert.equal(value('opponentFoulsRate'), 12 * 45 / 32);
+});
+
 test('period clock treats stoppage time as full minutes and second half separately', () => {
   const firstHalf = buildFeatureVector(trainingRow(1, {
     minute: 45, addedMinute: 2
