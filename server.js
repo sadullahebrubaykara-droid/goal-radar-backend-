@@ -2557,18 +2557,26 @@ function calibratePrediction(pred, predictionType, league = null, goalsAtSnapsho
   for (const row of resolved) {
     const key = String(row.matchId || row.id || '');
     if (!key) continue;
-    const rowMinute = Number(row.minute);
-    if (!Number.isFinite(rowMinute)) continue;
-    const minute = Math.max(0, rowMinute) +
+    const rowMinute = Number(row.minute || 0);
+    if (targetMinute != null && !Number.isFinite(rowMinute)) continue;
+    const minute = Math.max(0, Number.isFinite(rowMinute) ? rowMinute : 0) +
       Math.max(0, Number(row.addedMinute || 0)) / 10;
     const distance = targetMinute == null ? 0 : Math.abs(minute - targetMinute);
     if (targetMinute != null && distance > maxMinuteDistance) continue;
-    const parsedTimestamp = Date.parse(row.createdAt || '');
+    const parsedTimestamp = Date.parse(row.resolvedAt || row.createdAt || '');
     const timestamp = Number.isFinite(parsedTimestamp) ? parsedTimestamp : 0;
     const previous = nearestByMatch.get(key);
-    if (!previous || distance < previous.distance ||
-        (distance === previous.distance && timestamp > previous.timestamp)) {
-      nearestByMatch.set(key, { row, distance, timestamp });
+    const rowId = String(row.id || '');
+    const previousId = String(previous?.row?.id || '');
+    const isBetter = targetMinute == null
+      ? (!previous || minute > previous.minute ||
+        (minute === previous.minute && timestamp > previous.timestamp) ||
+        (minute === previous.minute && timestamp === previous.timestamp &&
+          rowId && (!previousId || rowId < previousId)))
+      : (!previous || distance < previous.distance ||
+        (distance === previous.distance && timestamp > previous.timestamp));
+    if (isBetter) {
+      nearestByMatch.set(key, { row, minute, distance, timestamp });
     }
   }
 
