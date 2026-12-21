@@ -430,6 +430,49 @@ test('interval NextGoal baseline measures the selected team rather than any goal
   assert.equal(home.probability, 33.3);
 });
 
+test('interval NextGoal baseline measures away goals only, not home goals', () => {
+  const results = [
+    { matchId: 'home-scores', status: 'finished' },
+    { matchId: 'away-scores', status: 'finished' },
+    { matchId: 'no-goal', status: 'finished' }
+  ];
+  const rows = [];
+  for (const matchId of ['home-scores', 'away-scores', 'no-goal']) {
+    rows.push(
+      observation(matchId, true, {
+        predictionType: 'first_half_away',
+        minute: 30, score: '0-0', goalsSoFar: 0
+      }),
+      observation(matchId, true, {
+        predictionType: 'first_half_away',
+        minute: 40,
+        score: matchId === 'home-scores' ? '1-0'
+          : matchId === 'away-scores' ? '0-1' : '0-0',
+        goalsSoFar: matchId === 'no-goal' ? 0 : 1,
+        createdAt: '2026-12-20T10:05:00.000Z'
+      })
+    );
+  }
+  const estimate = estimateHistoricalIntervalGoalProbability({
+    observations: rows,
+    results,
+    query: {
+      matchId: 'target',
+      predictionType: 'first_half_away',
+      minute: 30,
+      score: '0-0',
+      asOf: AS_OF
+    },
+    intervalMinutes: 10,
+    minDistinctMatches: 3,
+    priorStrength: 0
+  });
+  assert.equal(estimate.available, true);
+  assert.equal(estimate.sampleCount, 3);
+  assert.equal(estimate.successes, 1);
+  assert.equal(estimate.probability, 33.3);
+});
+
 test('historical NextGoal baseline keeps home and away team markets independent', () => {
   const rows = [
     observation('home-1', true, { predictionType: 'first_half_home' }),
