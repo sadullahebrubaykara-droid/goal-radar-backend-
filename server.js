@@ -1424,7 +1424,7 @@ function summarizeMatchStats(sources, match = null) {
       const hasCompleteSplit = home != null && away != null;
       const splitTolerance = stat === 'xg' ? 0.05 : 0;
       const splitReconciles = hasCompleteSplit && hasExistingTotal &&
-        Math.abs((home + away) - result[stat]) <= splitTolerance;
+        Math.abs((home + away) - result[stat]) <= splitTolerance + 1e-9;
       if (result[stat] == null && total != null) result[stat] = total;
       if (result[stat + 'Home'] == null && home != null &&
           (!hasExistingTotal || splitReconciles)) result[stat + 'Home'] = home;
