@@ -2195,6 +2195,22 @@ test('90 üzeri güven etiketi yeterli bağımsız sonuç ve Wilson alt sınır�
   assert.equal(summary.verified90, false);
 });
 
+test('performans raporu ev sahibi ve deplasman gol pazarlarını ayrı kapsar', () => {
+  const { performanceSummary } = require('../server');
+  const rows = [
+    { matchId: 'performance-home', predictionType: 'first_half_home', probability: 80, outcome: true, minute: 30, createdAt: '2026-12-18T20:00:00.000Z', resolvedAt: '2026-12-18T21:00:00.000Z' },
+    { matchId: 'performance-away', predictionType: 'first_half_away', probability: 80, outcome: false, minute: 30, createdAt: '2026-12-18T20:00:00.000Z', resolvedAt: '2026-12-18T21:00:00.000Z' },
+    { matchId: 'performance-total', predictionType: 'first_half_total', probability: 60, outcome: true, minute: 30, createdAt: '2026-12-18T20:00:00.000Z', resolvedAt: '2026-12-18T21:00:00.000Z' }
+  ];
+  const summary = performanceSummary(rows);
+  assert.equal(summary.count, 3);
+  assert.equal(summary.byMarket.first_half_home.count, 1);
+  assert.equal(summary.byMarket.first_half_home.accuracy, 100);
+  assert.equal(summary.byMarket.first_half_away.count, 1);
+  assert.equal(summary.byMarket.first_half_away.accuracy, 0);
+  assert.equal(summary.byMarket.first_half_total.count, 1);
+});
+
 test('90 doğruluk doğrulaması tekrarlı anlık görüntüleri bağımsız maç gibi saymaz', () => {
   const { performanceSummary } = require('../server');
   const rows = Array.from({ length: 140 }, (_, index) => ({
