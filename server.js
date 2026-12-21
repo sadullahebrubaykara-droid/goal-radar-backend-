@@ -2768,7 +2768,7 @@ function saveSnapshot(m, predictionType, pred, baseline = null, stats = null) {
   // rather than permanently retaining only the first forecast per half.
   const minute = Math.max(0, Number(m.minute || 0));
   const added = Math.max(0, Number(m.addedMinute || 0));
-  const minuteBucket = Math.floor((minute + added / 10) / 5);
+  const minuteBucket = Math.floor((minute + added) / 5);
   const score = `${m.homeScore}-${m.awayScore}`;
   const key = `${m.id}:${predictionType}:${minuteBucket}:${score}`;
   if (lastSnapshot.has(key)) return;
