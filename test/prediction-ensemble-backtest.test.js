@@ -682,6 +682,26 @@ test('default chronological training threshold scales with the feature count', (
 });
 
 
+
+test('chronological shadow report abstains safely when all live benchmark probabilities are invalid', () => {
+  const rows = Array.from({ length: 180 }, (_, index) => trainingRow(index, {
+    modelFeatures: {
+      ...trainingRow(index).modelFeatures,
+      liveModelProbability: ' '
+    }
+  }));
+  const result = evaluateChronologicalEnsemble(rows, {
+    marketTypes: ['first_half_home'],
+    minimumTrainMatches: 30,
+    minimumTestMatches: 15
+  });
+  const market = result.byMarket.first_half_home;
+  assert.equal(market.available, true);
+  assert.equal(market.liveModel, null);
+  assert.equal(market.learnedBeatsLiveBrier, false);
+  assert.equal(market.learnedBeatsLiveLogLoss, false);
+});
+
 test('second-half away feature vector keeps away attack and home defensive context', () => {
   const row = trainingRow(99, {
     predictionType: 'second_half_away',
