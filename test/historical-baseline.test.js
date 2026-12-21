@@ -897,3 +897,44 @@ test('interval baseline shrinks narrow score samples toward the broader market p
   assert.equal(result.successes, 2);
   assert.equal(result.probability, 75);
 });
+
+
+test('interval baseline excludes a match when provider statuses conflict with canceled or postponed', () => {
+  for (const invalidStatus of ['canceled', 'postponed', 'abandoned']) {
+    const matchId = 'conflicting-' + invalidStatus;
+    const result = estimateHistoricalIntervalGoalProbability({
+      observations: [
+        observation(matchId, true, {
+          predictionType: 'remaining_match',
+          minute: 30,
+          score: '0-0',
+          goalsSoFar: 0,
+          createdAt: '2026-12-20T10:00:00.000Z'
+        }),
+        observation(matchId, true, {
+          predictionType: 'remaining_match',
+          minute: 40,
+          score: '1-0',
+          goalsSoFar: 1,
+          createdAt: '2026-12-20T10:10:00.000Z'
+        })
+      ],
+      results: [
+        { matchId, status: 'finished' },
+        { matchId, status: invalidStatus }
+      ],
+      query: {
+        matchId: 'target',
+        predictionType: 'remaining_match',
+        minute: 30,
+        score: '0-0',
+        asOf: AS_OF
+      },
+      intervalMinutes: 10,
+      minDistinctMatches: 1,
+      priorStrength: 0
+    });
+    assert.equal(result.available, false, invalidStatus);
+    assert.equal(result.sampleCount, 0, invalidStatus);
+  }
+});
