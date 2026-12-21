@@ -2799,6 +2799,8 @@ function saveSnapshot(m, predictionType, pred, baseline = null, stats = null) {
         'corners', 'cornersHome', 'cornersAway',
         'yellowCards', 'yellowCardsHome', 'yellowCardsAway',
         'redCards', 'redCardsHome', 'redCardsAway',
+        'saves', 'savesHome', 'savesAway',
+        'fouls', 'foulsHome', 'foulsAway',
         'leagueStrengthTotalAdjustment', 'leagueStrengthShareAdjustment'
       ];
       const metrics = {};
