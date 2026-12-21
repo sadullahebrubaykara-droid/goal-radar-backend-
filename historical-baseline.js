@@ -383,7 +383,10 @@ function estimateHistoricalIntervalGoalProbability({
   }
   const sampleCount = selected.rows.length;
   const successes = selected.rows.filter(row => row.outcome).length;
-  const priorMean = (successes + 1) / (sampleCount + 2);
+  // Shrink a narrow league/minute/score estimate toward the broader market-period
+  // rate, not toward its own rate (which would make the prior a no-op).
+  const priorSuccesses = pairs.filter(row => row.outcome).length;
+  const priorMean = (priorSuccesses + 1) / (pairs.length + 2);
   const posterior = (successes + prior * priorMean) / (sampleCount + prior);
   const available = sampleCount >= minimum;
   return {
