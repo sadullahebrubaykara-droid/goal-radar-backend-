@@ -52,7 +52,7 @@ test('second-half diagnostics report successful creation when existing coverage 
 test('diagnostics identify a completed period without inventing live statistics', () => {
   const result = predictHalfMarkets({}, {
     id: 'diagnostic-period-complete',
-    minute: 90,
+    minute: 92,
     addedMinute: 3
   }, 2);
 
