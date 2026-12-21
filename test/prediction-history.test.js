@@ -1966,6 +1966,23 @@ test('kalibrasyon ve performans ilk tahmini seçerek terminal dakika yanlılığ
   }
 });
 
+test('kalibrasyon özeti eksik olasılıkları sıfır kabul etmez', () => {
+  const { calibrationSummary, predictionHistory } = require('../server');
+  const originalLength = predictionHistory.length;
+  try {
+    predictionHistory.push(
+      { id: 'invalid-null-calibration', matchId: 'invalid-null-calibration', predictionType: 'first_half_away', probability: null, outcome: false, createdAt: '2026-12-20T10:00:00.000Z', resolvedAt: '2026-12-20T10:01:00.000Z' },
+      { id: 'invalid-empty-calibration', matchId: 'invalid-empty-calibration', predictionType: 'first_half_away', probability: '', outcome: false, createdAt: '2026-12-20T10:02:00.000Z', resolvedAt: '2026-12-20T10:03:00.000Z' },
+      { id: 'valid-zero-calibration', matchId: 'valid-zero-calibration', predictionType: 'first_half_away', probability: 0, outcome: false, createdAt: '2026-12-20T10:04:00.000Z', resolvedAt: '2026-12-20T10:05:00.000Z' }
+    );
+    const summary = calibrationSummary();
+    assert.equal(summary.byMarket.first_half_away.resolved, 1);
+    assert.equal(summary.byMarket.first_half_away.correct, 1);
+  } finally {
+    predictionHistory.splice(originalLength);
+  }
+});
+
 test('skoru eksik FT yanıtı düzeltilince sonuçlar ve yarı tahminleri sonradan çözülür', () => {
   const { finishMatch, predictionHistory, halfTimeScores } = require('../server');
   const matchId = 'late-final-score-recovery';
