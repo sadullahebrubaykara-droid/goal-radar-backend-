@@ -2466,7 +2466,7 @@ test('performans raporu null, boş ve boolean olasılıkları sıfır tahmin ola
   const summary = performanceSummary(rows);
   assert.equal(summary.count, 2);
   assert.equal(summary.byMarket.first_half_away.count, 2);
-  assert.equal(summary.byMarket.first_half_away.correct, 1);
+  assert.equal(summary.byMarket.first_half_away.accuracy, 50);
 });
 
 test('90 doğruluk doğrulaması tekrarlı anlık görüntüleri bağımsız maç gibi saymaz', () => {
