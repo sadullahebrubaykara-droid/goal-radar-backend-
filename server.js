@@ -40,7 +40,7 @@ const HISTORY_LIMIT = 5000;
 
 const FINISHED = [
   'finished', 'ft', 'full_time', 'fulltime',
-  'after_extra_time', 'after_penalties'
+  'aet', 'after_extra_time', 'after_penalties'
 ];
 
 const DEAD = ['cancelled', 'canceled', 'abandoned', 'postponed'];
@@ -3173,6 +3173,26 @@ function buildSpecialMarketModels(match, history = resultHistory) {
 
 function finishMatch(m) {
   stopPitchLiveStream(m.id);
+
+  // Canceled, postponed and abandoned fixtures are terminal for list cleanup,
+  // but they are not completed football results and must never resolve forecasts.
+  if (!isFinalResultStatus(m.status)) {
+    matches.delete(m.id);
+    analyses.delete(m.id);
+    terminalStatusChecks.delete(m.id);
+    matchDetailsCache.delete(m.id);
+    matchSquadCache.delete(m.id);
+    lastScore.delete(m.id);
+    lastPeriod.delete(m.id);
+    halfTimeGoals.delete(m.id);
+    halfTimeScores.delete(m.id);
+    halfTimeStats.delete(m.id);
+    for (const key of lastSnapshot.keys()) {
+      if (key.startsWith(m.id + ':')) lastSnapshot.delete(key);
+    }
+    return false;
+  }
+
   // Skor daha önce doğrulanmışsa tekrarlanan FT yanıtını yok say.
   // Eksik skorla gelen ilk FT kaydı ise sağlayıcı düzeltmesini kabul et.
   const previousCompleted = completed.get(m.id);
