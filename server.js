@@ -3120,19 +3120,18 @@ function predictionPhaseGoals(m, predictionType) {
   const away = parseValidGoalScore(m?.awayScore);
   if (home == null || away == null) return null;
   const total = home + away;
-  if (predictionType === 'first_half_home') return home;
-  if (predictionType === 'first_half_away') return away;
+
+  // Calibration phase is shared by all markets within the same half.
+  // A home-only or away-only goal must not create different pre/post-goal
+  // cohorts for the two team markets.
+  if (predictionType.startsWith('first_half_')) return total;
+
   if (predictionType.startsWith('second_half_')) {
     const halfTime = halfTimeScores.get(m.id);
     if (!halfTime || typeof halfTime !== 'object') return null;
-    if (predictionType === 'second_half_home') {
-      return Math.max(0, home - Number(halfTime.home || 0));
-    }
-    if (predictionType === 'second_half_away') {
-      return Math.max(0, away - Number(halfTime.away || 0));
-    }
     return Math.max(0, total - Number(halfTime.total || 0));
   }
+
   return total;
 }
 
