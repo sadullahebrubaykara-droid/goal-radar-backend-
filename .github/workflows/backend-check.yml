@@ -17,6 +17,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check scraper service Python syntax
+        run: python -m py_compile scraper_service/secure_run.py
       - name: Install dependencies
         run: npm ci
       - name: Check JavaScript syntax
