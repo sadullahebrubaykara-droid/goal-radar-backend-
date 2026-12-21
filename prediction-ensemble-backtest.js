@@ -255,19 +255,48 @@ function scoreProbabilities(probabilities, labels) {
   let brier = 0;
   let logLoss = 0;
   let correct = 0;
+  let predictedTotal = 0;
+  let observedTotal = 0;
+  const bins = Array.from({ length: 10 }, (_, index) => ({
+    lower: index / 10,
+    upper: (index + 1) / 10,
+    count: 0,
+    predictedTotal: 0,
+    observedTotal: 0
+  }));
   for (let index = 0; index < probabilities.length; index += 1) {
     const p = Math.max(1e-7, Math.min(1 - 1e-7, probabilities[index]));
     const y = labels[index];
     brier += (p - y) ** 2;
     logLoss -= y * Math.log(p) + (1 - y) * Math.log(1 - p);
     if ((p >= 0.5) === Boolean(y)) correct += 1;
+    predictedTotal += p;
+    observedTotal += y;
+    const binIndex = Math.min(9, Math.floor(p * 10));
+    bins[binIndex].count += 1;
+    bins[binIndex].predictedTotal += p;
+    bins[binIndex].observedTotal += y;
   }
   const count = probabilities.length;
+  const calibrationBins = bins.filter(bin => bin.count > 0).map(bin => ({
+    range: [bin.lower, bin.upper],
+    count: bin.count,
+    meanPredicted: Math.round(bin.predictedTotal / bin.count * 1000) / 1000,
+    observedRate: Math.round(bin.observedTotal / bin.count * 1000) / 1000
+  }));
+  const expectedCalibrationError = bins.reduce((sum, bin) => sum +
+    bin.count / count * (bin.count
+      ? Math.abs(bin.predictedTotal / bin.count - bin.observedTotal / bin.count)
+      : 0), 0);
   return {
     count,
     accuracy: Math.round(correct / count * 1000) / 10,
     brier: Math.round(brier / count * 10000) / 10000,
-    logLoss: Math.round(logLoss / count * 10000) / 10000
+    logLoss: Math.round(logLoss / count * 10000) / 10000,
+    meanPredictedProbability: Math.round(predictedTotal / count * 1000) / 1000,
+    observedRate: Math.round(observedTotal / count * 1000) / 1000,
+    expectedCalibrationError: Math.round(expectedCalibrationError * 10000) / 10000,
+    calibrationBins
   };
 }
 
