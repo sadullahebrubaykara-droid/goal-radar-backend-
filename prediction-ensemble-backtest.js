@@ -479,6 +479,21 @@ function evaluateChronologicalEnsemble(history, options = {}) {
   const marketTypes = options.marketTypes || MARKET_TYPES;
   const byMarket = {};
   for (const marketType of marketTypes) {
+    const marketRows = (Array.isArray(history) ? history : []).filter(row =>
+      row?.predictionType === marketType
+    );
+    const resolvedRows = marketRows.filter(row => row.resolved === true &&
+      typeof row.outcome === 'boolean' && row.matchId != null
+    );
+    const featureRows = resolvedRows.filter(row =>
+      Boolean(row.modelFeatures) && Boolean(buildFeatureVector(row))
+    );
+    const featureCoverage = {
+      historyRows: marketRows.length,
+      resolvedRows: resolvedRows.length,
+      featureRows: featureRows.length,
+      excludedMissingFeatures: resolvedRows.length - featureRows.length
+    };
     const selected = uniqueFirstRows(history, marketType)
       .map(item => ({ ...item, vector: buildFeatureVector(item.row) }))
       .filter(item => item.vector);
@@ -495,6 +510,7 @@ function evaluateChronologicalEnsemble(history, options = {}) {
     const purgedTrainMatches = initialTrain.length - train.length;
     if (train.length < minimumTrain || test.length < minimumTest) {
       byMarket[marketType] = {
+        ...featureCoverage,
         available: false,
         sampleMatches: selected.length,
         trainMatches: train.length,
@@ -507,6 +523,7 @@ function evaluateChronologicalEnsemble(history, options = {}) {
     const labels = train.map(item => item.row.outcome ? 1 : 0);
     if (new Set(labels).size < 2) {
       byMarket[marketType] = {
+        ...featureCoverage,
         available: false, sampleMatches: selected.length,
         trainMatches: train.length, testMatches: test.length, purgedTrainMatches,
         reason: 'Eğitim kümesinde iki sonuç sınıfı da bulunmalı.'
@@ -578,6 +595,7 @@ function evaluateChronologicalEnsemble(history, options = {}) {
         : 0
     })).sort((a, b) => b.positiveBrierImpactSharePercent - a.positiveBrierImpactSharePercent);
     byMarket[marketType] = {
+      ...featureCoverage,
       available: true,
       sampleMatches: selected.length,
       trainMatches: train.length,
