@@ -521,23 +521,25 @@ function evaluateChronologicalEnsemble(history, options = {}) {
     const historicalRows = test.filter(item =>
       numberOrNull(item.row.modelFeatures.historicalProbability) != null
     );
+    // Keep broad historical coverage as a diagnostic, but compare models
+    // only on the exact same held-out matches where all compared forecasts exist.
     const historical = scoreProbabilities(historicalRows.map(item =>
       Number(item.row.modelFeatures.historicalProbability) / 100
     ), historicalRows.map(item => item.row.outcome ? 1 : 0));
-    const historicalLabels = historicalRows.map(item => item.row.outcome ? 1 : 0);
     const liveHistoricalRows = historicalRows.filter(item =>
       liveModelProbabilityForRow(item.row) != null
+    );
+    const historicalOnLiveSample = scoreProbabilities(
+      liveHistoricalRows.map(item => Number(item.row.modelFeatures.historicalProbability) / 100),
+      liveHistoricalRows.map(item => item.row.outcome ? 1 : 0)
     );
     const liveOnHistoricalSample = scoreProbabilities(
       liveHistoricalRows.map(item => liveModelProbabilityForRow(item.row) / 100),
       liveHistoricalRows.map(item => item.row.outcome ? 1 : 0)
     );
-    const learnedHistoricalRows = historicalRows.filter(item =>
-      liveModelProbabilityForRow(item.row) != null
-    );
     const learnedOnHistoricalSample = scoreProbabilities(
-      learnedHistoricalRows.map(item => model.predict(item.vector)),
-      learnedHistoricalRows.map(item => item.row.outcome ? 1 : 0)
+      liveHistoricalRows.map(item => model.predict(item.vector)),
+      liveHistoricalRows.map(item => item.row.outcome ? 1 : 0)
     );
     const groups = [...new Set(FEATURE_NAMES.map(featureGroup))];
     const ablationImpact = groups.map(group => {
@@ -580,24 +582,26 @@ function evaluateChronologicalEnsemble(history, options = {}) {
       learnedOnLiveSample,
       liveComparisonMatches: liveRows.length,
       historicalReference: historical,
+      historicalOnLiveSample,
       liveOnHistoricalSample,
       learnedOnHistoricalSample,
       historicalCoverageMatches: historicalRows.length,
+      historicalLiveComparisonMatches: liveHistoricalRows.length,
       historicalBeatsLiveBrierOnSameMatches: Boolean(
-        historical && liveOnHistoricalSample &&
-        historical.brier < liveOnHistoricalSample.brier
+        historicalOnLiveSample && liveOnHistoricalSample &&
+        historicalOnLiveSample.brier < liveOnHistoricalSample.brier
       ),
       historicalBeatsLiveLogLossOnSameMatches: Boolean(
-        historical && liveOnHistoricalSample &&
-        historical.logLoss < liveOnHistoricalSample.logLoss
+        historicalOnLiveSample && liveOnHistoricalSample &&
+        historicalOnLiveSample.logLoss < liveOnHistoricalSample.logLoss
       ),
       learnedBeatsLiveBrierOnHistoricalMatches: Boolean(
         learnedOnHistoricalSample && liveOnHistoricalSample &&
         learnedOnHistoricalSample.brier < liveOnHistoricalSample.brier
       ),
       learnedBeatsHistoricalBrierOnSameMatches: Boolean(
-        learnedOnHistoricalSample && historical &&
-        learnedOnHistoricalSample.brier < historical.brier
+        learnedOnHistoricalSample && historicalOnLiveSample &&
+        learnedOnHistoricalSample.brier < historicalOnLiveSample.brier
       ),
       learnedSignals: learned,
       learnedBeatsLiveBrier: Boolean(
