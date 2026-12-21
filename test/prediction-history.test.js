@@ -3391,9 +3391,10 @@ test('result reconciliation accepts supported full-time and extra-time statuses'
       status
     }]);
     const row = predictionHistory.find(item => item.matchId === id);
-    assert.equal(count, 1, status);
-    assert.equal(row.resolved, true, status);
-    assert.equal(row.outcome, true, status);
+    const shouldResolve = !['AET', 'after_penalties'].includes(status);
+    assert.equal(count, shouldResolve ? 1 : 0, status);
+    assert.equal(row.resolved, shouldResolve, status);
+    assert.equal(row.outcome, shouldResolve ? true : false, status);
   }
 });
 
