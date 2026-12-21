@@ -316,6 +316,25 @@ function match(id, homeScore = 0, awayScore = 0, minute = 30) {
   };
 }
 
+test('ilk yarı takım pazarları aynı toplam gol fazını kullanır', () => {
+  const { predictionPhaseGoals } = require('../server');
+  const m = match('first-half-shared-phase', 0, 1, 38);
+  assert.equal(predictionPhaseGoals(m, 'first_half_total'), 1);
+  assert.equal(predictionPhaseGoals(m, 'first_half_home'), 1);
+  assert.equal(predictionPhaseGoals(m, 'first_half_away'), 1);
+});
+
+test('ikinci yarı takım pazarları devre arası skorunu dışarıda bırakıp ortak faz kullanır', () => {
+  const { predictionPhaseGoals, halfTimeScores } = require('../server');
+  const id = 'second-half-shared-phase';
+  halfTimeScores.set(id, { home: 1, away: 0, total: 1 });
+  const m = match(id, 1, 1, 72);
+  assert.equal(predictionPhaseGoals(m, 'second_half_total'), 1);
+  assert.equal(predictionPhaseGoals(m, 'second_half_home'), 1);
+  assert.equal(predictionPhaseGoals(m, 'second_half_away'), 1);
+  halfTimeScores.delete(id);
+});
+
 test('AET sonucu normal ikinci yarı pazarlarını uzatma golleriyle sonuçlandırmaz', () => {
   const { resolveHalfTimePredictions, predictionHistory } = require('../server');
   const matchId = 'aet-second-half-is-unknown';
