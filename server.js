@@ -84,11 +84,6 @@ const pitchApiShotXgDiagnostics = {
   missingMatchIdChecks: 0, missingTeamIdChecks: 0,
   missingIdentityMatchIds: new Set(), errors: 0,
   lastAttemptAt: null, lastSuccessAt: null, lastStatus: 'not_checked'
-const pitchApiShotXgDiagnostics = {
-  attempts: 0, successes: 0, emptyResponses: 0,
-  missingMatchIdChecks: 0, missingTeamIdChecks: 0,
-  missingIdentityMatchIds: new Set(), errors: 0,
-  lastAttemptAt: null, lastSuccessAt: null, lastStatus: 'not_checked'
 };
 const MAX_TRACKED_MISSING_SHOT_XG_IDENTITIES = 250;
 function trackMissingShotXgIdentity(matchId) {
