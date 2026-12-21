@@ -190,8 +190,9 @@ function evaluateLiveDecisionPoints(history, options = {}) {
         const effectiveMinute = minute + addedMinute;
         const createdAt = Date.parse(row.createdAt || '');
         const resolvedAt = Date.parse(row.resolvedAt || '');
-        if (!Number.isFinite(minute) || !Number.isFinite(addedMinute) ||
-            addedMinute < 0 || !Number.isFinite(effectiveMinute) ||
+        if (!Number.isFinite(minute) || minute < 0 ||
+            !Number.isFinite(addedMinute) || addedMinute < 0 ||
+            !Number.isFinite(effectiveMinute) || effectiveMinute < 0 ||
             !Number.isFinite(createdAt) || !Number.isFinite(resolvedAt) ||
             resolvedAt < createdAt || effectiveMinute > targetMinute ||
             targetMinute - effectiveMinute > 5) continue;
