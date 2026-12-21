@@ -1,6 +1,6 @@
 'use strict';
 
-const { evaluateChronologicalEnsemble } = require('./prediction-ensemble-backtest');
+const { evaluateChronologicalEnsemble, evaluateLiveDecisionPoints } = require('./prediction-ensemble-backtest');
 
 const express = require('express');
 const cors = require('cors');
@@ -2734,6 +2734,7 @@ function performanceSummary(history = predictionHistory) {
     buckets,
     confidenceBands,
     chronologicalEnsemble: evaluateChronologicalEnsemble(history),
+    liveDecisionPoints: evaluateLiveDecisionPoints(history),
     verified90: Boolean(ninetyBand?.verified_90),
     confidencePolicy: {
       minimumSamplesForVerified90: 100,
