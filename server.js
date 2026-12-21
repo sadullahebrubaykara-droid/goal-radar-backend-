@@ -2868,7 +2868,12 @@ function saveSnapshot(m, predictionType, pred, baseline = null, stats = null) {
         const number = Number(value);
         if (Number.isFinite(number)) metrics[key] = number;
       }
-      const historical = Number(pred.historicalBaseline?.probability);
+      const historicalValue = pred.historicalBaseline?.probability;
+      const historical = historicalValue == null || historicalValue === ''
+        ? null : Number(historicalValue);
+      const liveValue = pred.olur;
+      const rawValue = pred.raw;
+      const momentumValue = pred.momentumAdjustment;
       return {
         schemaVersion: 1,
         metrics,
@@ -2888,16 +2893,22 @@ function saveSnapshot(m, predictionType, pred, baseline = null, stats = null) {
         // Store the final probability shown to users as the live-model
         // benchmark. Keep the pre-calibration raw output separately so the
         // shadow backtest never compares against a different forecast.
-        liveModelProbability: Number.isFinite(Number(pred.olur))
-          ? Number(pred.olur) : null,
-        rawModelProbability: pred.raw != null && Number.isFinite(Number(pred.raw))
-          ? Number(pred.raw) * 100 : null,
+        liveModelProbability: liveValue != null && liveValue !== '' &&
+          Number.isFinite(Number(liveValue)) &&
+          Number(liveValue) >= 0 && Number(liveValue) <= 100
+          ? Number(liveValue) : null,
+        rawModelProbability: rawValue != null && rawValue !== '' &&
+          Number.isFinite(Number(rawValue)) &&
+          Number(rawValue) >= 0 && Number(rawValue) <= 1
+          ? Number(rawValue) * 100 : null,
         historicalProbability: pred.historicalBaseline?.available &&
-          Number.isFinite(historical) ? historical : null,
-        historicalSampleCount: Number(pred.historicalBaseline?.distinctMatchCount || 0),
-        momentumAdjustment: pred.momentumAdjustment != null &&
-          Number.isFinite(Number(pred.momentumAdjustment))
-          ? Number(pred.momentumAdjustment) : null
+          historical != null && Number.isFinite(historical) &&
+          historical >= 0 && historical <= 100 ? historical : null,
+        historicalSampleCount: Number.isFinite(Number(pred.historicalBaseline?.distinctMatchCount))
+          ? Math.max(0, Number(pred.historicalBaseline.distinctMatchCount)) : 0,
+        momentumAdjustment: momentumValue != null && momentumValue !== '' &&
+          Number.isFinite(Number(momentumValue))
+          ? Number(momentumValue) : null
       };
     })(),
     probability: pred.olur,
