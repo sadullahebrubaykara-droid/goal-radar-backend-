@@ -61,7 +61,7 @@ function buildFeatureVector(row) {
   const half = Number(row.half);
   const elapsed = half === 2 ? Math.max(1, minute - 45 + added / 10)
     : Math.max(1, minute + added / 10);
-  const periodEnd = half === 1 ? 47 : 92;
+  const periodEnd = half === 1 || half === 2 ? 47 : 92;
   const remaining = Math.max(0, periodEnd - elapsed);
   const scoreParts = String(row.score || '').match(/^(\d+)\s*[-:]\s*(\d+)$/);
   const homeScore = scoreParts ? Number(scoreParts[1]) : null;
