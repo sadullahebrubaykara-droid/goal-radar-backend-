@@ -3439,6 +3439,43 @@ test('tamamlanan sonuç sağlayıcı maç kimliklerini ve fikstür bağlamını 
   }
 });
 
+test('sonuç geri yükleme aynı maç kimliğini tekilleştirir ve skor çelişkisini saklar', () => {
+  const { restoreResultRows } = require('../server');
+  const rows = [
+    {
+      match_id: 'same-match',
+      home: 'Ev', away: 'Dep', home_score: 2, away_score: 1,
+      status: 'FT', finished_at: '2026-12-21T20:00:00.000Z',
+      statistics: { _fixtureIdentity: { provider: 'pitchapi' } }
+    },
+    {
+      match_id: 'same-match',
+      home: 'Ev', away: 'Dep', home_score: 3, away_score: 1,
+      status: 'FT', finished_at: '2026-12-21T19:59:00.000Z',
+      statistics: { _fixtureIdentity: { provider: 'sportapi' } }
+    },
+    {
+      match_id: 'other-match',
+      home: 'A', away: 'B', home_score: 0, away_score: 0,
+      status: 'FT', finished_at: '2026-12-21T18:00:00.000Z'
+    }
+  ];
+  const restored = restoreResultRows(rows);
+  assert.equal(restored.length, 2);
+  const canonical = restored.find(row => row.matchId === 'same-match');
+  assert.equal(canonical.homeScore, 2);
+  assert.equal(canonical.awayScore, 1);
+  assert.equal(canonical.statistics._resultAudit.length, 1);
+  assert.equal(canonical.statistics._resultAudit[0].provider, 'sportapi');
+  assert.equal(restored[1].matchId, 'same-match');
+});
+
+test('sonuç geri yükleme geçersiz ve kimliksiz satırları atlar', () => {
+  const { restoreResultRows } = require('../server');
+  assert.deepEqual(restoreResultRows(null), []);
+  assert.deepEqual(restoreResultRows([{ home: 'Ev', away: 'Dep' }]), []);
+});
+
 test('tamamlanmış maç yedek sağlayıcı kimliğiyle güvenli biçimde bulunur', () => {
   const {
     findCompletedFixtureMatch,
