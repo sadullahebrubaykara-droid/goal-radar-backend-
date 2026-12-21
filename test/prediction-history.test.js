@@ -595,6 +595,43 @@ test('kalibrasyon aynı maç ve pazarı tek kez sayıp ilk tahminin yanlış poz
   assert.equal(market.trueNegativeCount, 0);
 });
 
+test('kalibrasyon ve performans raporları geçersiz zamanı atlar ve eşit zaman damgasını kararlı seçer', () => {
+  const { calibrationSummary, performanceSummary, predictionHistory } = require('../server');
+  resetHistory();
+  const sameTimeLaterId = {
+    id: 'z-snapshot', matchId: 'stable-first-choice',
+    predictionType: 'first_half_home', probability: 75, outcome: true,
+    minute: 20, createdAt: '2026-12-18T19:20:00.000Z',
+    resolvedAt: '2026-12-18T19:30:00.000Z'
+  };
+  const sameTimeEarlierId = {
+    id: 'a-snapshot', matchId: 'stable-first-choice',
+    predictionType: 'first_half_home', probability: 25, outcome: false,
+    minute: 20, createdAt: '2026-12-18T19:20:00.000Z',
+    resolvedAt: '2026-12-18T19:30:00.000Z'
+  };
+  const invalidTime = {
+    id: '0-invalid-time', matchId: 'stable-first-choice',
+    predictionType: 'first_half_home', probability: 99, outcome: true,
+    minute: 1, createdAt: 'not-a-date',
+    resolvedAt: '2026-12-18T19:30:00.000Z'
+  };
+  predictionHistory.push(sameTimeLaterId, invalidTime, sameTimeEarlierId);
+
+  const calibration = calibrationSummary().byMarket.first_half_home;
+  assert.equal(calibration.resolved, 1);
+  assert.equal(calibration.trueNegativeCount, 1);
+  assert.equal(calibration.truePositiveCount, 0);
+  assert.equal(performanceSummary().count, 1);
+
+  resetHistory();
+  predictionHistory.push(sameTimeEarlierId, sameTimeLaterId, invalidTime);
+  const reversed = calibrationSummary().byMarket.first_half_home;
+  assert.equal(reversed.resolved, 1);
+  assert.equal(reversed.trueNegativeCount, 1);
+  assert.equal(performanceSummary().count, 1);
+});
+
 test('ev sahibi ve deplasman pazarları yanlış pozitifleri ayrı raporlar', () => {
   const { calibrationSummary, predictionHistory } = require('../server');
   resetHistory();
