@@ -254,6 +254,31 @@ test('reconciliation tüm uzatma ve penaltı final durumlarında ikinci yarı pa
   }
 });
 
+test('sağlayıcılar FT ve AET durumunda çelişirse ikinci yarı tahminleri çözülmez', () => {
+  const { reconcilePredictionsWithResults, predictionHistory, halfTimeScores } = require('../server');
+  for (const rows of [
+    ['finished', 'AET'],
+    ['AET', 'finished']
+  ]) {
+    resetHistory();
+    const id = 'mixed-final-status-' + rows.join('-');
+    halfTimeScores.set(id, { home: 1, away: 0, total: 1 });
+    for (const predictionType of ['second_half_total', 'second_half_home', 'second_half_away']) {
+      predictionHistory.push({
+        id: id + ':' + predictionType, matchId: id, predictionType,
+        goalsSoFar: 0, probability: 60, outcome: null, resolved: false
+      });
+    }
+    reconcilePredictionsWithResults(rows.map(status => ({
+      matchId: id, homeScore: 3, awayScore: 2, status
+    })));
+    for (const predictionType of ['second_half_total', 'second_half_home', 'second_half_away']) {
+      assert.equal(predictionHistory.find(row => row.id === id + ':' + predictionType).resolved, false);
+    }
+    halfTimeScores.delete(id);
+  }
+});
+
 test('devre arası ve maç sonu skoruyla altı pazar doğru sonuçlandırılır', () => {
   const { resolveHalfTimePredictions, predictionHistory } = require('../server');
   resetHistory();
