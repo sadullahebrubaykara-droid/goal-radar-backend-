@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const {
   buildPitchApiPostMatchContext,
   mergePostMatchShotXg,
+  mergeRetrospectiveShotXgIntoModelFeatures,
   isValidShotXg,
   getPostMatchShotRetryPlan,
   schedulePostMatchShotRetry
@@ -194,4 +195,28 @@ test('never retries a completed ingestion and uses bounded retry delays', () => 
     finishedAt: '2026-12-21T14:00:00.000Z', attempts: 99, outcome: 'error', nowMs: now
   });
   assert.equal(Date.parse(capped) - now, 160 * 60 * 1000);
+});
+
+test('marks backfilled shot xG as retrospective and preserves existing model features', () => {
+  const features = {
+    schemaVersion: 1,
+    metrics: { xg: 1.2, shots: 8 },
+    context: { elapsedMinute: 72 },
+    shadow: { anotherExperiment: { value: 9 } }
+  };
+  const merged = mergeRetrospectiveShotXgIntoModelFeatures(features, shotXg);
+  assert.deepEqual(merged.metrics, features.metrics);
+  assert.deepEqual(merged.context, features.context);
+  assert.deepEqual(merged.shadow.anotherExperiment, { value: 9 });
+  assert.equal(merged.shadow.shotXg.totalXg, shotXg.totalXg);
+  assert.equal(merged.shadow.shotXg.retrospectiveOnly, true);
+  assert.equal(merged.shadow.shotXg.availableAtPredictionTime, false);
+  assert.equal(features.shadow.shotXg, undefined);
+});
+
+test('rejects invalid shot xG when attaching retrospective snapshot evidence', () => {
+  assert.equal(mergeRetrospectiveShotXgIntoModelFeatures({}, null), null);
+  assert.equal(mergeRetrospectiveShotXgIntoModelFeatures({}, {
+    ...shotXg, totalXg: NaN
+  }), null);
 });
