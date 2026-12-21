@@ -56,8 +56,12 @@ alter table public.goal_radar_results
 create table if not exists public.goal_radar_notification_devices (
   token text primary key,
   enabled boolean not null default true,
+  preferences jsonb not null default '{}'::jsonb,
   updated_at timestamptz not null default now()
 );
+
+alter table public.goal_radar_notification_devices
+  add column if not exists preferences jsonb not null default '{}'::jsonb;
 
 alter table public.goal_radar_prediction_snapshots enable row level security;
 alter table public.goal_radar_results enable row level security;

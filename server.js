@@ -78,6 +78,7 @@ const predictionHistory = [];
 const resultHistory = [];
 const notificationEvents = [];
 const notificationTokens = new Map();
+const sentRedCardNotifications = new Set();
 const lastScore = new Map();
 const lastSnapshot = new Map();
 const halfTimeGoals = new Map();
@@ -522,7 +523,7 @@ async function restorePersistentState() {
     const [predictions, results, devices] = await Promise.all([
       supabaseRequest('goal_radar_prediction_snapshots?select=*&order=created_at.desc&limit=5000'),
       supabaseRequest('goal_radar_results?select=*&order=finished_at.desc&limit=1000'),
-      supabaseRequest('goal_radar_notification_devices?select=token,enabled&limit=1000')
+      supabaseRequest('goal_radar_notification_devices?select=token,enabled,preferences&limit=1000')
     ]);
 
     const restoredSnapshots = Array.isArray(predictions)
@@ -570,7 +571,10 @@ async function restorePersistentState() {
 
     if (Array.isArray(devices)) {
       for (const row of devices) {
-        if (row.token) notificationTokens.set(row.token, row.enabled !== false);
+        if (row.token) notificationTokens.set(row.token, {
+          enabled: row.enabled !== false,
+          preferences: row.preferences && typeof row.preferences === 'object' ? row.preferences : {}
+        });
       }
     }
 
@@ -3550,6 +3554,10 @@ function finishMatch(m) {
   }
 
   const goals = totalGoals(m);
+  sendPushNotification('Maç sona erdi',
+    m.home + ' ' + m.homeScore + '-' + m.awayScore + ' ' + m.away,
+    { type: 'match_finished', matchId: m.id, score: String(m.homeScore) + '-' + String(m.awayScore) }
+  ).catch(error => console.warn('Maç sonucu bildirimi gönderilemedi:', error.message));
   const finalAnalysis = analyses.get(m.id) || null;
   const finalStatistics = finalAnalysis?.statistics
     ? { ...finalAnalysis.statistics }
@@ -3764,9 +3772,16 @@ async function sendPushNotification(title, body, data = {}) {
   }
 
   let sent = 0;
-  for (const [token, enabled] of [...notificationTokens.entries()]) {
+  for (const [token, device] of [...notificationTokens.entries()]) {
     if (!isCurrent()) break;
-    if (!enabled) continue;
+    if (!device?.enabled) continue;
+    const type = String(data.type || '');
+    const category = type.includes('goal') ? 'goals'
+      : type.includes('red_card') ? 'redCards'
+      : type.includes('match_started') ? 'matchStart'
+      : type.includes('match_finished') ? 'matchFinished'
+      : 'matchUpdates';
+    if (device.preferences?.[category] === false) continue;
     const response = await fetch(
       'https://fcm.googleapis.com/v1/projects/' + encodeURIComponent(auth.projectId) + '/messages:send',
       {
@@ -3965,6 +3980,37 @@ async function analyze(m, live) {
       minute: m.minute,
       createdAt: now()
     }, 1000);
+  }
+
+  // A first live snapshot at kickoff can produce a single match-start push.
+  // Do not infer a start after a backend restart halfway through the match.
+  if (previousHalf == null && isLive(m) && Number(m.minute || 0) <= 1) {
+    sendPushNotification('Maç başladı', m.home + ' - ' + m.away, {
+      type: 'match_started', matchId: m.id, minute: m.minute
+    }).catch(error => console.warn('Maç başlangıç bildirimi gönderilemedi:', error.message));
+  }
+
+  // Provider event timelines are normalized before analysis. Deduplicate red
+  // cards across repeated live snapshots so a single incident notifies once.
+  for (const event of Array.isArray(m.events) ? m.events : []) {
+    const redCardText = [event.type, event.detail, event.description]
+      .filter(Boolean).join(' ').toLowerCase();
+    if (!redCardText.includes('red card') && !redCardText.includes('second yellow')) continue;
+    const eventKey = String(event.id || [
+      event.minute || '', event.addedMinute || '',
+      event.side || event.teamSide || '', event.player?.name || '', redCardText
+    ].join(':'));
+    const notificationKey = m.id + ':' + eventKey;
+    if (sentRedCardNotifications.has(notificationKey)) continue;
+    sentRedCardNotifications.add(notificationKey);
+    if (sentRedCardNotifications.size > 5000) {
+      sentRedCardNotifications.delete(sentRedCardNotifications.values().next().value);
+    }
+    const team = event.team?.name || (event.side === 'home' ? m.home : event.side === 'away' ? m.away : 'Takım');
+    sendPushNotification('Kırmızı kart', team + ' kırmızı kart gördü • ' + m.home + ' ' +
+      m.homeScore + '-' + m.awayScore + ' ' + m.away, {
+      type: 'red_card', matchId: m.id, minute: event.minute || m.minute
+    }).catch(error => console.warn('Kırmızı kart bildirimi gönderilemedi:', error.message));
   }
 
   const halftimeBoundaryObserved =
@@ -4174,7 +4220,7 @@ async function analyze(m, live) {
       notificationPrediction.olur + remainingText;
 
     sendPushNotification(title, body, {
-      type: scoreChanged ? 'goal_prediction_update' : 'prediction_update',
+      type: scoreChanged ? 'goal' : 'prediction_update',
       matchId: m.id,
       probability: notificationPrediction.olur,
       minute: m.minute,
@@ -4184,6 +4230,15 @@ async function analyze(m, live) {
     }).catch(error => {
       console.warn('FCM bildirim gönderilemedi:', error.message);
     });
+  } else if (scoreChanged) {
+    // A goal is important even when the live stats are temporarily incomplete
+    // and no fresh OLUR/OLMAZ probability can be produced.
+    sendPushNotification('Gol oldu',
+      m.home + ' ' + m.homeScore + '-' + m.awayScore + ' ' + m.away +
+        ' • ' + m.minute + '’',
+      { type: 'goal', matchId: m.id, minute: m.minute,
+        score: String(m.homeScore) + '-' + String(m.awayScore) }
+    ).catch(error => console.warn('Gol bildirimi gönderilemedi:', error.message));
   }
 }
 
@@ -6523,11 +6578,20 @@ app.post('/api/notifications/register', (req, res) => {
   }
 
   const enabled = req.body?.enabled !== false;
-  notificationTokens.set(token, enabled);
+  const rawPreferences = req.body?.preferences && typeof req.body.preferences === 'object'
+    ? req.body.preferences : {};
+  const preferences = {
+    goals: rawPreferences.goals !== false,
+    matchUpdates: rawPreferences.matchUpdates !== false,
+    matchStart: rawPreferences.matchStart !== false,
+    matchFinished: rawPreferences.matchFinished !== false,
+    redCards: rawPreferences.redCards !== false
+  };
+  notificationTokens.set(token, { enabled, preferences });
   if (supabaseConfigured()) {
     supabaseRequest('goal_radar_notification_devices?on_conflict=token', {
       method: 'POST',
-      body: [{ token, enabled, updated_at: now() }],
+      body: [{ token, enabled, preferences, updated_at: now() }],
       prefer: 'resolution=merge-duplicates,return=minimal'
     }).catch(error => console.warn('Cihaz tercihi Supabase kaydı başarısız:', error.message));
   }
@@ -6536,6 +6600,7 @@ app.post('/api/notifications/register', (req, res) => {
     success: true,
     registered: true,
     enabled,
+    preferences,
     device_count: notificationTokens.size,
     delivery: env.FIREBASE_SERVICE_ACCOUNT_JSON ? 'fcm_http_v1_configured' : 'pending_firebase_admin_setup'
   });
