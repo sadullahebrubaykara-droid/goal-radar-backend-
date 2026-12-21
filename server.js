@@ -3160,16 +3160,21 @@ function resolvePredictions(matchId, predictionType, finalTotalGoals) {
   for (const row of predictionHistory) {
     if (
       row.matchId !== matchId ||
-      row.predictionType !== predictionType ||
-      isSnapshotResolved(row)
+      row.predictionType !== predictionType
     ) continue;
 
     const baseline = Number(row.goalsSoFar);
     if (!Number.isFinite(baseline) || baseline < 0) continue;
 
+    // Aynı kanonik bitiş skoru tekrar işlendiğinde gereksiz yazım yapma.
+    // Ancak daha önce hatalı/erken bir FT skoru ile çözülmüş kayıt varsa,
+    // doğrulanmış yeni sonuçla outcome değerini yeniden hesapla.
+    const nextOutcome = finalGoals > baseline;
+    if (isSnapshotResolved(row) && row.outcome === nextOutcome) continue;
+
     // Her tahmin, tahmin anındaki dönem skoruyla o dönemin gerçek
     // bitiş skorunu karşılaştırır; eksik skor asla "olmaz" sayılmaz.
-    row.outcome = finalGoals > baseline;
+    row.outcome = nextOutcome;
     row.resolved = true;
     row.resolvedAt = now();
     persistSnapshot(row);
