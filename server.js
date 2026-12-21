@@ -4011,7 +4011,7 @@ async function analyze(m, live) {
       league: m.league,
       asOf: now()
     },
-    minDistinctMatches: 100,
+    minDistinctMatches: 10,
     priorStrength: 20
   });
   const activeHistoricalPredictionType = half === 1
@@ -4032,7 +4032,7 @@ async function analyze(m, live) {
       asOf: now()
     },
     intervalMinutes,
-    minDistinctMatches: 100,
+    minDistinctMatches: 10,
     priorStrength: 20
   });
   const unavailableHistoricalBaseline = reason => ({

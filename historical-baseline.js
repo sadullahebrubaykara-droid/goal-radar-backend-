@@ -76,6 +76,14 @@ function timestamp(value) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function confidenceForSample(count) {
+  if (count >= 100) return 'stronger_sample';
+  if (count >= 50) return 'moderate_sample';
+  if (count >= 20) return 'low_sample';
+  if (count >= 10) return 'exploratory_sample';
+  return 'insufficient_sample';
+}
+
 function compareStableRows(a, b) {
   const timeA = Number.isFinite(a?.createdAtMs) ? a.createdAtMs : 0;
   const timeB = Number.isFinite(b?.createdAtMs) ? b.createdAtMs : 0;
@@ -181,7 +189,7 @@ function estimateHistoricalGoalProbability({
 
   const periodRows = chooseOnePerMatch(eligible, targetElapsedMinute);
   if (!periodRows.length) {
-    return { available: false, probability: null, sampleCount: 0, distinctMatchCount: 0, reason: 'Bu pazar için geçmişte doğrulanmış örnek yok.', modelVersion: MODEL_VERSION };
+    return { available: false, probability: null, sampleCount: 0, distinctMatchCount: 0, confidence: confidenceForSample(0), reason: 'Bu pazar için geçmişte doğrulanmış örnek yok.', modelVersion: MODEL_VERSION };
   }
 
   const priorSuccesses = periodRows.filter(row => row.outcome).length;
@@ -231,6 +239,7 @@ function estimateHistoricalGoalProbability({
     probability: available ? Math.round(posterior * 1000) / 10 : null,
     sampleCount,
     distinctMatchCount: sampleCount,
+    confidence: confidenceForSample(sampleCount),
     successes,
     specificity: selected.specificity,
     priorProbability: Math.round(priorMean * 1000) / 10,
@@ -368,7 +377,7 @@ function estimateHistoricalIntervalGoalProbability({
   }
 
   if (!pairs.length) {
-    return { available: false, probability: null, sampleCount: 0, distinctMatchCount: 0, reason: 'Bu zaman aralığı için doğrulanmış geçmiş örnek yok.', modelVersion: MODEL_VERSION };
+    return { available: false, probability: null, sampleCount: 0, distinctMatchCount: 0, confidence: confidenceForSample(0), reason: 'Bu zaman aralığı için doğrulanmış geçmiş örnek yok.', modelVersion: MODEL_VERSION };
   }
   const levels = [
     { specificity: 'league_minute_score', rows: pairs.filter(row =>
@@ -410,6 +419,7 @@ function estimateHistoricalIntervalGoalProbability({
     intervalMinutes: interval,
     sampleCount,
     distinctMatchCount: sampleCount,
+    confidence: confidenceForSample(sampleCount),
     successes,
     specificity: selected.specificity,
     modelVersion: MODEL_VERSION,
