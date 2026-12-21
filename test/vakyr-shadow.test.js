@@ -17,7 +17,7 @@ test('VAKYR returns bounded independent threat index with adequate coverage', ()
   assert.equal(result.available, true);
   assert.ok(result.score >= 0 && result.score <= 100);
   assert.equal(result.model, 'VAKYR-shadow-v1');
-  assert.match(result.interpretation, /gol olasılığı değildir/);
+  assert.match(result.interpretation, /gol olasılığı veya başarı yüzdesi değildir/);
 });
 
 test('VAKYR does not invent missing metrics or renormalize their weights', () => {
