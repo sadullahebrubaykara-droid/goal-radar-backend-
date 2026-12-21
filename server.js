@@ -4432,9 +4432,16 @@ async function refreshPostMatchShotXg() {
         const payloadData = payload && typeof payload === 'object'
           ? (payload.data ?? payload) : null;
         const responseMatchId = payloadData?.match_id ?? payloadData?.matchId;
-        if (responseMatchId != null && String(responseMatchId) !== String(key)) {
+        const responseMatchIdMatchesRequest = responseMatchId == null
+          ? null : String(responseMatchId) === String(key);
+        if (responseMatchIdMatchesRequest === false) {
           throw new Error('PitchAPI shot response match identity mismatch');
         }
+        console.info('[POST_MATCH_SHOTS] response_identity', JSON.stringify({
+          matchId: result.matchId,
+          responseMatchIdPresent: responseMatchId != null,
+          responseMatchIdMatchesRequest
+        }));
         const shotXg = aggregatePitchShotXg(
           payload,
           context.providerTeamIds.pitchapi.home,
@@ -5181,11 +5188,12 @@ async function refreshFixtures() {
       continue;
     }
     if (!old) {
-      const duplicate = [...matches.values()].find(candidate => {
-        if (!candidate.backupOnly || !sameFixtureTeams(candidate, match)) return false;
-        const a = startOf(candidate), b = startOf(match);
-        return a == null || b == null || Math.abs(a - b) <= 6 * 60 * 60 * 1000;
-      });
+      // Reuse the strict cross-provider identity matcher. Team names alone
+      // are not enough when kickoff is missing or multiple fixtures match.
+      const duplicate = findBackupFixtureMatch(
+        [...matches.values()].filter(candidate => candidate.backupOnly),
+        match
+      );
       if (duplicate) {
         const providerMatchIds = { ...(duplicate.providerMatchIds || {}), pitchapi: String(match.providerMatchId || match.id) };
         const providerLeagueIds = { ...(duplicate.providerLeagueIds || {}), ...(match.providerLeagueIds || {}) };
