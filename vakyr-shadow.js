@@ -26,6 +26,8 @@ function metricValue(stats, key) {
 }
 
 function calculateVakyrThreat(stats = {}, match = {}) {
+  stats = stats && typeof stats === 'object' ? stats : {};
+  match = match && typeof match === 'object' ? match : {};
   const minute = finiteNonNegative(match.minute);
   const added = finiteNonNegative(match.addedMinute ?? 0);
   if (minute == null || added == null) {
@@ -79,13 +81,16 @@ function calculateVakyrThreat(stats = {}, match = {}) {
 }
 
 function buildShadowComparison({ vakyr, betpractice, liveModel } = {}) {
-  const probability = Number(liveModel?.olur);
+  const rawProbability = liveModel?.olur;
+  const probability = rawProbability == null || rawProbability === ''
+    ? null : Number(rawProbability);
   return {
     mode: 'shadow_only',
     productionModelChanged: false,
     vakyr: vakyr || { available: false, score: null, reason: 'VAKYR verisi yok.' },
     betpractice: betpractice || { available: false, probability: null, reason: 'Betpractice geçmiş eşleşmesi yok.' },
-    liveModelReference: Number.isFinite(probability) ? probability : null,
+    liveModelReference: probability != null && Number.isFinite(probability)
+      ? probability : null,
     notice: 'VAKYR tehdit endeksi, Betpractice benzer-maç referansı ve mevcut canlı model ayrı tutulur; hiçbiri üretim olasılığını değiştirmez.'
   };
 }
