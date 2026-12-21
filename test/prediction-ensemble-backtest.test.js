@@ -437,6 +437,21 @@ test('fixed-minute diagnostics select one latest eligible forecast per match wit
   assert.equal(point.liveModel.meanPredictedProbability, 0.7);
 });
 
+test('threshold diagnostics stay finite when a sample contains only one outcome class', () => {
+  const metrics = scoreProbabilities([0.2, 0.8, 0.6], [1, 1, 1]);
+  assert.equal(metrics.classImbalanceWarning, true);
+  assert.equal(metrics.balancedAccuracy, null);
+  assert.equal(metrics.falsePositiveRate, null);
+  for (const item of metrics.thresholdDiagnostics) {
+    assert.equal(item.truePositiveCount + item.falseNegativeCount, 3);
+    assert.equal(item.falsePositiveCount + item.trueNegativeCount, 0);
+    assert.equal(item.balancedAccuracy, null);
+    assert.equal(item.falsePositiveRate, null);
+    assert.ok(Number.isFinite(item.recall));
+    assert.ok(item.precision == null || Number.isFinite(item.precision));
+  }
+});
+
 test('fixed-minute away diagnostics expose the full probability-threshold sweep', () => {
   const rows = [
     trainingRow(0, {
