@@ -2370,6 +2370,15 @@ function wilsonLowerBound(successes, samples, z = 1.96) {
   return Math.max(0, (center - margin) / denominator);
 }
 
+function isValidProbabilityPercent(value) {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value >= 0 && value <= 100;
+  }
+  if (typeof value !== 'string' || !value.trim()) return false;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 && parsed <= 100;
+}
+
 function calibratePrediction(pred, predictionType, league = null, goalsAtSnapshot = 0) {
   if (!pred?.available) return pred;
   const predictionPhase = Number(goalsAtSnapshot || 0) > 0
@@ -2377,7 +2386,7 @@ function calibratePrediction(pred, predictionType, league = null, goalsAtSnapsho
   const resolved = predictionHistory.filter(row =>
     row.predictionType === predictionType &&
     isSnapshotResolved(row) &&
-    Number.isFinite(Number(row.probability)) &&
+    isValidProbabilityPercent(row.probability) &&
     (row.predictionPhase || (Number(row.goalsSoFar || 0) > 0 ? 'post_goal' : 'pre_goal')) === predictionPhase
   );
   // First select the latest resolved forecast for each independent match.
