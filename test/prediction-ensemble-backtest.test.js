@@ -702,6 +702,33 @@ test('chronological shadow report abstains safely when all live benchmark probab
   assert.equal(market.learnedBeatsLiveLogLoss, false);
 });
 
+
+test('live and learned comparison uses the same held-out matches', () => {
+  const rows = Array.from({ length: 180 }, (_, index) => {
+    const row = trainingRow(index);
+    return index % 5 === 0
+      ? { ...row, modelFeatures: { ...row.modelFeatures, liveModelProbability: ' ' } }
+      : row;
+  });
+  const result = evaluateChronologicalEnsemble(rows, {
+    marketTypes: ['first_half_home'],
+    minimumTrainMatches: 30,
+    minimumTestMatches: 15
+  });
+  const market = result.byMarket.first_half_home;
+  assert.equal(market.available, true);
+  assert.equal(market.liveComparisonMatches, market.liveModel.count);
+  assert.equal(market.learnedOnLiveSample.count, market.liveModel.count);
+  assert.equal(
+    market.learnedBeatsLiveBrier,
+    market.learnedOnLiveSample.brier < market.liveModel.brier
+  );
+  assert.equal(
+    market.learnedBeatsLiveLogLoss,
+    market.learnedOnLiveSample.logLoss < market.liveModel.logLoss
+  );
+});
+
 test('second-half away feature vector keeps away attack and home defensive context', () => {
   const row = trainingRow(99, {
     predictionType: 'second_half_away',
