@@ -574,7 +574,7 @@ async function restorePersistentState() {
 
 const resultWriteChains = new Map();
 
-async async function persistResult(result) {
+async function persistResult(result) {
   if (!supabaseConfigured() || !result?.matchId) return false;
   const matchId = String(result.matchId);
   const previous = resultWriteChains.get(matchId) || Promise.resolve();
