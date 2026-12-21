@@ -2278,10 +2278,15 @@ function redCardShareAdjustment(stats, match) {
     });
   }
 
+  const currentMinute = Math.max(0, Number(match.minute || 0) +
+    Number(match.addedMinute || 0));
+  const statCardsFor = side =>
+    finite(stats['redCards' + (side === 'home' ? 'Home' : 'Away')]) ?? 0;
   const cardsFor = side => {
-    const statCount = finite(stats['redCards' + (side === 'home' ? 'Home' : 'Away')]);
-    const eventCount = eventCards[side].length;
-    return Math.max(statCount ?? 0, eventCount);
+    const eventCount = eventCards[side].filter(card =>
+      card.minute == null || card.minute <= currentMinute
+    ).length;
+    return Math.max(statCardsFor(side), eventCount);
   };
   const homeReds = cardsFor('home');
   const awayReds = cardsFor('away');
@@ -2315,14 +2320,18 @@ function redCardShareAdjustment(stats, match) {
   const scoreAway = finite(match.awayScore);
   if (scoreHome == null || scoreAway == null) return 0;
 
-  const currentMinute = Math.max(0, Number(match.minute || 0) +
-    Number(match.addedMinute || 0));
   const timingFor = side => {
-    const card = eventCards[side][0];
-    if (!card || card.minute == null) return 0.70;
-    // Ignore malformed future incidents rather than anticipating a dismissal.
-    if (card.minute > currentMinute) return 0;
-    return Math.max(0.35, Math.min(1, (90 - card.minute) / 60));
+    const eligible = eventCards[side]
+      .filter(card => card.minute != null && card.minute <= currentMinute)
+      .sort((a, b) => a.minute - b.minute);
+    if (eligible.length) {
+      return Math.max(0.35, Math.min(1, (90 - eligible[0].minute) / 60));
+    }
+    // A provider may report a card count without its incident minute.
+    if (statCardsFor(side) > 0 || eventCards[side].some(card => card.minute == null)) {
+      return 0.70;
+    }
+    return 0;
   };
 
   const sideEffect = (side, redCount) => {
