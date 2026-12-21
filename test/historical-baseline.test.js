@@ -65,6 +65,7 @@ test('future outcomes and the target match are excluded to prevent leakage', () 
   const rows = [
     observation('m1', true),
     observation('m2', true, { resolvedAt: '2026-12-20T16:00:00.000Z' }),
+    observation('m3', true, { resolvedAt: AS_OF }),
     observation('target', false)
   ];
 
