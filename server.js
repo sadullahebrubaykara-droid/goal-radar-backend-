@@ -3414,7 +3414,9 @@ async function analyze(m, live) {
   // even if PitchAPI already supplied xG/shots. This lets later sources fill
   // individual missing fields such as possession, corners, attacks or cards.
   // Per-provider caches and daily request caps prevent excessive API usage.
-  let sources = freshStatsSources([live, stats]);
+  let sources = orderPrimaryStatsSourcesByFreshness(
+    freshStatsSources([live, stats])
+  );
 
   if (SPORTAPI_KEY &&
       (provider === 'sportapi' || m.providerMatchIds?.sportapi)) {
@@ -3870,6 +3872,30 @@ function markCachedStatsStale(data, cachedAt) {
     statsStale: true,
     statsAgeMs: Math.max(0, Date.now() - Number(cachedAt || 0))
   };
+}
+
+function orderPrimaryStatsSourcesByFreshness(sources) {
+  const ordered = [...sources];
+  if (ordered.length < 2) return ordered;
+
+  const timestampFor = source => {
+    if (!source || typeof source !== 'object') return null;
+    const timestamp = source.providerUpdatedAt != null
+      ? (Date.parse(String(source.providerUpdatedAt)) || null)
+      : extractProviderStatsTimestamp(source);
+    return Number.isFinite(timestamp) ? timestamp : null;
+  };
+
+  // Preserve PitchAPI's live-snapshot priority unless both primary-source
+  // payloads publish valid timestamps. When they do, the newer observation
+  // must win duplicate fields; the older payload may still fill missing ones.
+  const firstTimestamp = timestampFor(ordered[0]);
+  const secondTimestamp = timestampFor(ordered[1]);
+  if (firstTimestamp != null && secondTimestamp != null &&
+      secondTimestamp > firstTimestamp) {
+    [ordered[0], ordered[1]] = [ordered[1], ordered[0]];
+  }
+  return ordered;
 }
 
 function freshStatsSources(sources, currentTime = Date.now()) {
@@ -6414,6 +6440,7 @@ module.exports = {
   markCachedStatsFresh,
   markCachedStatsStale,
   freshStatsSources,
+  orderPrimaryStatsSourcesByFreshness,
   extractProviderStatsTimestamp,
   liveEventShareAdjustment,
   redCardShareAdjustment,
