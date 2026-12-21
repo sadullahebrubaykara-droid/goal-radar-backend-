@@ -2592,8 +2592,9 @@ function performanceSummary(history = predictionHistory) {
   // Repeated snapshots from one fixture must not masquerade as independent samples.
   const latest = new Map();
   for (const row of eligible) {
-    const phase = row.predictionPhase || (Number(row.goalsSoFar || 0) > 0 ? 'post_goal' : 'pre_goal');
-    const key = String(row.matchId) + ':' + row.predictionType + ':' + phase;
+    // Keep the performance endpoint consistent with calibrationSummary:
+    // one latest resolved result per fixture and market, across goal phases.
+    const key = String(row.matchId) + ':' + row.predictionType;
     const minute = Math.max(0, Number(row.minute || 0)) +
       Math.max(0, Number(row.addedMinute || 0)) / 10;
     const timestamp = Date.parse(row.resolvedAt || row.createdAt || '') || 0;
