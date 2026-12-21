@@ -3741,11 +3741,11 @@ async function analyze(m, live) {
   const currentMatchStats = summarizeMatchStats(sources, m);
   // Shot-level xG is captured for shadow research only. It is deliberately
   // not merged into currentMatchStats or any live probability calculation.
-  // Shadow shot data is useful whenever either team's xG split is absent.
-  // A combined match xG must not suppress the per-team shot breakdown.
-  const hasTeamXg = currentMatchStats.xgHome != null &&
-    currentMatchStats.xgAway != null;
-  if (!hasTeamXg && !m.backupOnly && pitchApiProviderId) {
+  // Collect shot-level xG independently of aggregate team xG: the latter
+  // cannot replace the per-shot breakdown needed for shadow evaluation.
+  // Restrict requests to verified PitchAPI live fixtures; the per-match cache
+  // limits repeat calls and protects the daily provider quota.
+  if (isLive(m) && !m.backupOnly && pitchApiProviderId) {
     await fetchPitchApiShotXg({
       ...m,
       providerMatchIds: { ...(m.providerMatchIds || {}), pitchapi: String(pitchApiProviderId) }
