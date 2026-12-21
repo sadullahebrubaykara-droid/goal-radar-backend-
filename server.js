@@ -321,27 +321,44 @@ function isFinalResultStatus(status) {
 
 function reconcilePredictionsWithResults(results = resultHistory) {
   let resolvedCount = 0;
+  const grouped = new Map();
   for (const result of results) {
-    // A score on an abandoned/suspended fixture is not a final match outcome.
-    if (!result?.matchId || !isFinalResultStatus(result.status)) continue;
+    if (!result?.matchId) continue;
+    if (!grouped.has(result.matchId)) grouped.set(result.matchId, []);
+    grouped.get(result.matchId).push(result);
+  }
+
+  for (const [matchId, candidates] of grouped) {
+    // Conflicting provider rows must not let a stale FT record override a
+    // cancellation, abandonment, or a different final score for the same match.
+    if (candidates.some(row => DEAD.includes(norm(row.status)))) continue;
+    const finalRows = candidates.filter(row =>
+      isFinalResultStatus(row.status) && totalGoals(row) != null
+    );
+    if (!finalRows.length) continue;
+    const scoreKeys = new Set(finalRows.map(row =>
+      String(row.homeScore) + '-' + String(row.awayScore)
+    ));
+    if (scoreKeys.size !== 1) continue;
+
+    const result = finalRows[0];
     const goals = totalGoals(result);
-    if (goals == null) continue;
     const before = predictionHistory.filter(row =>
-      row.matchId === result.matchId &&
+      row.matchId === matchId &&
       row.predictionType === 'remaining_match' &&
       !isSnapshotResolved(row)
     ).length;
-    resolvePredictions(result.matchId, 'remaining_match', goals);
+    resolvePredictions(matchId, 'remaining_match', goals);
     resolvedCount += before;
-    const ht = halfTimeScores.get(result.matchId);
+    const ht = halfTimeScores.get(matchId);
     if (ht) {
       const beforeHalf = predictionHistory.filter(row =>
-        row.matchId === result.matchId &&
+        row.matchId === matchId &&
         ['first_half_total', 'first_half_home', 'first_half_away',
           'second_half_total', 'second_half_home', 'second_half_away'].includes(row.predictionType) &&
         !isSnapshotResolved(row)
       ).length;
-      if (resolveHalfTimePredictions(result.matchId, result.homeScore, result.awayScore, ht)) {
+      if (resolveHalfTimePredictions(matchId, result.homeScore, result.awayScore, ht)) {
         resolvedCount += beforeHalf;
       }
     }
