@@ -966,3 +966,22 @@ test('scoreProbabilities rejects mismatched, missing, and out-of-range inputs', 
   assert.equal(scoreProbabilities([0.2], [true]), null);
   assert.equal(scoreProbabilities([0.2, 0.8], [0, 1]).count, 2);
 });
+
+
+test('away-market shadow diagnostics inspect every five-minute decision point by half', () => {
+  const result = evaluateLiveDecisionPoints([], {
+    marketTypes: ['first_half_away', 'second_half_away', 'first_half_home'],
+    minimumMatches: 1
+  });
+
+  assert.deepEqual(Object.keys(result.byMarket.first_half_away),
+    ['5', '10', '15', '20', '25', '30', '35', '40', '45']);
+  assert.deepEqual(Object.keys(result.byMarket.second_half_away),
+    ['50', '55', '60', '65', '70', '75', '80', '85', '90']);
+  // Non-away markets retain the established fixed decision points.
+  assert.deepEqual(Object.keys(result.byMarket.first_half_home),
+    ['15', '30', '40']);
+  assert.ok(Object.values(result.byMarket.first_half_away).every(point =>
+    point.available === false && point.sampleMatches === 0
+  ));
+});
