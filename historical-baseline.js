@@ -324,7 +324,11 @@ function estimateHistoricalIntervalGoalProbability({
       leagueKey: start.leagueKey,
       bucket: start.bucket,
       scoreState: start.scoreState,
-      outcome: end.goalsSoFar > start.goalsSoFar,
+      outcome: predictionType.endsWith('_home')
+        ? end.scoreState.home > start.scoreState.home
+        : predictionType.endsWith('_away')
+          ? end.scoreState.away > start.scoreState.away
+          : end.goalsSoFar > start.goalsSoFar,
       distance: Math.abs(start.elapsed - targetElapsed)
     });
   }
