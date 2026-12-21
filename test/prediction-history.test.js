@@ -1551,6 +1551,35 @@ test('kalibrasyon ve rapor boolean olmayan sonuçları çözülmüş maç saymaz
   }
 });
 
+test('takım pazarı kalibrasyonu eski faz etiketli kayıtları dışarıda bırakır', () => {
+  const { calibratePrediction, predictionHistory } = require('../server');
+  const originalLength = predictionHistory.length;
+  try {
+    const common = {
+      league: 'Ortak Faz Sürüm Ligi',
+      predictionType: 'first_half_home',
+      probability: 60,
+      outcome: true,
+      resolved: true,
+      predictionPhase: 'post_goal'
+    };
+    predictionHistory.push(
+      { ...common, matchId: 'legacy-team-phase', id: 'legacy-team-phase-row' },
+      { ...common, matchId: 'versioned-team-phase', id: 'versioned-team-phase-row',
+        modelFeatures: { calibrationPhaseVersion: 2 } }
+    );
+    const result = calibratePrediction(
+      { available: true, olur: 60, olmaz: 40 },
+      'first_half_home',
+      'Ortak Faz Sürüm Ligi'
+    );
+    assert.equal(result.calibrated, false);
+    assert.equal(result.calibrationSamples, 1);
+  } finally {
+    predictionHistory.splice(originalLength);
+  }
+});
+
 test('kalibrasyon eski ama daha yakın görünen tahmini seçerek sonuç yanlılığı üretmez', () => {
   const { calibratePrediction, predictionHistory } = require('../server');
   const originalLength = predictionHistory.length;
