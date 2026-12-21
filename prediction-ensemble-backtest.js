@@ -603,6 +603,10 @@ function evaluateChronologicalEnsemble(history, options = {}) {
         learnedOnHistoricalSample && historicalOnLiveSample &&
         learnedOnHistoricalSample.brier < historicalOnLiveSample.brier
       ),
+      learnedBeatsHistoricalLogLossOnSameMatches: Boolean(
+        learnedOnHistoricalSample && historicalOnLiveSample &&
+        learnedOnHistoricalSample.logLoss < historicalOnLiveSample.logLoss
+      ),
       learnedSignals: learned,
       learnedBeatsLiveBrier: Boolean(
         live && learnedOnLiveSample && learnedOnLiveSample.brier < live.brier
