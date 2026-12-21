@@ -5837,7 +5837,7 @@ function createStatsOnlyAnalysis(matchId, statistics, updatedAt = now(), statist
 function analysisForMatch(match, analysis, currentTime = Date.now(), activeLiveCount = 1) {
   if ((!analysis || !isLive(match)) && !hasScoreClockContradiction(match)) return analysis || null;
 
-  const updatedAt = Date.parse(analysis.updatedAt || '');
+  const updatedAt = Date.parse(analysis?.updatedAt || '');
   const ageMs = Number.isFinite(updatedAt) ? Math.max(0, currentTime - updatedAt) : Infinity;
   const unavailable = {
     available: false,
@@ -5872,7 +5872,7 @@ function analysisForMatch(match, analysis, currentTime = Date.now(), activeLiveC
     const statisticsRetained = match.providerStale !== true && ageMs <= 30 * 60 * 1000;
     const statisticsFresh = statisticsRetained &&
       ageMs <= 5 * 60 * 1000 &&
-      analysis.statisticsStale !== true;
+      analysis?.statisticsStale !== true;
     return {
       ...analysis,
       firstHalf: closedMarkets,
