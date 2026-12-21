@@ -581,3 +581,40 @@ test('interval baseline rejects score-regression endpoints instead of counting t
   assert.equal(result.available, false);
   assert.equal(result.sampleCount, 0);
 });
+
+
+test('interval baseline rejects snapshots whose goal total disagrees with score', () => {
+  const results = [{ matchId: 'bad-total', status: 'finished' }];
+  const rows = [
+    observation('bad-total', false, {
+      predictionType: 'first_half_total',
+      minute: 30,
+      score: '0-0',
+      goalsSoFar: 1,
+      createdAt: '2026-12-20T10:00:00.000Z'
+    }),
+    observation('bad-total', true, {
+      predictionType: 'first_half_total',
+      minute: 40,
+      score: '1-0',
+      goalsSoFar: 1,
+      createdAt: '2026-12-20T10:10:00.000Z'
+    })
+  ];
+  const result = estimateHistoricalIntervalGoalProbability({
+    observations: rows,
+    results,
+    query: {
+      matchId: 'target',
+      predictionType: 'first_half_total',
+      minute: 30,
+      score: '0-0',
+      asOf: AS_OF
+    },
+    intervalMinutes: 10,
+    minDistinctMatches: 1,
+    priorStrength: 0
+  });
+  assert.equal(result.available, false);
+  assert.equal(result.sampleCount, 0);
+});
