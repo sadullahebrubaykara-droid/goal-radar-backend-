@@ -438,6 +438,31 @@ test('eski devre tahmini gerçek xG olmadan şutlardan sahte xG üretmez', () =>
   assert.equal(zeroXg.available, true);
 });
 
+test('kalibrasyon aynı maç ve pazarı farklı tahmin evrelerinde iki kez saymaz', () => {
+  const { calibrationSummary, predictionHistory } = require('../server');
+  resetHistory();
+  predictionHistory.push(
+    {
+      matchId: 'same-match-one-market', predictionType: 'first_half_away',
+      predictionPhase: 'pre_goal', goalsSoFar: 0, probability: 75,
+      outcome: false, minute: 20,
+      createdAt: '2026-12-18T19:20:00.000Z',
+      resolvedAt: '2026-12-18T19:30:00.000Z'
+    },
+    {
+      matchId: 'same-match-one-market', predictionType: 'first_half_away',
+      predictionPhase: 'post_goal', goalsSoFar: 1, probability: 25,
+      outcome: false, minute: 38,
+      createdAt: '2026-12-18T19:38:00.000Z',
+      resolvedAt: '2026-12-18T19:50:00.000Z'
+    }
+  );
+  const market = calibrationSummary().byMarket.first_half_away;
+  assert.equal(market.resolved, 1);
+  assert.equal(market.falsePositiveCount, 0);
+  assert.equal(market.trueNegativeCount, 1);
+});
+
 test('ev sahibi ve deplasman pazarları yanlış pozitifleri ayrı raporlar', () => {
   const { calibrationSummary, predictionHistory } = require('../server');
   resetHistory();
