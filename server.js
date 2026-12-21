@@ -521,9 +521,13 @@ async function restorePersistentState() {
   }
 }
 
+const resultWriteChains = new Map();
+
 async function persistResult(result) {
-  if (!supabaseConfigured()) return;
-  try {
+  if (!supabaseConfigured() || !result?.matchId) return;
+  const matchId = String(result.matchId);
+  const previous = resultWriteChains.get(matchId) || Promise.resolve();
+  const write = previous.catch(() => {}).then(async () => {
     await supabaseRequest('goal_radar_results?on_conflict=match_id', {
       method: 'POST',
       body: [{
@@ -539,8 +543,14 @@ async function persistResult(result) {
       }],
       prefer: 'resolution=merge-duplicates,return=minimal'
     });
+  });
+  resultWriteChains.set(matchId, write);
+  try {
+    await write;
   } catch (error) {
     console.warn('Maç sonucu Supabase kaydı başarısız:', error.message);
+  } finally {
+    if (resultWriteChains.get(matchId) === write) resultWriteChains.delete(matchId);
   }
 }
 
