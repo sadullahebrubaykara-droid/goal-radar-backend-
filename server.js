@@ -2877,8 +2877,13 @@ function saveSnapshot(m, predictionType, pred, baseline = null, stats = null) {
           score,
           predictionType
         },
-        liveModelProbability: pred.raw != null && Number.isFinite(Number(pred.raw))
-          ? Number(pred.raw) * 100 : Number(pred.olur),
+        // Store the final probability shown to users as the live-model
+        // benchmark. Keep the pre-calibration raw output separately so the
+        // shadow backtest never compares against a different forecast.
+        liveModelProbability: Number.isFinite(Number(pred.olur))
+          ? Number(pred.olur) : null,
+        rawModelProbability: pred.raw != null && Number.isFinite(Number(pred.raw))
+          ? Number(pred.raw) * 100 : null,
         historicalProbability: pred.historicalBaseline?.available &&
           Number.isFinite(historical) ? historical : null,
         historicalSampleCount: Number(pred.historicalBaseline?.distinctMatchCount || 0),
