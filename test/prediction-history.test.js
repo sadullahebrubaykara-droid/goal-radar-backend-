@@ -1617,7 +1617,7 @@ test('kırmızı kart istatistiği ile aynı olay kaydı iki kez sayılmaz', () 
   };
   const eventOnly = match('red-card-event-only', 0, 1, 35);
   eventOnly.events = [
-    { type: 'Card', detail: 'Red Card', minute: 18, team: { name: 'Home FC' } }
+    { type: 'Card', detail: 'Red Card', minute: 18, team: { name: 'Ev Sahibi' } }
   ];
   const statAndEvent = match('red-card-stat-and-event', 0, 1, 35);
   statAndEvent.events = eventOnly.events;
