@@ -302,6 +302,41 @@ test('historical score context distinguishes 0-0 from 1-1 despite equal goal dif
 });
 
 
+
+test('interval baseline excludes snapshots resolved exactly at the asOf cutoff', () => {
+  const observations = [
+    observation('cutoff-match', false, {
+      predictionType: 'remaining_match',
+      minute: 30, score: '0-0', goalsSoFar: 0,
+      createdAt: '2026-12-20T10:00:00.000Z',
+      resolvedAt: AS_OF
+    }),
+    observation('cutoff-match', true, {
+      predictionType: 'remaining_match',
+      minute: 40, score: '1-0', goalsSoFar: 1,
+      createdAt: '2026-12-20T10:05:00.000Z',
+      resolvedAt: AS_OF
+    })
+  ];
+  const result = estimateHistoricalIntervalGoalProbability({
+    observations,
+    results: [{ matchId: 'cutoff-match', status: 'finished' }],
+    query: {
+      matchId: 'target',
+      predictionType: 'remaining_match',
+      minute: 30,
+      score: '0-0',
+      asOf: AS_OF
+    },
+    intervalMinutes: 10,
+    minDistinctMatches: 1,
+    priorStrength: 0
+  });
+  assert.equal(result.available, false);
+  assert.equal(result.sampleCount, 0);
+});
+
+
 test('interval NextGoal baseline measures goals only between paired time snapshots', () => {
   const rows = [];
   const results = [];
