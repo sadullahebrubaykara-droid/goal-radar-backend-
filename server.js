@@ -522,7 +522,7 @@ async function restorePersistentState() {
     const [predictions, results, devices] = await Promise.all([
       supabaseRequest('goal_radar_prediction_snapshots?select=*&order=created_at.desc&limit=5000'),
       supabaseRequest('goal_radar_results?select=*&order=finished_at.desc&limit=1000'),
-      supabaseRequest('goal_radar_notification_devices?select=token,enabled&limit=1000')
+      supabaseRequest('goal_radar_notification_devices?select=token,enabled,preferences&limit=1000')
     ]);
 
     const restoredSnapshots = Array.isArray(predictions)
@@ -570,7 +570,10 @@ async function restorePersistentState() {
 
     if (Array.isArray(devices)) {
       for (const row of devices) {
-        if (row.token) notificationTokens.set(row.token, row.enabled !== false);
+        if (row.token) notificationTokens.set(row.token, {
+          enabled: row.enabled !== false,
+          preferences: row.preferences && typeof row.preferences === 'object' ? row.preferences : {}
+        });
       }
     }
 
@@ -3764,9 +3767,16 @@ async function sendPushNotification(title, body, data = {}) {
   }
 
   let sent = 0;
-  for (const [token, enabled] of [...notificationTokens.entries()]) {
+  for (const [token, device] of [...notificationTokens.entries()]) {
     if (!isCurrent()) break;
-    if (!enabled) continue;
+    if (!device?.enabled) continue;
+    const type = String(data.type || '');
+    const category = type.includes('goal') ? 'goals'
+      : type.includes('red_card') ? 'redCards'
+      : type.includes('match_started') ? 'matchStart'
+      : type.includes('match_finished') ? 'matchFinished'
+      : 'matchUpdates';
+    if (device.preferences?.[category] === false) continue;
     const response = await fetch(
       'https://fcm.googleapis.com/v1/projects/' + encodeURIComponent(auth.projectId) + '/messages:send',
       {
@@ -6523,11 +6533,20 @@ app.post('/api/notifications/register', (req, res) => {
   }
 
   const enabled = req.body?.enabled !== false;
-  notificationTokens.set(token, enabled);
+  const rawPreferences = req.body?.preferences && typeof req.body.preferences === 'object'
+    ? req.body.preferences : {};
+  const preferences = {
+    goals: rawPreferences.goals !== false,
+    matchUpdates: rawPreferences.matchUpdates !== false,
+    matchStart: rawPreferences.matchStart !== false,
+    matchFinished: rawPreferences.matchFinished !== false,
+    redCards: rawPreferences.redCards !== false
+  };
+  notificationTokens.set(token, { enabled, preferences });
   if (supabaseConfigured()) {
     supabaseRequest('goal_radar_notification_devices?on_conflict=token', {
       method: 'POST',
-      body: [{ token, enabled, updated_at: now() }],
+      body: [{ token, enabled, preferences, updated_at: now() }],
       prefer: 'resolution=merge-duplicates,return=minimal'
     }).catch(error => console.warn('Cihaz tercihi Supabase kaydı başarısız:', error.message));
   }
@@ -6536,6 +6555,7 @@ app.post('/api/notifications/register', (req, res) => {
     success: true,
     registered: true,
     enabled,
+    preferences,
     device_count: notificationTokens.size,
     delivery: env.FIREBASE_SERVICE_ACCOUNT_JSON ? 'fcm_http_v1_configured' : 'pending_firebase_admin_setup'
   });
