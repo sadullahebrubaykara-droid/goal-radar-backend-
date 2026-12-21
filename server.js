@@ -6842,6 +6842,7 @@ module.exports = {
   resolvePredictions,
   reconcilePredictionsWithResults,
   snapshotChunks,
+  snapshotToDatabase,
   snapshotFromDatabase,
   flushSnapshotBatchCollector,
   resolveHalfTimePredictions,
