@@ -843,3 +843,57 @@ test('second-half interval rejects team and total goal counts above the matching
     assert.equal(result.sampleCount, 0, item.predictionType);
   }
 });
+
+
+test('interval baseline shrinks narrow score samples toward the broader market prior', () => {
+  const observations = [];
+  const results = [];
+  for (const [matchId, league, scored] of [
+    ['league-home-1', 'Target League', true],
+    ['league-home-2', 'Target League', true],
+    ['other-league-1', 'Other League', false],
+    ['other-league-2', 'Other League', false]
+  ]) {
+    results.push({ matchId, status: 'finished' });
+    observations.push(
+      observation(matchId, true, {
+        predictionType: 'first_half_total',
+        league,
+        minute: 30,
+        score: '0-0',
+        goalsSoFar: 0,
+        createdAt: '2026-12-20T10:00:00.000Z'
+      }),
+      observation(matchId, true, {
+        predictionType: 'first_half_total',
+        league,
+        minute: 40,
+        score: scored ? '1-0' : '0-0',
+        goalsSoFar: scored ? 1 : 0,
+        createdAt: '2026-12-20T10:10:00.000Z'
+      })
+    );
+  }
+
+  const result = estimateHistoricalIntervalGoalProbability({
+    observations,
+    results,
+    query: {
+      matchId: 'target',
+      predictionType: 'first_half_total',
+      minute: 30,
+      score: '0-0',
+      league: 'Target League',
+      asOf: AS_OF
+    },
+    intervalMinutes: 10,
+    minDistinctMatches: 2,
+    priorStrength: 2
+  });
+
+  assert.equal(result.available, true);
+  assert.equal(result.specificity, 'league_minute_score');
+  assert.equal(result.sampleCount, 2);
+  assert.equal(result.successes, 2);
+  assert.equal(result.probability, 75);
+});
