@@ -680,3 +680,43 @@ test('default chronological training threshold scales with the feature count', (
   assert.equal(result.byMarket.first_half_home.available, false);
   assert.match(result.byMarket.first_half_home.reason, /yetersiz/);
 });
+
+
+test('second-half away feature vector keeps away attack and home defensive context', () => {
+  const row = trainingRow(99, {
+    predictionType: 'second_half_away',
+    half: 2,
+    minute: 60,
+    addedMinute: 0,
+    score: '1-2',
+    modelFeatures: {
+      schemaVersion: 1,
+      metrics: {
+        xgHome: 1.1, xgAway: 0.7,
+        shotsOnTargetHome: 5, shotsOnTargetAway: 3,
+        shotsHome: 9, shotsAway: 5,
+        dangerousAttacksHome: 30, dangerousAttacksAway: 22,
+        attacksHome: 55, attacksAway: 41,
+        possessionHome: 54, possessionAway: 46,
+        bigChancesHome: 2, bigChancesAway: 1,
+        cornersHome: 4, cornersAway: 3,
+        savesHome: 6, savesAway: 2,
+        foulsHome: 9, foulsAway: 11
+      },
+      liveModelProbability: 50,
+      historicalProbability: null
+    }
+  });
+  const vector = buildFeatureVector(row);
+  const names = require('../prediction-ensemble-backtest').FEATURE_NAMES;
+  const value = name => vector[names.indexOf(name)];
+  assert.equal(value('xgRate'), 0.7 * 45 / 15);
+  assert.equal(value('shotsOnTargetRate'), 3 * 45 / 15);
+  assert.equal(value('possessionEdge'), 0.46);
+  assert.equal(value('scoreDiff'), 1);
+  assert.equal(value('remainingMinutes'), 32);
+  assert.equal(value('ownSavesRate'), 2 * 45 / 15);
+  assert.equal(value('opponentSavesRate'), 6 * 45 / 15);
+  assert.equal(value('ownFoulsRate'), 11 * 45 / 15);
+  assert.equal(value('opponentFoulsRate'), 9 * 45 / 15);
+});
