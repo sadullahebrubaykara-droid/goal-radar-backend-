@@ -2557,10 +2557,16 @@ function calibratePrediction(pred, predictionType, league = null, goalsAtSnapsho
   for (const row of resolved) {
     const key = String(row.matchId || row.id || '');
     if (!key) continue;
-    const rowMinute = Number(row.minute || 0);
-    if (targetMinute != null && !Number.isFinite(rowMinute)) continue;
-    const minute = Math.max(0, Number.isFinite(rowMinute) ? rowMinute : 0) +
-      Math.max(0, Number(row.addedMinute || 0)) / 10;
+    // Missing historical clock data must not be silently treated as minute 0.
+    const rawMinute = row.minute;
+    if (targetMinute != null &&
+        (rawMinute == null || rawMinute === '' || !Number.isFinite(Number(rawMinute)))) continue;
+    const rowMinute = Number(rawMinute ?? 0);
+    const rawAddedMinute = row.addedMinute;
+    if (targetMinute != null && rawAddedMinute != null &&
+        rawAddedMinute !== '' && !Number.isFinite(Number(rawAddedMinute))) continue;
+    const minute = Math.max(0, rowMinute) +
+      Math.max(0, Number(rawAddedMinute || 0)) / 10;
     const distance = targetMinute == null ? 0 : Math.abs(minute - targetMinute);
     if (targetMinute != null && distance > maxMinuteDistance) continue;
     const parsedTimestamp = Date.parse(row.resolvedAt || row.createdAt || '');
