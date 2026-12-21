@@ -330,7 +330,11 @@ function featureGroup(name) {
 }
 
 function scoreProbabilities(probabilities, labels) {
-  if (!probabilities.length) return null;
+  if (!Array.isArray(probabilities) || !Array.isArray(labels) ||
+      probabilities.length === 0 || probabilities.length !== labels.length ||
+      probabilities.some(value => typeof value !== 'number' ||
+        !Number.isFinite(value) || value < 0 || value > 1) ||
+      labels.some(value => value !== 0 && value !== 1)) return null;
   let brier = 0;
   let logLoss = 0;
   let correct = 0;
