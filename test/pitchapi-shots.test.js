@@ -65,3 +65,20 @@ test('parses the documented PitchAPI data.periods.shots envelope', () => {
   assert.equal(result.firstHalfHomeXg, 0.38);
   assert.equal(result.secondHalfAwayXg, 0.12);
 });
+
+test('recognizes numeric first- and second-half identifiers', () => {
+  const result = aggregatePitchShotXg({ periods: [
+    { period: 1, shots: [
+      { team_id: 0, expected_goals: 0.2 },
+      { team_id: 20, expected_goals: 0.1 }
+    ] },
+    { period: 2, shots: [
+      { team_id: 0, expected_goals: 0.3 },
+      { team_id: 20, expected_goals: 0.05 }
+    ] }
+  ] }, 0, 20);
+  assert.equal(result.firstHalfHomeXg, 0.2);
+  assert.equal(result.firstHalfAwayXg, 0.1);
+  assert.equal(result.secondHalfHomeXg, 0.3);
+  assert.equal(result.secondHalfAwayXg, 0.05);
+});
