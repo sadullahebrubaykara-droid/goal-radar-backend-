@@ -476,3 +476,24 @@ test('fixed-minute diagnostics reject negative elapsed match minutes', () => {
   assert.equal(point.sampleMatches, 1);
   assert.equal(point.liveModel.count, 1);
 });
+
+
+test('fixed-minute diagnostics reject missing or blank minute values', () => {
+  const valid = trainingRow(0, {
+    predictionType: 'first_half_home',
+    minute: 15,
+    probability: 65,
+    outcome: true,
+    modelFeatures: { liveModelProbability: 65 }
+  });
+  const missing = { ...valid, id: 'missing-minute', matchId: 'missing-minute', minute: null };
+  const blank = { ...valid, id: 'blank-minute', matchId: 'blank-minute', minute: '' };
+  const result = evaluateLiveDecisionPoints([valid, missing, blank], {
+    marketTypes: ['first_half_home'],
+    points: [15],
+    minimumMatches: 1
+  });
+  const point = result.byMarket.first_half_home['15'];
+  assert.equal(point.sampleMatches, 1);
+  assert.equal(point.liveModel.count, 1);
+});
