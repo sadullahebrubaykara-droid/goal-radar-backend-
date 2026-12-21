@@ -1280,7 +1280,8 @@ test('kalibrasyon yeterli örnekte lig verisini, yetersizde genel veriyi kullan�
         league: 'Test Ligi',
         predictionType: 'first_half_total',
         probability: 60,
-        outcome: true
+        outcome: true,
+        createdAt: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString()
       });
       predictionHistory.push({
         matchId: 'global-cal-' + i,
@@ -1991,8 +1992,8 @@ test('kalibrasyon özeti gerçek güvenilirlik oranını ve log loss değerini r
   const originalLength = predictionHistory.length;
   try {
     predictionHistory.push(
-      { matchId: 'reliability-a', predictionType: 'first_half_total', probability: 35, outcome: true, minute: 25 },
-      { matchId: 'reliability-b', predictionType: 'first_half_total', probability: 38, outcome: false, minute: 30 }
+      { matchId: 'reliability-a', predictionType: 'first_half_total', probability: 35, outcome: true, minute: 25, createdAt: '2026-12-18T19:20:00.000Z' },
+      { matchId: 'reliability-b', predictionType: 'first_half_total', probability: 38, outcome: false, minute: 30, createdAt: '2026-12-18T19:30:00.000Z' }
     );
     const summary = calibrationSummary();
     assert.equal(summary.byMarket.first_half_total.resolved, 2);
