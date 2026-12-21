@@ -80,3 +80,43 @@ test('cross-provider fixture identity rejects conflicting competitions', () => {
 
   assert.equal(findBackupFixtureMatch([candidate], incoming), null);
 });
+
+
+test('cross-provider fixture identity rejects ambiguous duplicate candidates', () => {
+  const first = {
+    home: 'Amedspor',
+    away: 'Sakaryaspor',
+    kickoff: '2026-12-21T15:00:00Z',
+    country: 'Türkiye',
+    league: '1. Lig'
+  };
+  const second = { ...first, kickoff: '2026-12-21T15:30:00Z' };
+  const incoming = {
+    home: 'Amed Sport',
+    away: 'Sakarya Spor',
+    kickoff: '2026-12-21T15:10:00Z',
+    country: 'Türkiye',
+    league: '1. Lig'
+  };
+
+  assert.equal(findBackupFixtureMatch([first, second], incoming), null);
+});
+
+test('cross-provider fixture identity rejects kickoff times more than six hours apart', () => {
+  const candidate = {
+    home: 'Amedspor',
+    away: 'Sakaryaspor',
+    kickoff: '2026-12-21T06:00:00Z',
+    country: 'Türkiye',
+    league: '1. Lig'
+  };
+  const incoming = {
+    home: 'Amed Sport',
+    away: 'Sakarya Spor',
+    kickoff: '2026-12-21T15:00:00Z',
+    country: 'Türkiye',
+    league: '1. Lig'
+  };
+
+  assert.equal(findBackupFixtureMatch([candidate], incoming), null);
+});
