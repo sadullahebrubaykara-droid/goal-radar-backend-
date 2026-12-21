@@ -79,10 +79,7 @@ function buildFeatureVector(row) {
   // match-level value may be 100 (home + away), so total-market edge must
   // be derived from the home share rather than that synthetic total.
   const possession = side === 'total'
-    ? numberOrNull(metrics.possessionHome) ??
-      (numberOrNull(metrics.possession) != null &&
-       numberOrNull(metrics.possession) <= 100
-        ? numberOrNull(metrics.possession) : null)
+    ? numberOrNull(metrics.possessionHome)
     : own('possession');
   const selectedShots = pick('shots');
   const selectedShotsOnTarget = pick('shotsOnTarget');
