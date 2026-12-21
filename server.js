@@ -4291,7 +4291,11 @@ async function fetchPitchApiShotXg(match) {
   const nowMs = Date.now();
   // This is shadow-only research data, so use a long TTL to protect the
   // user's daily PitchAPI quota while live matches are analyzed repeatedly.
-  if (cached && nowMs - cached.at < (cached.data ? 15 * 60 * 1000 : 10 * 60 * 1000)) {
+  // Shot lists evolve during a live match. An empty response at kickoff must
+  // not suppress later shots for ten minutes; refresh empty results quickly,
+  // while refreshing populated shot totals often enough for shadow snapshots.
+  const cacheTtlMs = cached?.data ? 3 * 60 * 1000 : 60 * 1000;
+  if (cached && nowMs - cached.at < cacheTtlMs) {
     pitchApiShotXgDiagnostics.lastStatus = cached.data ? 'cache_hit' : 'cached_empty';
     return cached.data;
   }
