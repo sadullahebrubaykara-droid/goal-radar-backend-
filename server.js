@@ -399,6 +399,9 @@ function restoreResultRows(rows) {
       events: Array.isArray(row.events) ? row.events : [],
       finishedAt: row.finished_at
     };
+    // Only verified final football scores belong in completed history.
+    // Invalid or non-final rows must not occupy the canonical match key.
+    if (!isFinalResultStatus(result.status) || totalGoals(result) == null) continue;
     if (!canonicalById.has(matchId)) {
       canonicalById.set(matchId, result);
       continue;
