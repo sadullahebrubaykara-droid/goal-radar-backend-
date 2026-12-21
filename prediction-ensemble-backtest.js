@@ -237,11 +237,64 @@ function evaluateLiveDecisionPoints(history, options = {}) {
           validLiveRows.map(item => item.row.outcome ? 1 : 0)
         )
         : null;
+      const byPhase = {};
+      if (marketType.endsWith('_away')) {
+        for (const phase of ['pre_goal', 'post_goal']) {
+          const phaseRows = new Map();
+          for (const row of Array.isArray(history) ? history : []) {
+            const liveProbability = liveModelProbabilityForRow(row);
+            if (row?.predictionType !== marketType ||
+                row.predictionPhase !== phase ||
+                row.resolved !== true || typeof row.outcome !== 'boolean' ||
+                row.matchId == null || liveProbability == null ||
+                liveProbability < 0 || liveProbability > 100) continue;
+            const minute = numberOrNull(row.minute);
+            const addedMinute = numberOrNull(row.addedMinute ?? 0);
+            const effectiveMinute = minute == null || addedMinute == null
+              ? null : minute + addedMinute;
+            const createdAt = Date.parse(row.createdAt || '');
+            const resolvedAt = Date.parse(row.resolvedAt || '');
+            if (!Number.isFinite(minute) || minute < 0 ||
+                !Number.isFinite(addedMinute) || addedMinute < 0 ||
+                !Number.isFinite(effectiveMinute) || effectiveMinute < 0 ||
+                !Number.isFinite(createdAt) || !Number.isFinite(resolvedAt) ||
+                resolvedAt < createdAt || effectiveMinute > targetMinute ||
+                targetMinute - effectiveMinute > 5) continue;
+            const key = String(row.matchId);
+            const previous = phaseRows.get(key);
+            const rowId = String(row.id || '');
+            const previousId = String(previous?.row?.id || '');
+            if (!previous || effectiveMinute > previous.effectiveMinute ||
+                (effectiveMinute === previous.effectiveMinute && createdAt > previous.createdAt) ||
+                (effectiveMinute === previous.effectiveMinute && createdAt === previous.createdAt &&
+                  rowId && (!previousId || rowId < previousId))) {
+              phaseRows.set(key, { row, effectiveMinute, createdAt });
+            }
+          }
+          const phaseSelected = [...phaseRows.values()];
+          const phaseValid = phaseSelected.filter(item =>
+            liveModelProbabilityForRow(item.row) != null
+          );
+          const phaseMetrics = phaseValid.length >= minimumMatches
+            ? scoreProbabilities(
+              phaseValid.map(item => liveModelProbabilityForRow(item.row) / 100),
+              phaseValid.map(item => item.row.outcome ? 1 : 0)
+            )
+            : null;
+          byPhase[phase] = {
+            sampleMatches: phaseSelected.length,
+            available: Boolean(phaseMetrics),
+            liveModel: phaseMetrics,
+            reason: phaseMetrics ? null : 'Bu evrede yeterli bağımsız maç örneği yok.'
+          };
+        }
+      }
       byMarket[marketType][String(targetMinute)] = {
         targetMinute,
         sampleMatches: rows.length,
         available: Boolean(metrics),
         liveModel: metrics,
+        ...(marketType.endsWith('_away') ? { byPhase } : {}),
         reason: metrics ? null : 'Bu karar dakikasında yeterli bağımsız maç örneği yok.'
       };
     }
