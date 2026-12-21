@@ -133,9 +133,34 @@ function mergePostMatchShotXg(result, shotXg, fetchedAt = new Date().toISOString
   };
 }
 
+
+/**
+ * Attach post-match shot xG to a historical snapshot as retrospective-only
+ * evidence. It must never be mistaken for data available to the live model.
+ */
+function mergeRetrospectiveShotXgIntoModelFeatures(modelFeatures, shotXg) {
+  if (!isValidShotXg(shotXg)) return null;
+  const features = modelFeatures && typeof modelFeatures === 'object' &&
+    !Array.isArray(modelFeatures) ? modelFeatures : {};
+  const shadow = features.shadow && typeof features.shadow === 'object' &&
+    !Array.isArray(features.shadow) ? features.shadow : {};
+  return {
+    ...features,
+    shadow: {
+      ...shadow,
+      shotXg: {
+        ...shotXg,
+        retrospectiveOnly: true,
+        availableAtPredictionTime: false
+      }
+    }
+  };
+}
+
 module.exports = {
   buildPitchApiPostMatchContext,
   mergePostMatchShotXg,
+  mergeRetrospectiveShotXgIntoModelFeatures,
   isValidShotXg,
   getPostMatchShotRetryPlan,
   schedulePostMatchShotRetry
