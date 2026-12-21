@@ -279,7 +279,7 @@ function estimateHistoricalIntervalGoalProbability({
         createdAtMs >= asOfMs || resolvedAtMs >= asOfMs ||
         resolvedAtMs < createdAtMs || minute == null || added == null ||
         minute < 0 || added < 0 || goals == null || !Number.isSafeInteger(goals) ||
-        goals < 0 || !score) continue;
+        goals < 0 || !score || goals !== score.home + score.away) continue;
     const item = {
       ...row,
       matchId: String(row.matchId),
