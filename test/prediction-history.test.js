@@ -3367,6 +3367,38 @@ test('finishMatch does not save or resolve canceled, postponed or abandoned fixt
   }
 });
 
+test('farklı son FT skoru ana sonucu değiştirmez, sağlayıcı çelişkisini denetim kaydına alır', () => {
+  const { finishMatch, resultHistory, predictionHistory } = require('../server');
+  const id = 'final-score-correction-audit';
+  const originalResults = [...resultHistory];
+  const originalLength = predictionHistory.length;
+  try {
+    const initial = {
+      id, home: 'Ev', away: 'Dep', league: 'Test',
+      homeScore: 2, awayScore: 1, status: 'FT', provider: 'pitchapi'
+    };
+    finishMatch(initial);
+    const originalRow = resultHistory.find(row => row.matchId === id);
+    assert.equal(originalRow.homeScore, 2);
+    assert.equal(originalRow.awayScore, 1);
+
+    finishMatch({ ...initial, homeScore: 3, awayScore: 1, provider: 'sportapi' });
+    const canonical = resultHistory.find(row => row.matchId === id);
+    assert.equal(canonical.homeScore, 2);
+    assert.equal(canonical.awayScore, 1);
+    assert.equal(canonical.statistics._resultAudit.length, 1);
+    assert.equal(canonical.statistics._resultAudit[0].reportedHomeScore, 3);
+    assert.equal(canonical.statistics._resultAudit[0].provider, 'sportapi');
+
+    // Aynı düzeltme tekrarlanırsa denetim kaydı çoğalmaz.
+    finishMatch({ ...initial, homeScore: 3, awayScore: 1, provider: 'sportapi' });
+    assert.equal(canonical.statistics._resultAudit.length, 1);
+  } finally {
+    resultHistory.splice(0, resultHistory.length, ...originalResults);
+    predictionHistory.splice(originalLength);
+  }
+});
+
 test('finishMatch accepts full-time and AET statuses and resolves forecasts', () => {
   const { finishMatch, predictionHistory, resultHistory } = require('../server');
   for (const status of ['finished', 'FT', 'AET']) {
