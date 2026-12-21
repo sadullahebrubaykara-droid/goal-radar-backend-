@@ -2455,8 +2455,9 @@ function calibrationSummary() {
   // Count only the latest resolved forecast per match and market.
   const latestByMatchMarket = new Map();
   for (const row of resolved) {
-    const phase = row.predictionPhase || (Number(row.goalsSoFar || 0) > 0 ? 'post_goal' : 'pre_goal');
-    const key = String(row.matchId) + ':' + row.predictionType + ':' + phase;
+    // One resolved observation per match and market. Do not count pre-goal
+    // and post-goal snapshots as separate match outcomes in aggregate metrics.
+    const key = String(row.matchId) + ':' + row.predictionType;
     const minute = Math.max(0, Number(row.minute || 0)) +
       Math.max(0, Number(row.addedMinute || 0)) / 10;
     const timestamp = Date.parse(row.resolvedAt || row.createdAt || '') || 0;
