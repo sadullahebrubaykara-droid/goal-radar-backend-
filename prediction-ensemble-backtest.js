@@ -68,7 +68,7 @@ function buildFeatureVector(row) {
   const scoreParts = String(row.score || '').match(/^(\d+)\s*[-:]\s*(\d+)$/);
   const homeScore = scoreParts ? Number(scoreParts[1]) : null;
   const awayScore = scoreParts ? Number(scoreParts[2]) : null;
-  const elapsedDenominator = half === 3 ? 92 : 47;
+  const elapsedDenominator = isFirstHalf || isSecondHalf ? 47 : 92;
   const own = key => numberOrNull(metrics[key + (side === 'away' ? 'Away' : 'Home')]);
   const opponent = key => numberOrNull(metrics[key + (side === 'home' ? 'Away' : 'Home')]);
   const total = key => metricFor(metrics, key, 'total');
