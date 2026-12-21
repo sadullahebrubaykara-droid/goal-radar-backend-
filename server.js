@@ -3739,19 +3739,11 @@ async function analyze(m, live) {
     total: unavailable(reason), home: unavailable(reason), away: unavailable(reason)
   });
   const currentMatchStats = summarizeMatchStats(sources, m);
-  // Shot-level xG is captured for shadow research only. It is deliberately
-  // not merged into currentMatchStats or any live probability calculation.
-  // Collect shot-level xG independently of aggregate team xG: the latter
-  // cannot replace the per-shot breakdown needed for shadow evaluation.
-  // Restrict requests to verified PitchAPI live fixtures; the per-match cache
-  // limits repeat calls and protects the daily provider quota.
-  let shadowShotXg = null;
-  if (isLive(m) && !m.backupOnly && pitchApiProviderId) {
-    shadowShotXg = await fetchPitchApiShotXg({
-      ...m,
-      providerMatchIds: { ...(m.providerMatchIds || {}), pitchapi: String(pitchApiProviderId) }
-    });
-  }
+  // PitchAPI confirms that /shots is a post-match dataset and returns
+  // an empty periods array while a fixture is live. Do not poll it from the
+  // live analysis loop: live aggregate xG and shots come from /live or SSE.
+  // Post-match shot-level ingestion is handled separately from live forecasts.
+  const shadowShotXg = null;
   // Backup-only fixtures have no verified PitchAPI clock. Publish their
   // real statistics for the match card, then exit before any prediction,
   // notification, calibration, halftime, or snapshot side effects.
