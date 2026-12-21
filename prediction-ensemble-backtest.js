@@ -180,16 +180,21 @@ function uniqueFirstRows(history, marketType) {
 }
 
 function evaluateLiveDecisionPoints(history, options = {}) {
-  const points = options.points || [15,  30, 40, 55, 70, 80];
+  const points = options.points || [15, 30, 40, 55, 70, 80];
+  // Away scoring is a known false-positive risk area. Inspect it at each
+  // five-minute decision point while leaving all live thresholds unchanged.
+  const awayPoints = options.awayPoints ||
+    Array.from({ length: 18 }, (_, index) => (index + 1) * 5);
   const marketTypes = options.marketTypes || MARKET_TYPES;
   const minimumMatches = Math.max(1, Number(options.minimumMatches) || 20);
   const byMarket = {};
   for (const marketType of marketTypes) {
+    const selectedPoints = marketType.endsWith('_away') ? awayPoints : points;
     const marketPoints = marketType.startsWith('first_half_')
-      ? points.filter(minute => minute <= 45)
+      ? selectedPoints.filter(minute => minute <= 45)
       : marketType.startsWith('second_half_')
-        ? points.filter(minute => minute > 45)
-        : points;
+        ? selectedPoints.filter(minute => minute > 45)
+        : selectedPoints;
     byMarket[marketType] = {};
     for (const targetMinute of marketPoints) {
       const selected = new Map();
