@@ -148,10 +148,11 @@ function buildFeatureVector(row) {
 function uniqueFirstRows(history, marketType) {
   const byMatch = new Map();
   for (const row of Array.isArray(history) ? history : []) {
+    const displayedProbability = numberOrNull(row?.probability);
     if (row?.predictionType !== marketType || row.resolved !== true ||
         typeof row.outcome !== 'boolean' || row.matchId == null ||
-        !Number.isFinite(Number(row.probability)) ||
-        Number(row.probability) < 0 || Number(row.probability) > 100 ||
+        displayedProbability == null || displayedProbability < 0 ||
+        displayedProbability > 100 ||
         !row.modelFeatures || !buildFeatureVector(row)) continue;
     const createdAt = Date.parse(row.createdAt || '');
     const resolvedAt = Date.parse(row.resolvedAt || '');
@@ -182,12 +183,13 @@ function evaluateLiveDecisionPoints(history, options = {}) {
     for (const targetMinute of marketPoints) {
       const selected = new Map();
       for (const row of Array.isArray(history) ? history : []) {
-        const liveProbability = row?.modelFeatures?.liveModelProbability ??
-          row?.probability;
+        const liveProbability = numberOrNull(
+          row?.modelFeatures?.liveModelProbability ?? row?.probability
+        );
         if (row?.predictionType !== marketType || row.resolved !== true ||
             typeof row.outcome !== 'boolean' || row.matchId == null ||
-            !Number.isFinite(Number(liveProbability)) ||
-            Number(liveProbability) < 0 || Number(liveProbability) > 100) continue;
+            liveProbability == null || liveProbability < 0 ||
+            liveProbability > 100) continue;
         const minute = numberOrNull(row.minute);
         const addedMinute = numberOrNull(row.addedMinute ?? 0);
         const effectiveMinute = minute == null || addedMinute == null
