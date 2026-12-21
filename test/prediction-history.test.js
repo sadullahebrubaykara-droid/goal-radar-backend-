@@ -3112,3 +3112,42 @@ test('tahmin snapshotları canlı faktörleri ve takım ayrımını eğitim içi
   assert.equal(row.modelFeatures.historicalProbability, 61.5);
   assert.equal(row.modelFeatures.historicalSampleCount, 120);
 });
+
+
+test('snapshot feature capture rejects whitespace and boolean numeric fields', () => {
+  resetHistory();
+  const id = 'strict-snapshot-numeric-capture';
+  saveSnapshot(
+    match(id, 0, 0, 35),
+    'first_half_total',
+    {
+      available: true,
+      olur: ' ',
+      raw: true,
+      momentumAdjustment: false,
+      historicalBaseline: {
+        available: true,
+        probability: ' ',
+        distinctMatchCount: true
+      }
+    },
+    0,
+    {
+      xg: ' ',
+      shotsHome: true,
+      shotsAway: '4',
+      possessionHome: 55
+    }
+  );
+  const row = predictionHistory.find(item => item.matchId === id);
+  assert.ok(row);
+  assert.equal(row.modelFeatures.liveModelProbability, null);
+  assert.equal(row.modelFeatures.rawModelProbability, null);
+  assert.equal(row.modelFeatures.historicalProbability, null);
+  assert.equal(row.modelFeatures.momentumAdjustment, null);
+  assert.equal(row.modelFeatures.historicalSampleCount, 0);
+  assert.deepEqual(row.modelFeatures.metrics, {
+    shotsAway: 4,
+    possessionHome: 55
+  });
+});
