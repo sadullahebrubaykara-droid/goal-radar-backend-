@@ -404,7 +404,7 @@ test('interval NextGoal baseline measures the selected team rather than any goal
         minute: 40,
         score: matchId === 'home-scores' ? '1-0'
           : matchId === 'away-scores' ? '0-1' : '0-0',
-        goalsSoFar: matchId === 'no-goal' ? 0 : 1,
+        goalsSoFar: matchId === 'home-scores' ? 1 : 0,
         createdAt: '2026-12-20T10:05:00.000Z'
       })
     );
@@ -448,7 +448,7 @@ test('interval NextGoal baseline measures away goals only, not home goals', () =
         minute: 40,
         score: matchId === 'home-scores' ? '1-0'
           : matchId === 'away-scores' ? '0-1' : '0-0',
-        goalsSoFar: matchId === 'no-goal' ? 0 : 1,
+        goalsSoFar: matchId === 'away-scores' ? 1 : 0,
         createdAt: '2026-12-20T10:05:00.000Z'
       })
     );
