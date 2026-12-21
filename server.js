@@ -3742,7 +3742,7 @@ async function analyze(m, live) {
   // PitchAPI confirms that /shots is a post-match dataset and returns
   // an empty periods array while a fixture is live. Do not poll it from the
   // live analysis loop: live aggregate xG and shots come from /live or SSE.
-  // Post-match shot-level ingestion is handled separately from live forecasts.
+  // Post-match shot-level ingestion will be added separately; it is not part of this live path.
   const shadowShotXg = null;
   // Backup-only fixtures have no verified PitchAPI clock. Publish their
   // real statistics for the match card, then exit before any prediction,
