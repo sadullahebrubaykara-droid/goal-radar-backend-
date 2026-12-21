@@ -2136,6 +2136,7 @@ test('takım ayrımları mevcut maç toplamıyla uyuşuyorsa güvenle tamamlanı
 });
 
 test('PitchAPI canlı ve detay istatistikleri arasında açık zaman damgası varsa en yeni veri önceliklidir', () => {
+test('PitchAPI canlı ve detay istatistikleri arasında açık zaman damgası varsa en yeni veri önceliklidir', () => {
   const { orderPrimaryStatsSourcesByFreshness, summarizeMatchStats } = require('../server');
   const olderLive = {
     providerUpdatedAt: '2026-12-19T11:58:00.000Z',
