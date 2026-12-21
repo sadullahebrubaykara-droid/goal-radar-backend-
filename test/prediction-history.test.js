@@ -2151,6 +2151,21 @@ test('yedek sağlayıcı eşleşmesi belirsiz aynı takım fikstürlerini birle�
   assert.equal(findBackupFixtureMatch(
     [noKickoff], { home: incoming.home, away: incoming.away }, currentTime
   ), null);
+  assert.equal(findBackupFixtureMatch([{
+    ...sameFixture, country: 'Türkiye', league: '1. Lig', season: '2026'
+  }], {
+    ...incoming, country: 'Türkiye', league: '2. Lig', season: '2026'
+  }, currentTime), null);
+  assert.equal(findBackupFixtureMatch([{
+    ...sameFixture, country: 'Türkiye', league: '1. Lig', season: '2025'
+  }], {
+    ...incoming, country: 'Türkiye', league: '1. Lig', season: '2026'
+  }, currentTime), null);
+  assert.equal(findBackupFixtureMatch([{
+    ...sameFixture, country: 'Türkiye', league: '1. Lig', season: '2026'
+  }], {
+    ...incoming, country: 'Türkiye', league: '1. Lig', season: '2026'
+  }, currentTime)?.id, 'primary-1');
 
   const farAway = {
     id: 'different-day',
