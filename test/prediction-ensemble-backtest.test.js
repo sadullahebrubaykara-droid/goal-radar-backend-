@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const {
   buildFeatureVector,
   evaluateChronologicalEnsemble,
+  evaluateLiveDecisionPoints,
   scoreProbabilities
 } = require('../prediction-ensemble-backtest');
 
@@ -381,6 +382,47 @@ test('live, learned and historical methods are compared on identical historical-
   assert.equal(market.learnedOnHistoricalSample.count, market.historicalCoverageMatches);
   assert.equal(typeof market.historicalBeatsLiveBrierOnSameMatches, 'boolean');
   assert.equal(typeof market.learnedBeatsLiveBrierOnHistoricalMatches, 'boolean');
+});
+
+test('fixed-minute diagnostics select one latest eligible forecast per match without future snapshots', () => {
+  const base = trainingRow(0, {
+    predictionType: 'first_half_home',
+    minute: 15,
+    probability: 70,
+    outcome: true
+  });
+  const rows = [
+    { ...base, id: 'early', minute: 14, probability: 20,
+      createdAt: '2026-01-01T00:14:00.000Z' },
+    { ...base, id: 'near', minute: 15, probability: 70,
+      createdAt: '2026-01-01T00:15:00.000Z' },
+    { ...base, id: 'future', minute: 16, probability: 99,
+      createdAt: '2026-01-01T00:16:00.000Z' }
+  ];
+  const result = evaluateLiveDecisionPoints(rows, {
+    marketTypes: ['first_half_home'],
+    points: [15],
+    minimumMatches: 1
+  });
+  const point = result.byMarket.first_half_home['15'];
+  assert.equal(point.sampleMatches, 1);
+  assert.equal(point.liveModel.count, 1);
+  assert.equal(point.liveModel.meanPredictedProbability, 0.7);
+});
+
+test('fixed-minute diagnostics abstain when the nearest prior snapshot is stale', () => {
+  const row = trainingRow(0, {
+    predictionType: 'second_half_away',
+    minute: 60,
+    probability: 50
+  });
+  const result = evaluateLiveDecisionPoints([row], {
+    marketTypes: ['second_half_away'],
+    points: [70],
+    minimumMatches: 1
+  });
+  assert.equal(result.byMarket.second_half_away['70'].available, false);
+  assert.equal(result.byMarket.second_half_away['70'].sampleMatches, 0);
 });
 
 test('insufficient historical matches abstain instead of publishing coefficients', () => {
