@@ -170,5 +170,5 @@ test('never retries a completed ingestion and uses bounded retry delays', () => 
   const capped = schedulePostMatchShotRetry({
     finishedAt: '2026-12-21T14:00:00.000Z', attempts: 99, outcome: 'error', nowMs: now
   });
-  assert.equal(Date.parse(capped) - now, 24 * 60 * 60 * 1000);
+  assert.equal(Date.parse(capped) - now, 160 * 60 * 1000);
 });
