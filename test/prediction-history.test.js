@@ -2396,7 +2396,8 @@ test('tahmin snapshotları canlı faktörleri ve takım ayrımını eğitim içi
   assert.equal(row.modelFeatures.metrics.xgAway, 0.35);
   assert.equal(row.modelFeatures.metrics.possessionHome, 56);
   assert.equal(row.modelFeatures.metrics.redCardsHome, 1);
-  assert.equal(row.modelFeatures.liveModelProbability, 64);
+  assert.equal(row.modelFeatures.liveModelProbability, 68);
+  assert.equal(row.modelFeatures.rawModelProbability, 64);
   assert.equal(row.modelFeatures.historicalProbability, 61.5);
   assert.equal(row.modelFeatures.historicalSampleCount, 120);
 });
