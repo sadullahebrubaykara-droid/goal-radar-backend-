@@ -314,10 +314,16 @@ function persistSnapshot(row) {
   });
 }
 
+function isFinalResultStatus(status) {
+  const normalized = String(status || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  return ['finished', 'ft', 'fulltime', 'afterextratime', 'afterpenalties'].includes(normalized);
+}
+
 function reconcilePredictionsWithResults(results = resultHistory) {
   let resolvedCount = 0;
   for (const result of results) {
-    if (!result?.matchId) continue;
+    // A score on an abandoned/suspended fixture is not a final match outcome.
+    if (!result?.matchId || !isFinalResultStatus(result.status)) continue;
     const goals = totalGoals(result);
     if (goals == null) continue;
     const before = predictionHistory.filter(row =>
