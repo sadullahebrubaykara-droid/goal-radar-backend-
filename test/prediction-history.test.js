@@ -3916,3 +3916,22 @@ test('kalibrasyon resolved=false olsa bile eski boolean outcome ve resolved_at k
     predictionHistory.splice(originalLength);
   }
 });
+
+
+test('performans raporu maç bazlı başarıyı pazar sayısından bağımsız hesaplar', () => {
+  const { performanceSummary } = require('../server');
+  const rows = [
+    { id: 'match-a-total', matchId: 'match-a', predictionType: 'first_half_total', probability: 80, outcome: true, resolved: true, createdAt: '2026-12-20T10:00:00.000Z', resolvedAt: '2026-12-20T11:00:00.000Z' },
+    { id: 'match-a-home', matchId: 'match-a', predictionType: 'first_half_home', probability: 70, outcome: true, resolved: true, createdAt: '2026-12-20T10:01:00.000Z', resolvedAt: '2026-12-20T11:00:00.000Z' },
+    { id: 'match-a-away', matchId: 'match-a', predictionType: 'first_half_away', probability: 30, outcome: false, resolved: true, createdAt: '2026-12-20T10:02:00.000Z', resolvedAt: '2026-12-20T11:00:00.000Z' },
+    { id: 'match-b-total', matchId: 'match-b', predictionType: 'first_half_total', probability: 80, outcome: false, resolved: true, createdAt: '2026-12-20T12:00:00.000Z', resolvedAt: '2026-12-20T13:00:00.000Z' },
+    { id: 'match-b-away', matchId: 'match-b', predictionType: 'first_half_away', probability: 70, outcome: true, resolved: true, createdAt: '2026-12-20T12:01:00.000Z', resolvedAt: '2026-12-20T13:00:00.000Z' }
+  ];
+  const summary = performanceSummary(rows);
+  assert.equal(summary.resolvedMarkets, 5);
+  assert.equal(summary.evaluatedMatches, 2);
+  assert.equal(summary.correctMatches, 1);
+  assert.equal(summary.measuredMatchAccuracy, 50);
+  assert.equal(summary.byMarket.first_half_total.count, 2);
+  assert.equal(summary.byMarket.first_half_away.count, 2);
+});
