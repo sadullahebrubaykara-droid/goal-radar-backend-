@@ -1,0 +1,52 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { aggregatePitchShotXg } = require('../pitchapi-shots');
+
+test('aggregates xG by verified home and away team IDs and half', () => {
+  const result = aggregatePitchShotXg({
+    periods: [
+      { name: 'First Half', shots: [
+        { team_id: 10, expected_goals: 0.2 },
+        { team_id: 20, expected_goals: 0.1 }
+      ] },
+      { name: 'Second Half', shots: [
+        { team_id: 10, expected_goals: 0.35 },
+        { team_id: 20, expected_goals: 0.05 }
+      ] }
+    ]
+  }, 10, 20, '2026-12-21T10:00:00.000Z');
+  assert.equal(result.homeXg, 0.55);
+  assert.equal(result.awayXg, 0.15);
+  assert.equal(result.firstHalfHomeXg, 0.2);
+  assert.equal(result.secondHalfAwayXg, 0.05);
+  assert.equal(result.totalShotsWithXg, 4);
+});
+
+test('does not treat missing or invalid xG as zero-valued shots', () => {
+  assert.equal(aggregatePitchShotXg({ shots: [
+    { team_id: 10, expected_goals_on_target: 0.8 },
+    { team_id: 20, expected_goals: null },
+    { team_id: 10, expected_goals: 1.2 },
+    { team_id: 999, expected_goals: 0.4 }
+  ] }, 10, 20), null);
+});
+
+test('rejects ambiguous team IDs and duplicate team identities', () => {
+  assert.equal(aggregatePitchShotXg({ shots: [
+    { team_id: 10, expected_goals: 0.3 }
+  ] }, 10, 10), null);
+  assert.equal(aggregatePitchShotXg({ shots: [
+    { team_id: 10, expected_goals: 0.3 }
+  ] }, null, 20), null);
+});
+
+test('supports wrapped and flat shot payloads', () => {
+  const result = aggregatePitchShotXg({ data: { result: [
+    { teamId: 'h', expectedGoals: '0.25' },
+    { teamId: 'a', expectedGoals: '0.15' }
+  ] } }, 'h', 'a');
+  assert.equal(result.homeXg, 0.25);
+  assert.equal(result.awayXg, 0.15);
+});
