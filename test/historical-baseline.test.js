@@ -657,3 +657,42 @@ test('interval baseline validates team-specific goal counts against that team sc
   assert.equal(result.successes, 0);
   assert.equal(result.probability, 0);
 });
+
+
+test('second-half away interval accepts half-specific goals below the full-time score total', () => {
+  const results = [{ matchId: 'second-half-away', status: 'finished' }];
+  const rows = [
+    observation('second-half-away', true, {
+      predictionType: 'second_half_away',
+      minute: 60,
+      score: '1-0',
+      goalsSoFar: 0,
+      createdAt: '2026-12-20T10:00:00.000Z'
+    }),
+    observation('second-half-away', true, {
+      predictionType: 'second_half_away',
+      minute: 70,
+      score: '1-1',
+      goalsSoFar: 1,
+      createdAt: '2026-12-20T10:10:00.000Z'
+    })
+  ];
+  const result = estimateHistoricalIntervalGoalProbability({
+    observations: rows,
+    results,
+    query: {
+      matchId: 'target',
+      predictionType: 'second_half_away',
+      minute: 60,
+      score: '1-0',
+      asOf: AS_OF
+    },
+    intervalMinutes: 10,
+    minDistinctMatches: 1,
+    priorStrength: 0
+  });
+  assert.equal(result.available, true);
+  assert.equal(result.sampleCount, 1);
+  assert.equal(result.successes, 1);
+  assert.equal(result.probability, 100);
+});
