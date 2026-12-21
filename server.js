@@ -2482,19 +2482,42 @@ function calibrationSummary() {
       logLoss: -(y * Math.log(clipped) + (1 - y) * Math.log(1 - clipped))
     };
   });
-  const metrics = scored => ({
-    resolved: scored.length,
-    correct: scored.filter(row => row.correct).length,
-    accuracy: scored.length
-      ? Math.round(scored.filter(row => row.correct).length / scored.length * 1000) / 10
-      : null,
-    brier: scored.length
-      ? scored.reduce((sum, row) => sum + row.brier, 0) / scored.length
-      : null,
-    logLoss: scored.length
-      ? scored.reduce((sum, row) => sum + row.logLoss, 0) / scored.length
-      : null
-  });
+  const metrics = scored => {
+    const truePositive = scored.filter(row => row.p >= 50 && row.y === 1).length;
+    const falsePositive = scored.filter(row => row.p >= 50 && row.y === 0).length;
+    const falseNegative = scored.filter(row => row.p < 50 && row.y === 1).length;
+    const trueNegative = scored.filter(row => row.p < 50 && row.y === 0).length;
+    const predictedPositive = truePositive + falsePositive;
+    const actualPositive = truePositive + falseNegative;
+    return {
+      resolved: scored.length,
+      correct: scored.filter(row => row.correct).length,
+      accuracy: scored.length
+        ? Math.round(scored.filter(row => row.correct).length / scored.length * 1000) / 10
+        : null,
+      threshold: 50,
+      predictedPositiveCount: predictedPositive,
+      actualPositiveCount: actualPositive,
+      truePositiveCount: truePositive,
+      falsePositiveCount: falsePositive,
+      falseNegativeCount: falseNegative,
+      trueNegativeCount: trueNegative,
+      precision: predictedPositive
+        ? Math.round(truePositive / predictedPositive * 1000) / 1000 : null,
+      falseDiscoveryRate: predictedPositive
+        ? Math.round(falsePositive / predictedPositive * 1000) / 1000 : null,
+      falsePositiveRate: falsePositive + trueNegative
+        ? Math.round(falsePositive / (falsePositive + trueNegative) * 1000) / 1000 : null,
+      recall: actualPositive
+        ? Math.round(truePositive / actualPositive * 1000) / 1000 : null,
+      brier: scored.length
+        ? scored.reduce((sum, row) => sum + row.brier, 0) / scored.length
+        : null,
+      logLoss: scored.length
+        ? scored.reduce((sum, row) => sum + row.logLoss, 0) / scored.length
+        : null
+    };
+  };
 
   for (const type of marketTypes) {
     byMarket[type] = metrics(scoreRows(rows.filter(row => row.predictionType === type)));
