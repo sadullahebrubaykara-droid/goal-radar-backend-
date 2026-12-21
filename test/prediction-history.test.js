@@ -1570,6 +1570,41 @@ test('korner ve kart olayları ilk ve ikinci yarının ev/deplasman pazarlarına
 });
 
 
+test('kırmızı kart olayları sıralı olmasa da gelecek dakika tahmini etkilemez', () => {
+  const { predictHalfMarkets } = require('../server');
+  const base = {
+    xg: 1.4,
+    xgHome: 0.8,
+    xgAway: 0.6,
+    shotsOnTargetHome: 4,
+    shotsOnTargetAway: 3,
+    shotsHome: 8,
+    shotsAway: 7,
+    dangerousAttacksHome: 25,
+    dangerousAttacksAway: 22,
+    attacksHome: 50,
+    attacksAway: 48,
+    possessionHome: 52,
+    possessionAway: 48
+  };
+  const pastOnly = match('red-card-past-only', 0, 1, 30);
+  pastOnly.events = [
+    { type: 'Card', detail: 'Red Card', minute: 12, team: { name: 'Home FC' } }
+  ];
+  const futureFirst = match('red-card-future-first', 0, 1, 30);
+  futureFirst.events = [
+    { type: 'Card', detail: 'Red Card', minute: 70, team: { name: 'Home FC' } },
+    { type: 'Card', detail: 'Red Card', minute: 12, team: { name: 'Home FC' } }
+  ];
+
+  const expected = predictHalfMarkets(base, pastOnly, 1);
+  const actual = predictHalfMarkets(base, futureFirst, 1);
+  assert.equal(actual.home.available, true);
+  assert.equal(actual.away.available, true);
+  assert.equal(actual.home.olur, expected.home.olur);
+  assert.equal(actual.away.olur, expected.away.olur);
+});
+
 test('istatistik ayrıştırıcı genel anahtar yerine geçerli sağlayıcı etiketini bulur', () => {
   const { summarizeMatchStats } = require('../server');
   const m = match('provider-label-fallback');
