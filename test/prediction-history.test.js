@@ -17,6 +17,56 @@ const {
 } = require('../server');
 
 
+test('özellik snapshotları Supabase JSONB alanına kaydedilip geri yüklenir', () => {
+  const { snapshotToDatabase, snapshotFromDatabase } = require('../server');
+  const row = {
+    id: 'feature-roundtrip',
+    matchId: 'match-feature-roundtrip',
+    predictionType: 'second_half_away',
+    minute: 67,
+    addedMinute: 2,
+    goalsSoFar: 1,
+    predictionPhase: 'post_goal',
+    probability: 42,
+    outcome: true,
+    resolved: true,
+    createdAt: '2026-12-21T10:00:00.000Z',
+    resolvedAt: '2026-12-21T11:00:00.000Z',
+    modelFeatures: {
+      schemaVersion: 1,
+      metrics: { xgAway: 0.7, shotsOnTargetAway: 3 },
+      context: { half: 2, predictionType: 'second_half_away' },
+      liveModelProbability: 42
+    }
+  };
+  const databaseRow = snapshotToDatabase(row);
+  assert.deepEqual(databaseRow.model_features, row.modelFeatures);
+  assert.equal(databaseRow.prediction_phase, 'post_goal');
+
+  const restored = snapshotFromDatabase(databaseRow);
+  assert.deepEqual(restored.modelFeatures, row.modelFeatures);
+  assert.equal(restored.predictionPhase, 'post_goal');
+  assert.equal(restored.matchId, row.matchId);
+});
+
+test('eski veritabanı snapshotları model_features olmadan da yüklenebilir', () => {
+  const { snapshotFromDatabase } = require('../server');
+  const restored = snapshotFromDatabase({
+    id: 'legacy-no-features',
+    match_id: 'legacy-match',
+    prediction_type: 'second_half_away',
+    minute: 70,
+    added_minute: 0,
+    goals_so_far: 0,
+    probability: '35',
+    resolved: false,
+    outcome: null
+  });
+  assert.equal(restored.modelFeatures, undefined);
+  assert.equal(restored.predictionPhase, 'pre_goal');
+  assert.equal(restored.probability, 35);
+});
+
 test('tahmin geri yükleme yazımları 50 satırlık sınırlı gruplara ayrılır', () => {
   const { snapshotChunks } = require('../server');
   const chunks = snapshotChunks(Array.from({ length: 123 }, (_, index) => index));
