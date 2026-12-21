@@ -2683,6 +2683,7 @@ function performanceSummary(history = predictionHistory) {
       : null,
     buckets,
     confidenceBands,
+    chronologicalEnsemble: evaluateChronologicalEnsemble(history),
     verified90: Boolean(ninetyBand?.verified_90),
     confidencePolicy: {
       minimumSamplesForVerified90: 100,
