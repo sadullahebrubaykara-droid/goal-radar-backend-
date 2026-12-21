@@ -6,7 +6,7 @@ const express = require('express');
 const cors = require('cors');
 const crypto = require('crypto');
 const { estimateHistoricalGoalProbability, estimateHistoricalIntervalGoalProbability } = require('./historical-baseline');
-const { resolveClockTimestamp, applyEstimatedClock, unwrapLiveSnapshot, extractClock } = require('./live-clock');
+const { resolveClockTimestamp, applyEstimatedClock, unwrapLiveSnapshot, extractClock, hasScoreClockContradiction } = require('./live-clock');
 const { aggregatePitchShotXg } = require('./pitchapi-shots');
 const {
   buildPitchApiPostMatchContext,
@@ -5616,6 +5616,14 @@ async function refreshLive() {
           continue;
         }
 
+        if (next.live && hasScoreClockContradiction(next)) {
+          // A scored live fixture cannot have a verified 0' clock. Keep the
+          // match visible, but do not create minute-sensitive predictions
+          // until the provider supplies a consistent clock.
+          matches.set(previous.id, { ...next, clockUnverified: true });
+          continue;
+        }
+
         if (next.live) {
           matches.set(previous.id, next);
           ensurePitchLiveStream(previous.id);
@@ -5752,7 +5760,7 @@ function createStatsOnlyAnalysis(matchId, statistics, updatedAt = now(), statist
 }
 
 function analysisForMatch(match, analysis, currentTime = Date.now(), activeLiveCount = 1) {
-  if (!analysis || !isLive(match)) return analysis || null;
+  if ((!analysis || !isLive(match)) && !hasScoreClockContradiction(match)) return analysis || null;
 
   const updatedAt = Date.parse(analysis.updatedAt || '');
   const ageMs = Number.isFinite(updatedAt) ? Math.max(0, currentTime - updatedAt) : Infinity;
@@ -5765,6 +5773,20 @@ function analysisForMatch(match, analysis, currentTime = Date.now(), activeLiveC
     home: unavailable,
     away: unavailable
   };
+
+  if (hasScoreClockContradiction(match)) {
+    return {
+      ...(analysis || {}),
+      matchId: match.id,
+      currentHalf: 0,
+      firstHalf: closedMarkets,
+      secondHalf: closedMarkets,
+      remainingMatch: unavailable,
+      statistics: analysis?.statistics || {},
+      dataFreshness: 'clock_unverified',
+      modelNotice: 'Skor mevcut ancak maç dakikası 0 görünüyor. Saat doğrulanana kadar OLUR/OLMAZ tahmini üretilmez.'
+    };
+  }
 
   // A backup-only fixture has no verified PitchAPI clock. Its provider may
   // contribute clearly-labelled raw match statistics, but must never drive
