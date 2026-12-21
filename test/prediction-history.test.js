@@ -2454,6 +2454,21 @@ test('performans raporu ev sahibi ve deplasman gol pazarlarını ayrı kapsar', 
   assert.equal(summary.byMarket.first_half_home.falsePositiveCount, 0);
 });
 
+test('performans raporu null, boş ve boolean olasılıkları sıfır tahmin olarak saymaz', () => {
+  const { performanceSummary } = require('../server');
+  const rows = [
+    { matchId: 'missing-null', predictionType: 'first_half_away', probability: null, outcome: false, minute: 20, createdAt: '2026-12-18T10:00:00.000Z' },
+    { matchId: 'missing-empty', predictionType: 'first_half_away', probability: '   ', outcome: false, minute: 20, createdAt: '2026-12-18T10:01:00.000Z' },
+    { matchId: 'missing-boolean', predictionType: 'first_half_away', probability: false, outcome: false, minute: 20, createdAt: '2026-12-18T10:02:00.000Z' },
+    { matchId: 'real-zero', predictionType: 'first_half_away', probability: 0, outcome: false, minute: 20, createdAt: '2026-12-18T10:03:00.000Z' },
+    { matchId: 'valid-number', predictionType: 'first_half_away', probability: '25', outcome: true, minute: 20, createdAt: '2026-12-18T10:04:00.000Z' }
+  ];
+  const summary = performanceSummary(rows);
+  assert.equal(summary.count, 2);
+  assert.equal(summary.byMarket.first_half_away.count, 2);
+  assert.equal(summary.byMarket.first_half_away.correct, 1);
+});
+
 test('90 doğruluk doğrulaması tekrarlı anlık görüntüleri bağımsız maç gibi saymaz', () => {
   const { performanceSummary } = require('../server');
   const rows = Array.from({ length: 140 }, (_, index) => ({
