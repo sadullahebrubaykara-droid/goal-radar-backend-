@@ -352,14 +352,18 @@ function reconcilePredictionsWithResults(results = resultHistory) {
     resolvedCount += before;
     const ht = halfTimeScores.get(matchId);
     if (ht) {
+      const isAet = ['aet', 'after_extra_time'].includes(norm(result.status));
+      const resolvableHalfMarkets = isAet
+        ? ['first_half_total', 'first_half_home', 'first_half_away']
+        : ['first_half_total', 'first_half_home', 'first_half_away',
+          'second_half_total', 'second_half_home', 'second_half_away'];
       const beforeHalf = predictionHistory.filter(row =>
         row.matchId === matchId &&
-        ['first_half_total', 'first_half_home', 'first_half_away',
-          'second_half_total', 'second_half_home', 'second_half_away'].includes(row.predictionType) &&
+        resolvableHalfMarkets.includes(row.predictionType) &&
         !isSnapshotResolved(row)
       ).length;
       if (resolveHalfTimePredictions(matchId, result.homeScore, result.awayScore, ht, {
-        includeSecondHalf: !['aet', 'after_extra_time'].includes(norm(result.status))
+        includeSecondHalf: !isAet
       })) {
         resolvedCount += beforeHalf;
       }
