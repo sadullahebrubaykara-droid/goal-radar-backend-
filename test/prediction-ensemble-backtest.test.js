@@ -814,3 +814,26 @@ test('chronological and fixed-minute diagnostics reject null probabilities inste
   });
   assert.equal(decision.byMarket.first_half_home[15].sampleMatches, 1);
 });
+
+
+test('fixed-minute diagnostics reject malformed stored live probabilities', () => {
+  const malformed = trainingRow(106, {
+    predictionType: 'first_half_home',
+    minute: 15,
+    modelFeatures: {
+      ...trainingRow(106).modelFeatures,
+      liveModelProbability: ' '
+    }
+  });
+  const valid = trainingRow(107, {
+    predictionType: 'first_half_home',
+    minute: 15
+  });
+  const decision = evaluateLiveDecisionPoints([malformed, valid], {
+    points: [15],
+    marketTypes: ['first_half_home'],
+    minimumMatches: 1
+  });
+  assert.equal(decision.byMarket.first_half_home[15].sampleMatches, 1);
+  assert.equal(decision.byMarket.first_half_home[15].liveModel.count, 1);
+});
