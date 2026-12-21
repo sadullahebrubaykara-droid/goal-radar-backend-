@@ -696,3 +696,42 @@ test('second-half away interval accepts half-specific goals below the full-time 
   assert.equal(result.successes, 1);
   assert.equal(result.probability, 100);
 });
+
+
+test('second-half total interval counts second-half goals, not the full-time score', () => {
+  const results = [{ matchId: 'second-half-total', status: 'finished' }];
+  const rows = [
+    observation('second-half-total', true, {
+      predictionType: 'second_half_total',
+      minute: 60,
+      score: '1-0',
+      goalsSoFar: 0,
+      createdAt: '2026-12-20T10:00:00.000Z'
+    }),
+    observation('second-half-total', true, {
+      predictionType: 'second_half_total',
+      minute: 70,
+      score: '2-0',
+      goalsSoFar: 1,
+      createdAt: '2026-12-20T10:10:00.000Z'
+    })
+  ];
+  const result = estimateHistoricalIntervalGoalProbability({
+    observations: rows,
+    results,
+    query: {
+      matchId: 'target',
+      predictionType: 'second_half_total',
+      minute: 60,
+      score: '1-0',
+      asOf: AS_OF
+    },
+    intervalMinutes: 10,
+    minDistinctMatches: 1,
+    priorStrength: 0
+  });
+  assert.equal(result.available, true);
+  assert.equal(result.sampleCount, 1);
+  assert.equal(result.successes, 1);
+  assert.equal(result.probability, 100);
+});
