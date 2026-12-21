@@ -3608,7 +3608,7 @@ test('sonuç geçmişi kaydı eksikse tamamlanmış maçın kanonik skoru yenide
   }
 });
 
-test('finishMatch accepts full-time and AET statuses and resolves forecasts', () => {
+test('finishMatch only resolves 90-minute remaining forecasts from 90-minute final scores', () => {
   const { finishMatch, predictionHistory, resultHistory } = require('../server');
   for (const status of ['finished', 'FT', 'AET']) {
     resetHistory();
@@ -3636,8 +3636,9 @@ test('finishMatch accepts full-time and AET statuses and resolves forecasts', ()
     }), false, status);
 
     const row = predictionHistory.find(item => item.matchId === id);
-    assert.equal(row.resolved, true, status);
-    assert.equal(row.outcome, true, status);
+    const shouldResolve = status !== 'AET';
+    assert.equal(row.resolved, shouldResolve, status);
+    assert.equal(row.outcome, shouldResolve ? true : null, status);
     assert.equal(resultHistory.some(item => item.matchId === id), true, status);
   }
 });
