@@ -4001,7 +4001,7 @@ async function analyze(m, live) {
       secondHalf: secondMarkets.diagnostics || null,
       halftimeBaselineAvailable: halfTimeScores.has(m.id),
       halftimeStatsAvailable: Object.keys(halfTimeStats.get(m.id) || {}).length > 0,
-      liveStatsFresh: live?.stale !== true
+      liveDataMarkedStale: live?.stale === true
     },
     firstHalf: calibratedFirstHalf,
     secondHalf: calibratedSecondHalf,
