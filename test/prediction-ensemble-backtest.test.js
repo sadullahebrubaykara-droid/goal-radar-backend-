@@ -1021,4 +1021,23 @@ test('away-market decision points keep pre-goal and post-goal samples separate',
   assert.equal(point.byPhase.post_goal.liveModel.meanPredictedProbability, 0.7);
   assert.equal(point.byPhase.post_goal.liveModel.falseNegativeCount, 0);
   assert.equal(point.byPhase.post_goal.liveModel.falsePositiveCount, 0);
+
+  // Legacy snapshots may predate the explicit prediction_phase field.
+  const legacyPre = trainingRow(3, {
+    id: 'away-legacy-pre', matchId: 'away-legacy-pre',
+    predictionType: 'second_half_away', minute: 55, goalsSoFar: 0,
+    probability: 25, outcome: false,
+    modelFeatures: { liveModelProbability: 25 }
+  });
+  const legacyPost = trainingRow(4, {
+    id: 'away-legacy-post', matchId: 'away-legacy-post',
+    predictionType: 'second_half_away', minute: 55, goalsSoFar: 1,
+    probability: 65, outcome: true,
+    modelFeatures: { liveModelProbability: 65 }
+  });
+  const legacy = evaluateLiveDecisionPoints([legacyPre, legacyPost], {
+    marketTypes: ['second_half_away'], awayPoints: [55], minimumMatches: 1
+  }).byMarket.second_half_away['55'];
+  assert.equal(legacy.byPhase.pre_goal.sampleMatches, 1);
+  assert.equal(legacy.byPhase.post_goal.sampleMatches, 1);
 });
