@@ -111,6 +111,7 @@ test('merges shot xG into shadow while preserving canonical result fields', () =
 test('does not merge empty, malformed, or non-PitchAPI shot payloads', () => {
   assert.equal(isValidShotXg(null), false);
   assert.equal(mergePostMatchShotXg(result(), null), null);
+  assert.equal(mergePostMatchShotXg(result({ status: 'live' }), shotXg), null);
   assert.equal(mergePostMatchShotXg(result(), {
     ...shotXg, source: 'other_provider'
   }), null);
