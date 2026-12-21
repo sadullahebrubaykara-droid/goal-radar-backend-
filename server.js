@@ -3831,7 +3831,7 @@ function hasSufficientPitchStats(data, match = null, half = 0) {
 
 function parseStatsTimestamp(raw) {
   if (raw == null || raw === '') return null;
-  const numeric = typeof raw === 'number' || /^\\d+(?:\\.\\d+)?$/.test(String(raw).trim())
+  const numeric = typeof raw === 'number' || /^\d+(?:\.\d+)?$/.test(String(raw).trim())
     ? Number(raw)
     : NaN;
   const parsed = Number.isFinite(numeric) && numeric > 0
