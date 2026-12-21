@@ -2728,7 +2728,6 @@ function calibrationSummary() {
   const resolved = predictionHistory.filter(row =>
     isSnapshotResolved(row) &&
     marketTypes.includes(row.predictionType) &&
-    (!SHARED_PHASE_MARKETS.has(row.predictionType) || row.modelFeatures?.calibrationPhaseVersion === 2) &&
     isValidProbabilityPercent(row.probability) &&
     Number(row.probability) >= 0 &&
     Number(row.probability) <= 100 &&
