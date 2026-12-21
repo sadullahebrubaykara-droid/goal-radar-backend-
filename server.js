@@ -4396,13 +4396,26 @@ function sameFixtureTeams(a, b) {
 
 function findBackupFixtureMatch(candidates, normalized, currentTime = Date.now()) {
   const start = startOf(normalized);
+  const incomingCountry = teamMatchKey(normalized.country || '');
+  const incomingLeague = teamMatchKey(normalized.league || '');
+  const incomingSeason = String(normalized.season || '').trim().toLowerCase();
   const eligible = candidates.filter(candidate => {
     if (!sameFixtureTeams(candidate, normalized)) return false;
     const oldStart = startOf(candidate);
-    // Cross-provider identity requires two known kickoff times. Team names
-    // alone are insufficient: the same clubs can meet more than once.
-    if (start == null || oldStart == null) return false;
-    return Math.abs(start - oldStart) <= 6 * 60 * 60 * 1000;
+    // Cross-provider identity requires known kickoff times. Team names alone
+    // are insufficient: the same clubs can meet more than once.
+    if (start == null || oldStart == null ||
+        Math.abs(start - oldStart) > 6 * 60 * 60 * 1000) return false;
+
+    // When both providers expose competition context, contradictions are a
+    // hard mismatch. Missing metadata is tolerated; conflicting metadata is not.
+    const oldCountry = teamMatchKey(candidate.country || '');
+    if (incomingCountry && oldCountry && incomingCountry !== oldCountry) return false;
+    const oldLeague = teamMatchKey(candidate.league || '');
+    if (incomingLeague && oldLeague && incomingLeague !== oldLeague) return false;
+    const oldSeason = String(candidate.season || '').trim().toLowerCase();
+    if (incomingSeason && oldSeason && incomingSeason !== oldSeason) return false;
+    return true;
   });
 
   return eligible.length === 1 ? eligible[0] : null;
