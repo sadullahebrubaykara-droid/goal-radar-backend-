@@ -204,10 +204,10 @@ test('away-team feature vector uses away attack and home defensive signals', () 
   const value = name => vector[names.indexOf(name)];
   assert.equal(value('xgRate'), 0.6 * 45 / 32);
   assert.equal(value('shotsOnTargetRate'), 2 * 45 / 32);
-  assert.equal(value('shotRate'), 4 * 45 / 32);
-  assert.equal(value('dangerousAttackRate'), 18 * 45 / 32);
-  assert.equal(value('attackRate'), 30 * 45 / 32);
-  assert.equal(value('possessionShare'), 0.4);
+  assert.equal(value('shotsRate'), 4 * 45 / 32);
+  assert.equal(value('dangerousAttacksRate'), 18 * 45 / 32);
+  assert.equal(value('attacksRate'), 30 * 45 / 32);
+  assert.equal(value('possessionEdge'), 0.4);
   assert.equal(value('bigChanceRate'), 1 * 45 / 32);
   assert.equal(value('cornerRate'), 2 * 45 / 32);
   assert.equal(value('ownSavesRate'), 4 * 45 / 32);
