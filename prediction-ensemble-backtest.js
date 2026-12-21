@@ -271,6 +271,26 @@ function evaluateChronologicalEnsemble(history, options = {}) {
     const historical = scoreProbabilities(historicalRows.map(item =>
       Number(item.row.modelFeatures.historicalProbability) / 100
     ), historicalRows.map(item => item.row.outcome ? 1 : 0));
+    const groupFor = name => {
+      const key = name.replace(/Missing$/, '');
+      if (CORE_SIGNALS.includes(key)) return 'six_live_factors';
+      if (['historicalProbability', 'historicalAvailable'].includes(key)) return 'historical_next_goal';
+      if (key === 'momentumAdjustment') return 'recent_momentum';
+      if (['bigChanceRate', 'cornerRate', 'ownRedCards', 'opponentRedCards',
+        'ownYellowCards', 'opponentYellowCards'].includes(key)) return 'goal_threat_conditions';
+      return 'match_state_and_time';
+    };
+    const groupMagnitudes = new Map();
+    for (const item of model.coefficients) {
+      const group = groupFor(item.signal);
+      groupMagnitudes.set(group, (groupMagnitudes.get(group) || 0) + Math.abs(item.coefficient));
+    }
+    const magnitudeTotal = [...groupMagnitudes.values()].reduce((sum, value) => sum + value, 0);
+    const relativeSignalShares = [...groupMagnitudes.entries()].map(([group, magnitude]) => ({
+      group,
+      relativeCoefficientSharePercent: magnitudeTotal
+        ? Math.round(magnitude / magnitudeTotal * 1000) / 10 : 0
+    })).sort((a, b) => b.relativeCoefficientSharePercent - a.relativeCoefficientSharePercent);
     byMarket[marketType] = {
       available: true,
       sampleMatches: selected.length,
@@ -283,6 +303,7 @@ function evaluateChronologicalEnsemble(history, options = {}) {
       learnedSignals: learned,
       learnedBeatsLiveBrier: learned.brier < live.brier,
       learnedBeatsLiveLogLoss: learned.logLoss < live.logLoss,
+      relativeSignalShares,
       leadingSignals: model.coefficients.slice(0, 8)
     };
   }
