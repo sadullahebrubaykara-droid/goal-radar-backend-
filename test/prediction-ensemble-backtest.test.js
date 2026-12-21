@@ -752,3 +752,32 @@ test('away defensive context stays missing instead of becoming a false zero', ()
   assert.equal(value('opponentFoulsRate'), 0);
   assert.equal(value('opponentFoulsRateMissing'), 1);
 });
+
+
+test('feature parser rejects blank strings and booleans instead of coercing them to numbers', () => {
+  const row = trainingRow(101, {
+    predictionType: 'first_half_away',
+    modelFeatures: {
+      schemaVersion: 1,
+      metrics: {
+        xgAway: 0.5,
+        shotsOnTargetAway: 2,
+        shotsAway: 4,
+        dangerousAttacksAway: 10,
+        attacksAway: 20,
+        possessionAway: 42,
+        savesHome: ' ',
+        foulsHome: true
+      },
+      liveModelProbability: 50,
+      historicalProbability: null
+    }
+  });
+  const vector = buildFeatureVector(row);
+  const names = require('../prediction-ensemble-backtest').FEATURE_NAMES;
+  const value = name => vector[names.indexOf(name)];
+  assert.equal(value('opponentSavesRate'), 0);
+  assert.equal(value('opponentSavesRateMissing'), 1);
+  assert.equal(value('opponentFoulsRate'), 0);
+  assert.equal(value('opponentFoulsRateMissing'), 1);
+});
