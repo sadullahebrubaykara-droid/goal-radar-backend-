@@ -2823,7 +2823,7 @@ function saveSnapshot(m, predictionType, pred, baseline = null, stats = null) {
           score,
           predictionType
         },
-        liveModelProbability: Number.isFinite(Number(pred.raw))
+        liveModelProbability: pred.raw != null && Number.isFinite(Number(pred.raw))
           ? Number(pred.raw) * 100 : Number(pred.olur),
         historicalProbability: pred.historicalBaseline?.available &&
           Number.isFinite(historical) ? historical : null,
