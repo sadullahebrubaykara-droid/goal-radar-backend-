@@ -985,3 +985,36 @@ test('away-market shadow diagnostics inspect every five-minute decision point by
     point.available === false && point.sampleMatches === 0
   ));
 });
+
+
+test('away-market decision points keep pre-goal and post-goal samples separate', () => {
+  const preA = trainingRow(0, {
+    id: 'away-pre-a', matchId: 'away-pre-a',
+    predictionType: 'second_half_away', predictionPhase: 'pre_goal',
+    minute: 55, probability: 20, outcome: true,
+    modelFeatures: { liveModelProbability: 20 }
+  });
+  const preB = trainingRow(1, {
+    id: 'away-pre-b', matchId: 'away-pre-b',
+    predictionType: 'second_half_away', predictionPhase: 'pre_goal',
+    minute: 55, probability: 30, outcome: false,
+    modelFeatures: { liveModelProbability: 30 }
+  });
+  const postA = trainingRow(2, {
+    id: 'away-post-a', matchId: 'away-post-a',
+    predictionType: 'second_half_away', predictionPhase: 'post_goal',
+    minute: 55, probability: 70, outcome: true,
+    modelFeatures: { liveModelProbability: 70 }
+  });
+
+  const result = evaluateLiveDecisionPoints([preA, preB, postA], {
+    marketTypes: ['second_half_away'],
+    awayPoints: [55],
+    minimumMatches: 1
+  });
+  const point = result.byMarket.second_half_away['55'];
+  assert.equal(point.byPhase.pre_goal.sampleMatches, 2);
+  assert.equal(point.byPhase.post_goal.sampleMatches, 1);
+  assert.equal(point.byPhase.pre_goal.liveModel.meanPredictedProbability, 0.25);
+  assert.equal(point.byPhase.post_goal.liveModel.meanPredictedProbability, 0.7);
+});
