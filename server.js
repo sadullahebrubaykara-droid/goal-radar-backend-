@@ -377,6 +377,65 @@ function reconcilePredictionsWithResults(results = resultHistory) {
   return resolvedCount;
 }
 
+function restoreResultRows(rows) {
+  if (!Array.isArray(rows)) return [];
+  // The database query is newest-first. Keep the newest canonical row for
+  // each match_id and retain conflicting duplicate payloads as audit entries.
+  const canonicalById = new Map();
+  for (const row of rows) {
+    if (!row?.match_id) continue;
+    const matchId = String(row.match_id);
+    const result = {
+      matchId,
+      home: row.home,
+      away: row.away,
+      league: row.league || row.statistics?._modelMeta?.league || '',
+      homeScore: row.home_score,
+      awayScore: row.away_score,
+      status: row.status,
+      statistics: row.statistics && typeof row.statistics === 'object'
+        ? { ...row.statistics }
+        : null,
+      events: Array.isArray(row.events) ? row.events : [],
+      finishedAt: row.finished_at
+    };
+    if (!canonicalById.has(matchId)) {
+      canonicalById.set(matchId, result);
+      continue;
+    }
+    const canonical = canonicalById.get(matchId);
+    const incomingGoals = totalGoals(result);
+    const canonicalGoals = totalGoals(canonical);
+    if (isFinalResultStatus(result.status) &&
+        isFinalResultStatus(canonical.status) &&
+        incomingGoals != null && canonicalGoals != null &&
+        (result.homeScore !== canonical.homeScore || result.awayScore !== canonical.awayScore)) {
+      const statistics = canonical.statistics && typeof canonical.statistics === 'object'
+        ? { ...canonical.statistics }
+        : {};
+      const audit = Array.isArray(statistics._resultAudit) ? [...statistics._resultAudit] : [];
+      const identity = result.statistics?._fixtureIdentity || {};
+      const provider = identity.provider || 'restored_duplicate';
+      const key = [result.homeScore, result.awayScore, norm(result.status), provider].join('|');
+      if (!audit.some(item => item.key === key)) {
+        audit.push({
+          key,
+          reportedHomeScore: result.homeScore,
+          reportedAwayScore: result.awayScore,
+          reportedStatus: result.status,
+          provider,
+          sources: [provider],
+          observedAt: result.finishedAt || now(),
+          reason: 'duplicate_persisted_match_id_score_conflict'
+        });
+        statistics._resultAudit = audit.slice(-10);
+        canonical.statistics = statistics;
+      }
+    }
+  }
+  return [...canonicalById.values()].reverse();
+}
+
 async function restorePersistentState() {
   if (!supabaseConfigured()) return false;
 
@@ -410,19 +469,8 @@ async function restorePersistentState() {
     }
 
     if (Array.isArray(results)) {
-      for (const row of [...results].reverse()) {
-        const result = {
-          matchId: row.match_id,
-          home: row.home,
-          away: row.away,
-          league: row.league || row.statistics?._modelMeta?.league || '',
-          homeScore: row.home_score,
-          awayScore: row.away_score,
-          status: row.status,
-          statistics: row.statistics || null,
-          events: Array.isArray(row.events) ? row.events : [],
-          finishedAt: row.finished_at
-        };
+      const restoredResults = restoreResultRows(results);
+      for (const result of restoredResults) {
         resultHistory.push(result);
         completed.set(result.matchId, result);
       }
@@ -6666,6 +6714,7 @@ module.exports = {
   sameFixtureTeams,
   findBackupFixtureMatch,
   findCompletedFixtureMatch,
+  restoreResultRows,
   completedFixtureCandidates,
   attachCompletedProviderIdentity,
   parseClock,
