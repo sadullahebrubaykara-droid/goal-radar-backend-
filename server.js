@@ -4422,6 +4422,12 @@ async function refreshPostMatchShotXg() {
       const key = context?.providerMatchId;
       try {
         const payload = await pitchGet('/matches/' + enc(key) + '/shots');
+        const payloadData = payload && typeof payload === 'object'
+          ? (payload.data ?? payload) : null;
+        const responseMatchId = payloadData?.match_id ?? payloadData?.matchId;
+        if (responseMatchId != null && String(responseMatchId) !== String(key)) {
+          throw new Error('PitchAPI shot response match identity mismatch');
+        }
         const shotXg = aggregatePitchShotXg(
           payload,
           context.providerTeamIds.pitchapi.home,
