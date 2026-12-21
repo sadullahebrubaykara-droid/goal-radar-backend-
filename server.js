@@ -6783,6 +6783,7 @@ module.exports = {
   buildSpecialMarketModel,
   buildSpecialMarketModels,
   resultHistory,
+  completed,
   predictionHistory,
   lastSnapshot,
   refreshFixtures,
