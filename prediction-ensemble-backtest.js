@@ -60,7 +60,6 @@ function buildFeatureVector(row) {
   if (minute == null || added == null) return null;
   const isFirstHalf = type.startsWith('first_half_');
   const isSecondHalf = type.startsWith('second_half_');
-  const isRemainingMatch = type === 'remaining_match';
   const elapsed = isSecondHalf
     ? Math.max(0, minute > 45 ? minute - 45 + added : added)
     : Math.max(0, minute + added);
