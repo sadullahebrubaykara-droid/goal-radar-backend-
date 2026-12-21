@@ -184,16 +184,20 @@ function evaluateLiveDecisionPoints(history, options = {}) {
             !Number.isFinite(Number(row.probability)) ||
             Number(row.probability) < 0 || Number(row.probability) > 100) continue;
         const minute = Number(row.minute);
+        const addedMinute = Number(row.addedMinute ?? 0);
+        const effectiveMinute = minute + addedMinute;
         const createdAt = Date.parse(row.createdAt || '');
         const resolvedAt = Date.parse(row.resolvedAt || '');
-        if (!Number.isFinite(minute) || !Number.isFinite(createdAt) ||
-            !Number.isFinite(resolvedAt) || resolvedAt < createdAt ||
-            minute > targetMinute || targetMinute - minute > 5) continue;
+        if (!Number.isFinite(minute) || !Number.isFinite(addedMinute) ||
+            addedMinute < 0 || !Number.isFinite(effectiveMinute) ||
+            !Number.isFinite(createdAt) || !Number.isFinite(resolvedAt) ||
+            resolvedAt < createdAt || effectiveMinute > targetMinute ||
+            targetMinute - effectiveMinute > 5) continue;
         const key = String(row.matchId);
         const previous = selected.get(key);
-        if (!previous || minute > previous.minute ||
-            (minute === previous.minute && createdAt > previous.createdAt)) {
-          selected.set(key, { row, minute, createdAt });
+        if (!previous || effectiveMinute > previous.effectiveMinute ||
+            (effectiveMinute === previous.effectiveMinute && createdAt > previous.createdAt)) {
+          selected.set(key, { row, effectiveMinute, createdAt });
         }
       }
       const rows = [...selected.values()];
