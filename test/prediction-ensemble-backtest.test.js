@@ -82,6 +82,10 @@ test('chronological backtest separates matches and never changes live output', (
   assert.ok(Date.parse(market.testFrom) > Date.parse(market.trainThrough));
   assert.equal(market.learnedSignals.count, market.testMatches);
   assert.ok(market.leadingSignals.some(item => item.signal === 'xgRate'));
+  assert.ok(market.relativeSignalShares.some(item => item.group === 'six_live_factors'));
+  const shareTotal = market.relativeSignalShares.reduce((sum, item) =>
+    sum + item.relativeCoefficientSharePercent, 0);
+  assert.ok(shareTotal >= 99.9 && shareTotal <= 100.1);
 });
 
 test('insufficient historical matches abstain instead of publishing coefficients', () => {
