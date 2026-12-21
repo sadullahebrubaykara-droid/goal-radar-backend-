@@ -357,7 +357,7 @@ function reconcilePredictionsWithResults(results = resultHistory) {
     resolvedCount += before;
     const ht = halfTimeScores.get(matchId);
     if (ht) {
-      const isAet = ['aet', 'after_extra_time'].includes(norm(result.status));
+      const isAet = isExtraTimeFinalStatus(result.status);
       const resolvableHalfMarkets = isAet
         ? ['first_half_total', 'first_half_home', 'first_half_away']
         : ['first_half_total', 'first_half_home', 'first_half_away',
