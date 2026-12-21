@@ -257,6 +257,18 @@ test('devre arası kaydı veya geçerli son skor yoksa altı pazar çözülmez',
     resolveHalfTimePredictions(matchId, 0, 0, { home: 1, away: 0, total: 1 }),
     false
   );
+  for (const halfTime of [
+    { home: null, away: 0, total: 0 },
+    { home: '', away: 0, total: 0 },
+    { home: true, away: 0, total: 1 },
+    { home: 0.5, away: 0, total: 0.5 },
+    { home: 0, away: false, total: 0 }
+  ]) assert.equal(resolveHalfTimePredictions(matchId, 2, 1, halfTime), false);
+  for (const [home, away] of [[true, 1], [2.5, 1], [null, 1]]) {
+    assert.equal(resolveHalfTimePredictions(
+      matchId, home, away, { home: 0, away: 0, total: 0 }
+    ), false);
+  }
   assert.equal(
     resolveHalfTimePredictions(matchId, 2, 1, { home: 1, away: 0, total: 9 }),
     false
@@ -1214,6 +1226,25 @@ test('devre arası skor ve istatistik anlık görüntüsü yeniden başlatma iç
     total: 3
   });
   assert.deepEqual(halfTimeStats.get(fixture.id), stats);
+
+  const invalidStates = [
+    { home: null, away: 1, total: 1 },
+    { home: '', away: 1, total: 1 },
+    { home: true, away: 0, total: 1 },
+    { home: 1.5, away: 0, total: 1.5 },
+    { home: 1, away: 1, total: 1 },
+    { home: 1, away: 0, total: 1.5 }
+  ];
+  invalidStates.forEach((state, index) => {
+    const invalidId = 'invalid-persisted-halftime-' + index;
+    assert.equal(restoreHalfTimeState({
+      ...saved, matchId: invalidId, score: JSON.stringify(state)
+    }), false);
+    assert.equal(halfTimeScores.has(invalidId), false);
+  });
+  for (const [home, away] of [[null, 0], ['', 0], [true, 0], [1.5, 0]]) {
+    assert.equal(createHalfTimeStateSnapshot(fixture, stats, home, away), null);
+  }
 
   assert.equal(restoreHalfTimeState({
     ...saved,
