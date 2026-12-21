@@ -646,6 +646,33 @@ test('fixed-minute diagnostics deduplicate snapshots and score home and away mar
 });
 
 
+test('fixed-minute diagnostics resolve equal-time duplicate snapshots deterministically', () => {
+  const common = {
+    matchId: 'fixed-minute-tie',
+    predictionType: 'first_half_home',
+    minute: 15,
+    addedMinute: 0,
+    createdAt: '2026-01-01T00:15:00.000Z',
+    resolvedAt: '2026-01-01T01:00:00.000Z'
+  };
+  const laterId = trainingRow(0, {
+    ...common, id: 'z-fixed-row', probability: 80, outcome: true,
+    modelFeatures: { liveModelProbability: 80 }
+  });
+  const earlierId = trainingRow(1, {
+    ...common, id: 'a-fixed-row', probability: 20, outcome: false,
+    modelFeatures: { liveModelProbability: 20 }
+  });
+  const result = evaluateLiveDecisionPoints([laterId, earlierId], {
+    marketTypes: ['first_half_home'],
+    points: [15],
+    minimumMatches: 1
+  });
+  const point = result.byMarket.first_half_home['15'];
+  assert.equal(point.sampleMatches, 1);
+  assert.equal(point.liveModel.meanPredictedProbability, 0.2);
+});
+
 test('chronological selection skips unusable early snapshots and keeps the first valid feature row', () => {
   const rows = Array.from({ length: 180 }, (_, index) => trainingRow(index));
   const first = rows[0];
