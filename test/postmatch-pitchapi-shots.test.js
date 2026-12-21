@@ -86,6 +86,29 @@ test('never treats a non-PitchAPI provider match ID as a PitchAPI ID', () => {
   assert.equal(buildPitchApiPostMatchContext(row), null);
 });
 
+test('rejects an internal ID as a fallback PitchAPI ID', () => {
+  const row = result({
+    statistics: { _fixtureIdentity: {
+      provider: 'pitchapi',
+      providerMatchId: 'internal-match-1',
+      providerTeamIds: { pitchapi: { home: 'h', away: 'a' } }
+    } }
+  });
+  assert.equal(buildPitchApiPostMatchContext(row), null);
+});
+
+test('accepts explicit PitchAPI identity when another provider is primary', () => {
+  const row = result({
+    statistics: { _fixtureIdentity: {
+      provider: 'sportapi',
+      providerMatchId: 'sport-id',
+      providerMatchIds: { sportapi: 'sport-id', pitchapi: 'pitch-id' },
+      providerTeamIds: { pitchapi: { home: 'pitch-home', away: 'pitch-away' } }
+    } }
+  });
+  assert.equal(buildPitchApiPostMatchContext(row).providerMatchId, 'pitch-id');
+});
+
 test('rejects invalid or missing final scores', () => {
   for (const score of [null, -1, 1.5, '1x', '']) {
     assert.equal(buildPitchApiPostMatchContext(result({ homeScore: score })), null);
