@@ -255,6 +255,10 @@ function scoreProbabilities(probabilities, labels) {
   let brier = 0;
   let logLoss = 0;
   let correct = 0;
+  let truePositive = 0;
+  let falsePositive = 0;
+  let falseNegative = 0;
+  let trueNegative = 0;
   let predictedTotal = 0;
   let observedTotal = 0;
   const bins = Array.from({ length: 10 }, (_, index) => ({
@@ -269,7 +273,12 @@ function scoreProbabilities(probabilities, labels) {
     const y = labels[index];
     brier += (p - y) ** 2;
     logLoss -= y * Math.log(p) + (1 - y) * Math.log(1 - p);
-    if ((p >= 0.5) === Boolean(y)) correct += 1;
+    const predictedPositive = p >= 0.5;
+    if (predictedPositive === Boolean(y)) correct += 1;
+    if (predictedPositive && y === 1) truePositive += 1;
+    else if (predictedPositive && y === 0) falsePositive += 1;
+    else if (!predictedPositive && y === 1) falseNegative += 1;
+    else trueNegative += 1;
     predictedTotal += p;
     observedTotal += y;
     const binIndex = Math.min(9, Math.floor(p * 10));
@@ -291,6 +300,25 @@ function scoreProbabilities(probabilities, labels) {
   return {
     count,
     accuracy: Math.round(correct / count * 1000) / 10,
+    threshold: 0.5,
+    predictedPositiveCount: truePositive + falsePositive,
+    actualPositiveCount: truePositive + falseNegative,
+    truePositiveCount: truePositive,
+    falsePositiveCount: falsePositive,
+    falseNegativeCount: falseNegative,
+    trueNegativeCount: trueNegative,
+    precision: truePositive + falsePositive
+      ? Math.round(truePositive / (truePositive + falsePositive) * 1000) / 1000
+      : null,
+    falseDiscoveryRate: truePositive + falsePositive
+      ? Math.round(falsePositive / (truePositive + falsePositive) * 1000) / 1000
+      : null,
+    falsePositiveRate: falsePositive + trueNegative
+      ? Math.round(falsePositive / (falsePositive + trueNegative) * 1000) / 1000
+      : null,
+    recall: truePositive + falseNegative
+      ? Math.round(truePositive / (truePositive + falseNegative) * 1000) / 1000
+      : null,
     brier: Math.round(brier / count * 10000) / 10000,
     logLoss: Math.round(logLoss / count * 10000) / 10000,
     meanPredictedProbability: Math.round(predictedTotal / count * 1000) / 1000,
