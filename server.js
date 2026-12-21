@@ -4266,7 +4266,9 @@ async function fetchPitchApiShotXg(match) {
   const key = String(providerId);
   const cached = pitchApiShotXgCache.get(key);
   const nowMs = Date.now();
-  if (cached && nowMs - cached.at < (cached.data ? 90000 : 60000)) {
+  // This is shadow-only research data, so use a long TTL to protect the
+  // user's daily PitchAPI quota while live matches are analyzed repeatedly.
+  if (cached && nowMs - cached.at < (cached.data ? 15 * 60 * 1000 : 10 * 60 * 1000)) {
     return cached.data;
   }
   try {
