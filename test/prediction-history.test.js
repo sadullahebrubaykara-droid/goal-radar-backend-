@@ -3414,6 +3414,32 @@ test('farklı son FT skoru ana sonucu değiştirmez, sağlayıcı çelişkisini 
   }
 });
 
+test('sonuç geçmişi kaydı eksikse tamamlanmış maçın kanonik skoru yeniden kurulur', () => {
+  const { finishMatch, resultHistory } = require('../server');
+  const id = 'missing-result-row-conflict-recovery';
+  const originalResults = [...resultHistory];
+  try {
+    const initial = {
+      id, home: 'Ev', away: 'Dep', league: 'Test',
+      homeScore: 2, awayScore: 1, status: 'FT', provider: 'pitchapi'
+    };
+    finishMatch(initial);
+    const index = resultHistory.findIndex(row => row.matchId === id);
+    assert.notEqual(index, -1);
+    resultHistory.splice(index, 1);
+
+    finishMatch({ ...initial, homeScore: 3, awayScore: 1, provider: 'sportapi' });
+    const recovered = resultHistory.find(row => row.matchId === id);
+    assert.ok(recovered);
+    assert.equal(recovered.homeScore, 2);
+    assert.equal(recovered.awayScore, 1);
+    assert.equal(recovered.statistics._resultAudit.length, 1);
+    assert.equal(recovered.statistics._resultAudit[0].provider, 'sportapi');
+  } finally {
+    resultHistory.splice(0, resultHistory.length, ...originalResults);
+  }
+});
+
 test('finishMatch accepts full-time and AET statuses and resolves forecasts', () => {
   const { finishMatch, predictionHistory, resultHistory } = require('../server');
   for (const status of ['finished', 'FT', 'AET']) {
