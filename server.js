@@ -2882,18 +2882,20 @@ function saveSnapshot(m, predictionType, pred, baseline = null, stats = null) {
         'leagueStrengthTotalAdjustment', 'leagueStrengthShareAdjustment'
       ];
       const metrics = {};
+      const strictNumber = value => {
+        if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+        if (typeof value !== 'string' || !value.trim()) return null;
+        const parsed = Number(value);
+        return Number.isFinite(parsed) ? parsed : null;
+      };
       for (const key of featureKeys) {
-        const value = stats[key];
-        if (value == null || value === '') continue;
-        const number = Number(value);
-        if (Number.isFinite(number)) metrics[key] = number;
+        const number = strictNumber(stats[key]);
+        if (number != null) metrics[key] = number;
       }
-      const historicalValue = pred.historicalBaseline?.probability;
-      const historical = historicalValue == null || historicalValue === ''
-        ? null : Number(historicalValue);
-      const liveValue = pred.olur;
-      const rawValue = pred.raw;
-      const momentumValue = pred.momentumAdjustment;
+      const historical = strictNumber(pred.historicalBaseline?.probability);
+      const liveValue = strictNumber(pred.olur);
+      const rawValue = strictNumber(pred.raw);
+      const momentumValue = strictNumber(pred.momentumAdjustment);
       return {
         schemaVersion: 1,
         metrics,
@@ -2913,22 +2915,18 @@ function saveSnapshot(m, predictionType, pred, baseline = null, stats = null) {
         // Store the final probability shown to users as the live-model
         // benchmark. Keep the pre-calibration raw output separately so the
         // shadow backtest never compares against a different forecast.
-        liveModelProbability: liveValue != null && liveValue !== '' &&
-          Number.isFinite(Number(liveValue)) &&
-          Number(liveValue) >= 0 && Number(liveValue) <= 100
-          ? Number(liveValue) : null,
-        rawModelProbability: rawValue != null && rawValue !== '' &&
-          Number.isFinite(Number(rawValue)) &&
-          Number(rawValue) >= 0 && Number(rawValue) <= 1
-          ? Number(rawValue) * 100 : null,
+        liveModelProbability: liveValue != null &&
+          liveValue >= 0 && liveValue <= 100
+          ? liveValue : null,
+        rawModelProbability: rawValue != null &&
+          rawValue >= 0 && rawValue <= 1
+          ? rawValue * 100 : null,
         historicalProbability: pred.historicalBaseline?.available &&
           historical != null && Number.isFinite(historical) &&
           historical >= 0 && historical <= 100 ? historical : null,
-        historicalSampleCount: Number.isFinite(Number(pred.historicalBaseline?.distinctMatchCount))
-          ? Math.max(0, Number(pred.historicalBaseline.distinctMatchCount)) : 0,
-        momentumAdjustment: momentumValue != null && momentumValue !== '' &&
-          Number.isFinite(Number(momentumValue))
-          ? Number(momentumValue) : null
+        historicalSampleCount: strictNumber(pred.historicalBaseline?.distinctMatchCount) != null
+          ? Math.max(0, strictNumber(pred.historicalBaseline.distinctMatchCount)) : 0,
+        momentumAdjustment: momentumValue
       };
     })(),
     probability: pred.olur,
