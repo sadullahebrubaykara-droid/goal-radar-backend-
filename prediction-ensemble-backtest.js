@@ -75,10 +75,14 @@ function buildFeatureVector(row) {
   const opponent = key => numberOrNull(metrics[key + (side === 'home' ? 'Away' : 'Home')]);
   const total = key => metricFor(metrics, key, 'total');
   const pick = key => side === 'total' ? total(key) : own(key);
+  // Possession is a percentage, not an additive count. The provider's
+  // match-level value may be 100 (home + away), so total-market edge must
+  // be derived from the home share rather than that synthetic total.
   const possession = side === 'total'
-    ? numberOrNull(metrics.possession) ??
-      (numberOrNull(metrics.possessionHome) != null
-        ? Math.abs(numberOrNull(metrics.possessionHome) - 50) : null)
+    ? numberOrNull(metrics.possessionHome) ??
+      (numberOrNull(metrics.possession) != null &&
+       numberOrNull(metrics.possession) <= 100
+        ? numberOrNull(metrics.possession) : null)
     : own('possession');
   const selectedShots = pick('shots');
   const selectedShotsOnTarget = pick('shotsOnTarget');
