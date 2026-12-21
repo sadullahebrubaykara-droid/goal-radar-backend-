@@ -1661,8 +1661,9 @@ test('takım ayrımı kapsamı düşükse ev ve deplasman tahmini beklemeye alı
   const m = match('low-team-split-coverage', 0, 0, 30);
   const markets = predictHalfMarkets({
     xg: 1.1,
-    xgHome: null,
-    xgAway: null,
+    shotsOnTarget: 4,
+    shots: 8,
+    dangerousAttacks: 40,
     attacksHome: 40,
     attacksAway: 35,
     possessionHome: null,
