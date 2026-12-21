@@ -2410,6 +2410,29 @@ test('snapshot bucket hesabı uzatma dakikalarını tam dakika olarak sayar', ()
   assert.equal(after.length, 1);
 });
 
+test('snapshot kaydı eksik veya geçersiz maç dakikasını sıfır olarak uydurmaz', () => {
+  resetHistory();
+  const invalidClockMatches = [
+    { id: 'null-minute', minute: null },
+    { id: 'blank-minute', minute: '' },
+    { id: 'missing-minute' },
+    { id: 'negative-minute', minute: -1 },
+    { id: 'invalid-added-minute', minute: 35, addedMinute: ' ' }
+  ];
+  for (const item of invalidClockMatches) {
+    saveSnapshot(
+      { ...match(item.id, 0, 0, 35), ...item },
+      'first_half_total',
+      { available: true, olur: 60, raw: 0.6 },
+      0,
+      { xg: 0.8 }
+    );
+  }
+  assert.equal(predictionHistory.filter(row =>
+    invalidClockMatches.some(item => item.id === row.matchId)
+  ).length, 0);
+});
+
 test('snapshot kayıtları null, boş ve aralık dışı olasılıkları sıfır gibi saklamaz', () => {
   resetHistory();
   const invalidPredictions = [
