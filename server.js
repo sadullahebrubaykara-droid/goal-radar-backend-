@@ -358,7 +358,9 @@ function reconcilePredictionsWithResults(results = resultHistory) {
           'second_half_total', 'second_half_home', 'second_half_away'].includes(row.predictionType) &&
         !isSnapshotResolved(row)
       ).length;
-      if (resolveHalfTimePredictions(matchId, result.homeScore, result.awayScore, ht)) {
+      if (resolveHalfTimePredictions(matchId, result.homeScore, result.awayScore, ht, {
+        includeSecondHalf: !['aet', 'after_extra_time'].includes(norm(result.status))
+      })) {
         resolvedCount += beforeHalf;
       }
     }
@@ -3011,29 +3013,29 @@ function resolvePredictions(matchId, predictionType, finalTotalGoals) {
   }
 }
 
-function resolveHalfTimePredictions(matchId, finalHomeScore, finalAwayScore, halfTime) {
+function resolveHalfTimePredictions(matchId, finalHomeScore, finalAwayScore, halfTime, options = {}) {
   if (!halfTime || typeof halfTime !== 'object' || Array.isArray(halfTime)) return false;
   const home = parseValidGoalScore(finalHomeScore);
   const away = parseValidGoalScore(finalAwayScore);
   const htHome = parseValidGoalScore(halfTime.home);
   const htAway = parseValidGoalScore(halfTime.away);
   const htTotal = parseValidGoalScore(halfTime.total);
-
-  // Eksik, boolean, kesirli veya uyumsuz skor hiçbir pazarı çözmez.
   if ([home, away, htHome, htAway, htTotal].some(value => value == null) ||
-      htTotal !== htHome + htAway || home < htHome || away < htAway) {
-    return false;
-  }
+      htTotal !== htHome + htAway || home < htHome || away < htAway) return false;
 
   resolvePredictions(matchId, 'first_half_total', htTotal);
   resolvePredictions(matchId, 'first_half_home', htHome);
   resolvePredictions(matchId, 'first_half_away', htAway);
+
+  // AET skoru uzatma gollerini de içerir; 90. dakika skoru olmadan
+  // normal ikinci yarı pazarlarını güvenilir biçimde sonuçlandıramayız.
+  if (options.includeSecondHalf === false) return true;
+
   resolvePredictions(matchId, 'second_half_total', (home + away) - htTotal);
   resolvePredictions(matchId, 'second_half_home', home - htHome);
   resolvePredictions(matchId, 'second_half_away', away - htAway);
   return true;
 }
-
 function totalGoals(m) {
   if (!m || typeof m !== 'object') return null;
   const home = parseValidGoalScore(m.homeScore);
@@ -3221,7 +3223,9 @@ function finishMatch(m) {
   if (goals != null) {
     resolvePredictions(m.id, 'remaining_match', goals);
     const ht = halfTimeScores.get(m.id);
-    if (ht) resolveHalfTimePredictions(m.id, m.homeScore, m.awayScore, ht);
+    if (ht) resolveHalfTimePredictions(m.id, m.homeScore, m.awayScore, ht, {
+      includeSecondHalf: !['aet', 'after_extra_time'].includes(norm(m.status))
+    });
   }
 
   const result = {
