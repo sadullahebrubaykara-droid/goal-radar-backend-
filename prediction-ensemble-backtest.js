@@ -410,7 +410,12 @@ function scoreProbabilities(probabilities, labels) {
  * returned as a live forecast: this function only reports held-out metrics.
  */
 function evaluateChronologicalEnsemble(history, options = {}) {
-  const minimumTrain = Math.max(30, Number(options.minimumTrainMatches) || 100);
+  const requestedMinimumTrain = Number(options.minimumTrainMatches);
+  // 52 feature values need a materially larger default training cohort to
+  // reduce coefficient variance; explicit lower values remain available for tests.
+  const minimumTrain = Number.isFinite(requestedMinimumTrain) && requestedMinimumTrain > 0
+    ? Math.max(30, Math.floor(requestedMinimumTrain))
+    : Math.max(100, FEATURE_NAMES.length * 5);
   const minimumTest = Math.max(15, Number(options.minimumTestMatches) || 30);
   const marketTypes = options.marketTypes || MARKET_TYPES;
   const byMarket = {};
