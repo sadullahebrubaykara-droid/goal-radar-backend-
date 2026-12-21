@@ -837,3 +837,13 @@ test('fixed-minute diagnostics reject malformed stored live probabilities', () =
   assert.equal(decision.byMarket.first_half_home[15].sampleMatches, 1);
   assert.equal(decision.byMarket.first_half_home[15].liveModel.count, 1);
 });
+
+
+test('scoreProbabilities rejects mismatched, missing, and out-of-range inputs', () => {
+  const { scoreProbabilities } = require('../prediction-ensemble-backtest');
+  assert.equal(scoreProbabilities([0.2], []), null);
+  assert.equal(scoreProbabilities([null], [0]), null);
+  assert.equal(scoreProbabilities([1.2], [1]), null);
+  assert.equal(scoreProbabilities([0.2], [true]), null);
+  assert.equal(scoreProbabilities([0.2, 0.8], [0, 1]).count, 2);
+});
