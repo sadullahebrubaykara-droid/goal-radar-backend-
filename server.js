@@ -3109,19 +3109,28 @@ function saveSnapshot(m, predictionType, pred, baseline = null, stats = null, sh
           ))?.data;
           return shotXg ? { shotXg } : {};
         })(),
-        context: {
-          half,
-          elapsedMinute: half === 2
-            ? Math.max(0, minute > 45 ? minute - 45 + added : added)
-            : Math.max(0, minute + added),
-          remainingMinutes: Math.max(0,
-            (half === 1 || half === 2 ? 47 : 92) -
-            (half === 2
-              ? Math.max(0, minute > 45 ? minute - 45 + added : added)
-              : Math.max(0, minute + added))),
-          score,
-          predictionType
-        },
+        context: (() => {
+          // Keep the stored timing identical to the active predictor. The
+          // previous metadata used 92 for remaining_match although its model
+          // runs to 95, and it omitted the predictors' minimum elapsed minute.
+          const elapsedMinute = half === 1
+            ? Math.max(1, minute + added)
+            : half === 2
+              ? Math.max(1, minute > 45 ? minute - 45 + added : added)
+              : Math.max(0, minute + added);
+          const expectedEnd = half === 1
+            ? (minute >= 45 ? 45 + added + 2 : 47)
+            : half === 2
+              ? (minute >= 90 ? 45 + added + 2 : 47)
+              : (minute >= 90 ? 90 + added + 2 : 95);
+          return {
+            half,
+            elapsedMinute,
+            remainingMinutes: Math.max(0, expectedEnd - elapsedMinute),
+            score,
+            predictionType
+          };
+        })(),
         // Store the final probability shown to users as the live-model
         // benchmark. Keep the pre-calibration raw output separately so the
         // shadow backtest never compares against a different forecast.
