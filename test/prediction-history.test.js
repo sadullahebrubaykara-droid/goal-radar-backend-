@@ -3439,6 +3439,51 @@ test('tamamlanan sonuç sağlayıcı maç kimliklerini ve fikstür bağlamını 
   }
 });
 
+test('tamamlanmış maç yedek sağlayıcı kimliğiyle güvenli biçimde bulunur', () => {
+  const {
+    findCompletedFixtureMatch,
+    attachCompletedProviderIdentity
+  } = require('../server');
+  const canonical = {
+    matchId: 'pitch-77',
+    home: 'Ev Sahibi',
+    away: 'Deplasman',
+    league: 'Süper Lig',
+    homeScore: 2,
+    awayScore: 1,
+    status: 'FT',
+    statistics: {
+      _fixtureIdentity: {
+        kickoff: '2026-12-21T18:00:00.000Z',
+        country: 'Türkiye',
+        season: '2026/27',
+        providerMatchIds: { pitchapi: '77' }
+      }
+    }
+  };
+  const backup = {
+    id: 'sport-900',
+    providerMatchId: 'sport-900',
+    home: 'Ev Sahibi',
+    away: 'Deplasman',
+    league: 'Süper Lig',
+    country: 'Türkiye',
+    season: '2026/27',
+    kickoff: '2026-12-21T19:00:00.000Z',
+    providerLeagueIds: { sportapi: 'sl-1' },
+    providerTeamIds: { sportapi: { home: 'h9', away: 'a9' } }
+  };
+  assert.equal(findCompletedFixtureMatch(backup, [canonical]), canonical);
+  assert.equal(attachCompletedProviderIdentity(canonical, backup, 'sportapi'), true);
+  assert.equal(canonical.statistics._fixtureIdentity.providerMatchIds.sportapi, 'sport-900');
+  assert.equal(canonical.statistics._fixtureIdentity.providerTeamIds.sportapi.home, 'h9');
+
+  const wrongLeague = { ...backup, league: 'Başka Lig' };
+  assert.equal(findCompletedFixtureMatch(wrongLeague, [canonical]), null);
+  const wrongKickoff = { ...backup, kickoff: '2026-12-22T03:00:00.000Z' };
+  assert.equal(findCompletedFixtureMatch(wrongKickoff, [canonical]), null);
+});
+
 test('sonuç geçmişi kaydı eksikse tamamlanmış maçın kanonik skoru yeniden kurulur', () => {
   const { finishMatch, resultHistory } = require('../server');
   const id = 'missing-result-row-conflict-recovery';
