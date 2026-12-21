@@ -3871,3 +3871,48 @@ test('reconciliation rejects conflicting provider terminal statuses and final sc
     assert.equal(row.outcome, null, id);
   }
 });
+
+
+test('kalibrasyon resolved=false olsa bile eski boolean outcome ve resolved_at kayıtlarını dışlar', () => {
+  const { calibratePrediction, calibrationSummary, predictionHistory } = require('../server');
+  const originalLength = predictionHistory.length;
+  try {
+    for (let i = 0; i < 19; i++) {
+      predictionHistory.push({
+        matchId: 'verified-resolved-' + i,
+        league: 'Legacy Flag Test Ligi',
+        predictionType: 'first_half_total',
+        probability: 60,
+        outcome: i % 2 === 0,
+        resolved: true,
+        createdAt: new Date(Date.UTC(2026, 1, 1, 0, i)).toISOString(),
+        resolvedAt: new Date(Date.UTC(2026, 1, 1, 1, i)).toISOString()
+      });
+    }
+    for (let i = 0; i < 3; i++) {
+      predictionHistory.push({
+        matchId: 'stale-unresolved-' + i,
+        league: 'Legacy Flag Test Ligi',
+        predictionType: 'first_half_total',
+        probability: 60,
+        outcome: true,
+        resolved: false,
+        createdAt: new Date(Date.UTC(2026, 1, 2, 0, i)).toISOString(),
+        resolvedAt: new Date(Date.UTC(2026, 1, 2, 1, i)).toISOString()
+      });
+    }
+
+    const calibrated = calibratePrediction(
+      { available: true, olur: 60, olmaz: 40 },
+      'first_half_total',
+      'Legacy Flag Test Ligi'
+    );
+    assert.equal(calibrated.calibrated, false);
+    assert.equal(calibrated.calibrationSamples, 19);
+
+    const summary = calibrationSummary();
+    assert.equal(summary.byMarket.first_half_total.resolved, 19);
+  } finally {
+    predictionHistory.splice(originalLength);
+  }
+});
