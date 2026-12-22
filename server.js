@@ -78,6 +78,7 @@ const predictionHistory = [];
 const resultHistory = [];
 const notificationEvents = [];
 const notificationTokens = new Map();
+let lastFcmTestAt = 0;
 const sentRedCardNotifications = new Set();
 const lastScore = new Map();
 const lastSnapshot = new Map();
@@ -6605,6 +6606,52 @@ app.post('/api/notifications/register', (req, res) => {
     device_count: notificationTokens.size,
     delivery: env.FIREBASE_SERVICE_ACCOUNT_JSON ? 'fcm_http_v1_configured' : 'pending_firebase_admin_setup'
   });
+});
+
+app.post('/api/notifications/test', requireAdmin, async (req, res) => {
+  const nowMs = Date.now();
+  if (nowMs - lastFcmTestAt < 60 * 1000) {
+    return res.status(429).json({
+      success: false,
+      error: 'Test bildirimi için 60 saniye bekleyin.'
+    });
+  }
+  const registered = notificationTokens.size;
+  if (registered === 0) {
+    return res.status(409).json({
+      success: false,
+      sent: 0,
+      registered: 0,
+      error: 'Kayıtlı bildirim cihazı bulunamadı.'
+    });
+  }
+
+  lastFcmTestAt = nowMs;
+  try {
+    const result = await sendPushNotification(
+      'Gol Radar bildirim testi',
+      'Bildirim bağlantısı başarıyla çalışıyor.',
+      { type: 'notification_test', source: 'admin_test' }
+    );
+    console.info('[FCM] Admin test completed; sent=' + Number(result.sent || 0) +
+      '; registered=' + Number(result.registered ?? registered));
+    return res.json({
+      success: Number(result.sent || 0) > 0,
+      sent: Number(result.sent || 0),
+      registered: Number(result.registered ?? registered),
+      message: Number(result.sent || 0) > 0
+        ? 'Test bildirimi gönderildi.'
+        : 'Kayıtlı cihazlara gönderim yapılamadı.'
+    });
+  } catch (error) {
+    console.warn('[FCM] Admin test failed:', String(error.message || error).slice(0, 180));
+    return res.status(502).json({
+      success: false,
+      sent: 0,
+      registered,
+      error: 'Firebase gönderimi başarısız oldu; sunucu loglarını kontrol edin.'
+    });
+  }
 });
 
 app.get('/api/notifications', (req, res) => {
