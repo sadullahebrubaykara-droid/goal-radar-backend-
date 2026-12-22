@@ -525,7 +525,7 @@ async function restorePersistentState() {
     const [predictions, results, devices] = await Promise.all([
       supabaseRequest('goal_radar_prediction_snapshots?select=*&order=created_at.desc&limit=5000'),
       supabaseRequest('goal_radar_results?select=*&order=finished_at.desc&limit=1000'),
-      supabaseRequest('goal_radar_notification_devices?select=token,enabled,preferences&limit=1000')
+      supabaseRequest('goal_radar_notification_devices?select=token,enabled,preferences,user_uid&limit=1000')
     ]);
 
     const restoredSnapshots = Array.isArray(predictions)
@@ -575,7 +575,8 @@ async function restorePersistentState() {
       for (const row of devices) {
         if (row.token) notificationTokens.set(row.token, {
           enabled: row.enabled !== false,
-          preferences: row.preferences && typeof row.preferences === 'object' ? row.preferences : {}
+          preferences: row.preferences && typeof row.preferences === 'object' ? row.preferences : {},
+          userUid: row.user_uid ? String(row.user_uid) : null
         });
       }
     }
@@ -3724,6 +3725,59 @@ async function getFirebaseAccessToken() {
   return { token: firebaseAccessToken, projectId: serviceAccount.project_id };
 }
 
+async function lookupFirebaseUserFromRequest(req) {
+  const authorization = String(req.get('authorization') || req.headers.authorization || '');
+  const match = authorization.match(/^Bearer\s+(.+)$/i);
+  if (!match || match[1].length > 8192) {
+    const error = new Error('Firebase oturumu gerekli.');
+    error.statusCode = 401;
+    throw error;
+  }
+
+  const credentials = await getFirebaseAccessToken();
+  if (!credentials) {
+    const error = new Error('Firebase kimlik doğrulama servisi yapılandırılmamış.');
+    error.statusCode = 503;
+    throw error;
+  }
+
+  const response = await fetch(
+    'https://identitytoolkit.googleapis.com/v1/projects/' +
+      encodeURIComponent(credentials.projectId) + '/accounts:lookup',
+    {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer ' + credentials.token,
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({ idToken: match[1] }),
+      signal: AbortSignal.timeout(15000)
+    }
+  );
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(response.status >= 500
+      ? 'Firebase kimlik doğrulama servisine ulaşılamadı.'
+      : 'Firebase oturumu geçersiz veya süresi dolmuş.');
+    error.statusCode = response.status >= 500 ? 502 : 401;
+    throw error;
+  }
+
+  const user = payload.users?.[0];
+  if (!user?.localId) {
+    const error = new Error('Firebase hesabı doğrulanamadı.');
+    error.statusCode = 401;
+    throw error;
+  }
+
+  return {
+    uid: String(user.localId),
+    email: String(user.email || '').trim().toLowerCase(),
+    displayName: String(user.displayName || '').trim(),
+    credentials
+  };
+}
+
 function isCurrentPredictionNotification(match, analysis, data, currentTime = Date.now(), activeLiveCount = 1) {
   if (!match || !analysis || !data || !isLive(match) ||
       match.providerStale === true) return false;
@@ -6480,7 +6534,7 @@ app.post('/api/support', async (req, res) => {
   }
 });
 
-app.post('/api/notifications/register', (req, res) => {
+app.post('/api/notifications/register', async (req, res) => {
   const token = String(req.body?.token || '').trim();
 
   if (!token || token.length < 40 || token.length > 4096) {
@@ -6500,12 +6554,33 @@ app.post('/api/notifications/register', (req, res) => {
     matchFinished: rawPreferences.matchFinished !== false,
     redCards: rawPreferences.redCards !== false
   };
-  notificationTokens.set(token, { enabled, preferences });
+  let userUid = notificationTokens.get(token)?.userUid || null;
+  const requestedUid = String(req.body?.userUid || '').trim();
+  if (requestedUid) {
+    try {
+      const user = await lookupFirebaseUserFromRequest(req);
+      if (user.uid !== requestedUid) {
+        return res.status(403).json({ success: false, error: 'Cihaz hesabı doğrulanamadı.' });
+      }
+      userUid = user.uid;
+    } catch (error) {
+      return res.status(error.statusCode || 502).json({
+        success: false,
+        error: error.statusCode === 401
+          ? 'Cihazı hesaba bağlamak için yeniden giriş yapın.'
+          : 'Firebase hesabı doğrulanamadı.'
+      });
+    }
+  }
+
+  notificationTokens.set(token, { enabled, preferences, userUid });
   console.info('[FCM] Device registration accepted; device_count=' + notificationTokens.size + '; enabled=' + enabled);
   if (supabaseConfigured()) {
+    const deviceRow = { token, enabled, preferences, updated_at: now() };
+    if (userUid) deviceRow.user_uid = userUid;
     supabaseRequest('goal_radar_notification_devices?on_conflict=token', {
       method: 'POST',
-      body: [{ token, enabled, preferences, updated_at: now() }],
+      body: [deviceRow],
       prefer: 'resolution=merge-duplicates,return=minimal'
     }).catch(error => console.warn('Cihaz tercihi Supabase kaydı başarısız:', error.message));
   }
@@ -6515,9 +6590,32 @@ app.post('/api/notifications/register', (req, res) => {
     registered: true,
     enabled,
     preferences,
+    linkedToAccount: Boolean(userUid),
     device_count: notificationTokens.size,
     delivery: env.FIREBASE_SERVICE_ACCOUNT_JSON ? 'fcm_http_v1_configured' : 'pending_firebase_admin_setup'
   });
+});
+
+app.post('/api/notifications/unregister', async (req, res) => {
+  const token = String(req.body?.token || '').trim();
+  if (!token || token.length < 40 || token.length > 4096) {
+    return res.status(400).json({ success: false, error: 'Geçersiz Firebase cihaz tokenı.' });
+  }
+
+  notificationTokens.delete(token);
+  lastFcmDeviceTestAt.delete(token);
+  if (supabaseConfigured()) {
+    try {
+      await supabaseRequest('goal_radar_notification_devices?token=eq.' + enc(token), {
+        method: 'DELETE',
+        prefer: 'return=minimal'
+      });
+    } catch (error) {
+      console.warn('Cihaz tokenı Supabase kaydından silinemedi:', error.message);
+      return res.status(502).json({ success: false, error: 'Cihaz bildirimi kaldırılamadı.' });
+    }
+  }
+  return res.json({ success: true, unregistered: true });
 });
 
 app.post('/api/notifications/test', requireAdmin, async (req, res) => {
@@ -6610,6 +6708,218 @@ app.post('/api/notifications/test-device', async (req, res) => {
       error: 'Firebase gönderimi başarısız oldu.'
     });
   }
+});
+
+app.post('/api/account/delete', async (req, res) => {
+  let user;
+  try {
+    user = await lookupFirebaseUserFromRequest(req);
+  } catch (error) {
+    return res.status(error.statusCode || 502).json({
+      success: false,
+      error: error.statusCode === 401
+        ? 'Hesabını silmek için geçerli oturum açman gerekiyor.'
+        : 'Hesap doğrulaması şu anda yapılamıyor.'
+    });
+  }
+
+  if (!supabaseReady) {
+    return res.status(503).json({
+      success: false,
+      error: 'Kişisel verilerin güvenli silinmesi için veritabanı şu anda hazır değil. Lütfen tekrar dene.'
+    });
+  }
+  if (!user.email) {
+    return res.status(400).json({ success: false, error: 'Hesap e-posta bilgisi bulunamadı.' });
+  }
+
+  const suppliedToken = String(req.body?.fcmToken || '').trim();
+  if (suppliedToken && (suppliedToken.length < 40 || suppliedToken.length > 4096)) {
+    return res.status(400).json({ success: false, error: 'Cihaz bildirimi anahtarı geçersiz.' });
+  }
+
+  try {
+    const linkedDevices = await supabaseRequest(
+      'goal_radar_notification_devices?select=token&user_uid=eq.' + enc(user.uid),
+      { method: 'GET' }
+    );
+    const tokens = new Set([
+      ...(Array.isArray(linkedDevices) ? linkedDevices.map(row => String(row.token || '')) : []),
+      suppliedToken
+    ].filter(Boolean));
+
+    await supabaseRequest(
+      'goal_radar_notification_devices?user_uid=eq.' + enc(user.uid),
+      { method: 'DELETE', prefer: 'return=minimal' }
+    );
+    if (suppliedToken) {
+      await supabaseRequest(
+        'goal_radar_notification_devices?token=eq.' + enc(suppliedToken),
+        { method: 'DELETE', prefer: 'return=minimal' }
+      );
+    }
+    for (const token of tokens) {
+      notificationTokens.delete(token);
+      lastFcmDeviceTestAt.delete(token);
+    }
+
+    await supabaseRequest(
+      'goal_radar_support_tickets?email=eq.' + enc(user.email),
+      { method: 'DELETE', prefer: 'return=minimal' }
+    );
+
+    const deleteResponse = await fetch(
+      'https://identitytoolkit.googleapis.com/v1/projects/' +
+        encodeURIComponent(user.credentials.projectId) + '/accounts:delete',
+      {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer ' + user.credentials.token,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({ localId: user.uid }),
+        signal: AbortSignal.timeout(15000)
+      }
+    );
+    const deletePayload = await deleteResponse.json().catch(() => ({}));
+    if (!deleteResponse.ok) {
+      console.error('Firebase account deletion failed:', deleteResponse.status,
+        deletePayload.error?.message || 'unknown error');
+      return res.status(502).json({
+        success: false,
+        error: 'Kişisel veriler temizlendi ancak Firebase hesabı silinemedi. İşlemi tekrar dene.'
+      });
+    }
+
+    return res.json({
+      success: true,
+      accountDeleted: true,
+      personalDataDeleted: true,
+      devicesRemoved: tokens.size,
+      message: 'Hesabın ve bu hesapla ilişkilendirilmiş kişisel verilerin silindi.'
+    });
+  } catch (error) {
+    console.error('Account deletion failed:', String(error.message || error).slice(0, 180));
+    return res.status(502).json({
+      success: false,
+      error: 'Hesap silme işlemi tamamlanamadı. Lütfen tekrar dene.'
+    });
+  }
+});
+
+app.post('/api/account/deletion-request', async (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const details = String(req.body?.details || '').trim();
+
+  if (!name || !/^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$/.test(email) ||
+      name.length > 120 || email.length > 254 || details.length > 2000) {
+    return res.status(400).json({
+      success: false,
+      error: 'Ad, geçerli e-posta ve en fazla 2.000 karakterlik açıklama gerekli.'
+    });
+  }
+  if (!supabaseReady) {
+    return res.status(503).json({
+      success: false,
+      error: 'Hesap silme talep sistemi şu anda hazır değil. Lütfen daha sonra tekrar dene.'
+    });
+  }
+
+  try {
+    const recent = await supabaseRequest(
+      'goal_radar_support_tickets?select=id&email=eq.' + enc(email) +
+        '&subject=eq.' + enc('Hesap silme talebi') +
+        '&created_at=gte.' + enc(new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()) +
+        '&limit=1',
+      { method: 'GET' }
+    );
+    if (Array.isArray(recent) && recent.length) {
+      return res.status(429).json({
+        success: false,
+        error: 'Bu e-posta için son 24 saat içinde bir silme talebi alınmış.'
+      });
+    }
+
+    const ticketId = crypto.randomUUID();
+    await supabaseRequest('goal_radar_support_tickets', {
+      method: 'POST',
+      body: [{
+        id: ticketId,
+        name,
+        email,
+        subject: 'Hesap silme talebi',
+        message: [
+          'Kullanıcı web üzerinden hesap ve ilişkili kişisel verilerinin silinmesini talep etti.',
+          details ? 'Açıklama: ' + details : '',
+          'Talep zamanı: ' + now(),
+          'Hesap sahipliği doğrulandıktan sonra işleme alınmalıdır.'
+        ].filter(Boolean).join('\n'),
+        status: 'open',
+        created_at: now()
+      }],
+      prefer: 'return=minimal'
+    });
+    return res.status(201).json({
+      success: true,
+      requestId: ticketId,
+      message: 'Silme talebin kaydedildi. Hesap sahipliği doğrulandıktan sonra işleme alınacak.'
+    });
+  } catch (error) {
+    console.error('Account deletion request failed:', String(error.message || error).slice(0, 180));
+    return res.status(502).json({
+      success: false,
+      error: 'Silme talebi şu anda kaydedilemedi. Lütfen daha sonra tekrar dene.'
+    });
+  }
+});
+
+app.get('/delete-account', (req, res) => {
+  res.type('html').send(`<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gol Radar - Hesap Silme</title>
+<style>
+body{font-family:Arial,sans-serif;background:#101820;color:#f2f7f4;margin:0;padding:24px}
+main{max-width:560px;margin:32px auto;background:#1b2933;border:1px solid #40515c;border-radius:18px;padding:24px}
+h1{margin-top:0;color:#16c784}label{display:block;margin:16px 0 6px}
+input,textarea{box-sizing:border-box;width:100%;padding:12px;border-radius:9px;border:1px solid #60717c;background:#101820;color:#f2f7f4}
+button{margin-top:18px;padding:13px 18px;border:0;border-radius:9px;background:#16c784;color:#06251b;font-weight:bold}
+small{color:#a8b4be}#result{margin-top:16px;white-space:pre-wrap}
+</style></head>
+<body><main>
+<h1>Gol Radar hesap silme talebi</h1>
+<p>Hesabına uygulama içinden erişebiliyorsan <b>Profil → Hesabı kalıcı olarak sil</b> adımını kullan. Bu işlem hesabını ve ilişkilendirilmiş kişisel verilerini doğrudan siler.</p>
+<p>Uygulamaya erişemiyorsan aşağıdaki formdan web üzerinden silme talebi gönderebilirsin. Güvenlik için hesap sahipliği doğrulanır; bu form hesabı anında silmez.</p>
+<form id="request">
+<label for="name">Ad soyad</label><input id="name" name="name" maxlength="120" required>
+<label for="email">Hesabındaki e-posta</label><input id="email" name="email" type="email" maxlength="254" required>
+<label for="details">Açıklama (isteğe bağlı)</label><textarea id="details" name="details" maxlength="2000" rows="4"></textarea>
+<label><input id="confirm" type="checkbox" required style="width:auto"> Hesabımın ve ilişkili kişisel verilerimin silinmesini talep ediyorum.</label>
+<button id="submit" type="submit">Silme talebi gönder</button>
+</form><div id="result" role="status"></div>
+<small>Şifreni veya doğrulama kodunu bu formda paylaşma.</small>
+</main>
+<script>
+const form=document.getElementById('request');
+form.addEventListener('submit',async event=>{
+ event.preventDefault();
+ const button=document.getElementById('submit');
+ const result=document.getElementById('result');
+ button.disabled=true;result.textContent='Talebin gönderiliyor…';
+ try{
+  const response=await fetch('/api/account/deletion-request',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({
+   name:document.getElementById('name').value.trim(),
+   email:document.getElementById('email').value.trim(),
+   details:document.getElementById('details').value.trim()
+  })});
+  const data=await response.json();
+  result.textContent=response.ok?'Talebin alındı. Başvuru numaran: '+data.requestId+'\\n'+data.message:(data.error||'Talep gönderilemedi.');
+ }catch(_){result.textContent='Bağlantı hatası. Lütfen daha sonra tekrar dene.';}
+ finally{button.disabled=false;}
+});
+</script></body></html>`);
 });
 
 app.get('/api/notifications', (req, res) => {

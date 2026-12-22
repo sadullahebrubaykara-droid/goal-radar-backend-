@@ -134,3 +134,30 @@ jobs:
             echo "::error::Live PitchAPI fixtures remained without recognized statistics after the refresh window."
             exit 1
           fi
+
+      - name: Verify account deletion page and authentication guard
+        run: |
+          set -euo pipefail
+          BASE_URL="https://goal-radar-backend.onrender.com"
+          curl --retry 2 --retry-delay 3 --retry-all-errors -fsS "$BASE_URL/delete-account" -o /tmp/delete-account.html
+          grep -q "Gol Radar hesap silme talebi" /tmp/delete-account.html
+          STATUS=$(curl -sS -o /tmp/delete-account-response.json -w "%{http_code}" \
+            -X POST "$BASE_URL/api/account/delete" \
+            -H "Content-Type: application/json" \
+            -d '{}')
+          if [ "$STATUS" != "401" ]; then
+            echo "::error::Unauthenticated account deletion must return HTTP 401, received $STATUS."
+            cat /tmp/delete-account-response.json || true
+            exit 1
+          fi
+          INVALID_STATUS=$(curl -sS -o /tmp/delete-account-invalid-token.json -w "%{http_code}" \
+            -X POST "$BASE_URL/api/account/delete" \
+            -H "Content-Type: application/json" \
+            -H "Authorization: Bearer invalid-test-token" \
+            -d '{}')
+          if [ "$INVALID_STATUS" != "401" ]; then
+            echo "::error::Invalid Firebase ID token must return HTTP 401, received $INVALID_STATUS."
+            cat /tmp/delete-account-invalid-token.json || true
+            exit 1
+          fi
+          echo "Public deletion request page is available and account deletion rejects missing or invalid Firebase authentication."
