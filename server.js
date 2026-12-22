@@ -760,14 +760,23 @@ function normalizeMatchEvents(events, match = {}) {
     const assist = event.assist && typeof event.assist === 'object'
       ? event.assist
       : { name: pick(event.assist_name, event.assistName, '') };
+    const subInPlayer = event.sub_in_player && typeof event.sub_in_player === 'object'
+      ? event.sub_in_player
+      : event.subInPlayer && typeof event.subInPlayer === 'object'
+        ? event.subInPlayer : null;
     const clock = event.time && typeof event.time === 'object'
       ? event.time : {};
     const minute = pick(
       event.minute, event.elapsed, event.elapsed_time, event.elapsedTime,
       clock.minute, clock.elapsed, null
     );
-    const added = pick(event.added, event.added_time, event.addedTime,
+    const rawAdded = pick(event.added, event.added_time, event.addedTime,
+      event.minute_added, event.minuteAdded,
       clock.added, clock.injury_time, null);
+    // PitchAPI sends minute_added: 0 for ordinary minutes. Keep the raw
+    // provider field, but do not render a misleading "+0" stoppage label.
+    const added = rawAdded != null && Number(rawAdded) > 0
+      ? rawAdded : null;
 
     return {
       ...event,
@@ -777,6 +786,7 @@ function normalizeMatchEvents(events, match = {}) {
       ...(detail ? { detail: String(detail) } : {}),
       ...(player.name ? { player } : {}),
       ...(assist.name ? { assist } : {}),
+      ...(subInPlayer ? { subInPlayer } : {}),
       ...(minute == null ? {} : { minute: String(minute) }),
       ...(added == null ? {} : { addedMinute: String(added) }),
       _eventOrder: index
