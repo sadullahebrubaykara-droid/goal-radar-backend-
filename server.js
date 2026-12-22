@@ -7302,10 +7302,52 @@ async function runLoop(task, interval, label) {
   }
 }
 
+async function grantPrimaryLifetimePremiumClaim() {
+  const primaryUid = 'ppZuUKmz7NRWPizPu7Et8tpi9Bq1';
+  const credentials = await getFirebaseAccessToken();
+  if (!credentials) throw new Error('Firebase service account is not configured.');
+  if (credentials.projectId !== 'gol-pusula-23d36') {
+    throw new Error('Firebase project mismatch; premium claim was not changed.');
+  }
+
+  const response = await fetch(
+    'https://identitytoolkit.googleapis.com/v1/projects/' +
+      encodeURIComponent(credentials.projectId) + '/accounts:update',
+    {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer ' + credentials.token,
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({
+        localId: primaryUid,
+        customAttributes: JSON.stringify({
+          moderator: true,
+          premium: true,
+          premium_plan: 'lifetime'
+        })
+      }),
+      signal: AbortSignal.timeout(15000)
+    }
+  );
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error('Firebase rejected the lifetime premium claim update: ' +
+      String(payload.error?.message || response.status).slice(0, 160));
+  }
+  console.info('[MEMBERSHIP] Lifetime Premium claim assigned to the verified primary account.');
+}
+
 async function start() {
   app.listen(PORT, () => {
     console.log(`Goal Radar listening on ${PORT}`);
   });
+
+  try {
+    await grantPrimaryLifetimePremiumClaim();
+  } catch (error) {
+    console.error('[MEMBERSHIP] Lifetime Premium claim assignment failed:', error.message);
+  }
 
   if (!API_KEY) console.error('PitchAPI anahtarı eksik.');
   if (!GOAL_API_KEY) console.warn('GOAL_API_KEY yedek kaynağı yapılandırılmamış.');
