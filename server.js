@@ -6588,6 +6588,7 @@ app.post('/api/notifications/register', (req, res) => {
     redCards: rawPreferences.redCards !== false
   };
   notificationTokens.set(token, { enabled, preferences });
+  console.info('[FCM] Device registration accepted; device_count=' + notificationTokens.size + '; enabled=' + enabled);
   if (supabaseConfigured()) {
     supabaseRequest('goal_radar_notification_devices?on_conflict=token', {
       method: 'POST',
