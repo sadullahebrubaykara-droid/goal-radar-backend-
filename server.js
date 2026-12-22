@@ -6274,7 +6274,7 @@ function localAiReply(message, match, analysis) {
   if (has('canlı', 'canli', 'maç görünm', 'mac gorunm', 'maç list', 'fikstür', 'fikstur', 'veri bekleniyor')) {
     return 'Canlı maçlar ve fikstür, sunucudan gelen sağlayıcı verilerine bağlıdır. Listeyi yenileyip birkaç saniye bekle. Bir maçta “Veri bekleniyor” yazıyorsa o maçın istatistikleri henüz sağlayıcıdan gelmemiş olabilir; veri yokken yüzde üretmek doğru değildir.';
   }
-  if (!match && has('olur/olmaz', 'olur olmaz', 'gol olur', 'gol olmaz', 'yüzde', 'olasılık', 'olasılık')) {
+  // A selected match takes precedence: explain its real data before generic OLUR/OLMAZ help.\n  if (!match && has('olur/olmaz', 'olur olmaz', 'gol olur', 'gol olmaz', 'yüzde', 'olasılık', 'olasılık')) {
     return 'OLUR/OLMAZ değerleri Gol Radar’ın istatistik tabanlı motoru tarafından hesaplanır; bu yardımcı yeni tahmin veya yüzde üretmez. Ekranda mevcut bir değer varsa onu açıklayabilirim. “Veri bekleniyor” görünüyorsa gerekli maç istatistikleri henüz yeterli değildir.';
   }
   if (has('hesap', 'şifre', 'giriş', 'giris', 'üyelik', 'uyelik', 'profil')) {
