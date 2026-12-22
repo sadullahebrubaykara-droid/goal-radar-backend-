@@ -979,3 +979,74 @@ test('interval baseline excludes a match when provider statuses conflict with ca
     assert.equal(result.sampleCount, 0, invalidStatus);
   }
 });
+
+
+test('historical baseline abstains below 100 independent finished matches', () => {
+  const rows = Array.from({ length: 99 }, (_, index) =>
+    observation('sample-' + index, index % 2 === 0)
+  );
+  const result = estimateHistoricalGoalProbability({
+    observations: rows,
+    results: [],
+    query: {
+      matchId: 'target',
+      predictionType: 'first_half_total',
+      minute: 30,
+      score: '1-0',
+      league: 'Test League',
+      asOf: AS_OF
+    },
+    minDistinctMatches: 100,
+    priorStrength: 20
+  });
+
+  assert.equal(result.available, false);
+  assert.equal(result.probability, null);
+  assert.equal(result.sampleCount, 99);
+  assert.equal(result.distinctMatchCount, 99);
+});
+
+test('historical interval baseline abstains below 100 independent finished matches', () => {
+  const observations = [];
+  const results = [];
+  for (let index = 0; index < 99; index += 1) {
+    const matchId = 'interval-sample-' + index;
+    results.push({ matchId, status: 'finished' });
+    observations.push(
+      observation(matchId, false, {
+        predictionType: 'remaining_match',
+        minute: 30,
+        score: '0-0',
+        goalsSoFar: 0,
+        createdAt: '2026-12-20T10:00:00.000Z'
+      }),
+      observation(matchId, false, {
+        predictionType: 'remaining_match',
+        minute: 40,
+        score: '0-0',
+        goalsSoFar: 0,
+        createdAt: '2026-12-20T10:10:00.000Z'
+      })
+    );
+  }
+
+  const result = estimateHistoricalIntervalGoalProbability({
+    observations,
+    results,
+    query: {
+      matchId: 'target',
+      predictionType: 'remaining_match',
+      minute: 30,
+      score: '0-0',
+      asOf: AS_OF
+    },
+    intervalMinutes: 10,
+    minDistinctMatches: 100,
+    priorStrength: 20
+  });
+
+  assert.equal(result.available, false);
+  assert.equal(result.probability, null);
+  assert.equal(result.sampleCount, 99);
+  assert.equal(result.distinctMatchCount, 99);
+});
