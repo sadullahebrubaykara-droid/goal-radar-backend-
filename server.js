@@ -4103,7 +4103,7 @@ async function analyze(m, live) {
     model: 'Historical NextGoal minute/score reference',
     minuteBucketWidth: 5,
     predictionHorizon: 'current period end',
-    minimumDistinctMatches: 10,
+    minimumDistinctMatches: 100,
     remainingMatch: historicalBaselineFor('remaining_match'),
     firstHalf: half === 1
       ? {
