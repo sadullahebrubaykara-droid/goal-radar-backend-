@@ -575,7 +575,8 @@ async function restorePersistentState() {
       for (const row of devices) {
         if (row.token) notificationTokens.set(row.token, {
           enabled: row.enabled !== false,
-          preferences: row.preferences && typeof row.preferences === 'object' ? row.preferences : {},\n          userUid: row.user_uid ? String(row.user_uid) : null
+          preferences: row.preferences && typeof row.preferences === 'object' ? row.preferences : {},
+          userUid: row.user_uid ? String(row.user_uid) : null
         });
       }
     }
@@ -3726,7 +3727,7 @@ async function getFirebaseAccessToken() {
 
 async function lookupFirebaseUserFromRequest(req) {
   const authorization = String(req.get('authorization') || req.headers.authorization || '');
-  const match = authorization.match(/^Bearer\\s+(.+)$/i);
+  const match = authorization.match(/^Bearer\s+(.+)$/i);
   if (!match || match[1].length > 8192) {
     const error = new Error('Firebase oturumu gerekli.');
     error.statusCode = 401;
@@ -6853,7 +6854,7 @@ app.post('/api/account/deletion-request', async (req, res) => {
           details ? 'Açıklama: ' + details : '',
           'Talep zamanı: ' + now(),
           'Hesap sahipliği doğrulandıktan sonra işleme alınmalıdır.'
-        ].filter(Boolean).join('\\n'),
+        ].filter(Boolean).join('\n'),
         status: 'open',
         created_at: now()
       }],
