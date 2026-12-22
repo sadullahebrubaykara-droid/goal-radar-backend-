@@ -3783,7 +3783,7 @@ async function sendPushNotification(title, body, data = {}, targetToken = null) 
       : type.includes('match_started') ? 'matchStart'
       : type.includes('match_finished') ? 'matchFinished'
       : 'matchUpdates';
-    if (device.preferences?.[category] === false) continue;
+    if (type !== 'notification_test' && device.preferences?.[category] === false) continue;
     const response = await fetch(
       'https://fcm.googleapis.com/v1/projects/' + encodeURIComponent(auth.projectId) + '/messages:send',
       {
