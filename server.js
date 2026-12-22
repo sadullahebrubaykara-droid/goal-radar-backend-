@@ -5829,6 +5829,7 @@ function requireAdmin(req, res, next) {
 
 const app = express();
 
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
 // Native Android clients do not need browser CORS. Browser access is limited
@@ -5847,7 +5848,7 @@ app.use(cors({
   maxAge: 600,
   optionsSuccessStatus: 204
 }));
-app.use(express.json({ limit: '16kb' }));
+app.use(express.json({ limit: '16kb', strict: true }));
 
 app.use((req, res, next) => {
   res.set({
@@ -5865,11 +5866,27 @@ app.use((req, res, next) => {
 const rateHits = new Map();
 const aiRequestWindows = new Map();
 
-setInterval(() => rateHits.clear(), 60000).unref();
+setInterval(() => {
+  rateHits.clear();
+  const now = Date.now();
+  for (const [ip, timestamps] of aiRequestWindows) {
+    const recent = timestamps.filter(timestamp => now - timestamp < 60000);
+    if (recent.length) aiRequestWindows.set(ip, recent);
+    else aiRequestWindows.delete(ip);
+  }
+}).unref();
 
 app.use((req, res, next) => {
-  const count = (rateHits.get(req.ip) || 0) + 1;
-  rateHits.set(req.ip, count);
+  const ip = String(req.ip || req.socket.remoteAddress || 'unknown').slice(0, 100);
+  // Bound memory when a flood uses many rotating source addresses.
+  if (!rateHits.has(ip) && rateHits.size >= 10000) {
+    return res.status(503).json({
+      success: false,
+      error: 'Sunucu yoğun; lütfen kısa süre sonra tekrar deneyin.'
+    });
+  }
+  const count = (rateHits.get(ip) || 0) + 1;
+  rateHits.set(ip, count);
 
   if (count > 180) {
     return res.status(429).json({
@@ -6375,7 +6392,8 @@ app.post('/api/ai/chat', (req, res) => {
   }
 
   const aiNow = Date.now();
-  const aiWindow = aiRequestWindows.get(req.ip) || [];
+  const ip = String(req.ip || req.socket.remoteAddress || 'unknown').slice(0, 100);
+  const aiWindow = aiRequestWindows.get(ip) || [];
   const recentAiRequests = aiWindow.filter(time => aiNow - time < 60000);
   if (recentAiRequests.length >= 60) {
     return res.status(429).json({
@@ -6384,7 +6402,7 @@ app.post('/api/ai/chat', (req, res) => {
     });
   }
   recentAiRequests.push(aiNow);
-  aiRequestWindows.set(req.ip, recentAiRequests);
+  aiRequestWindows.set(ip, recentAiRequests);
 
   const requestedMatchId = String(req.body?.matchId || '').trim();
   const selectedMatch = requestedMatchId ? matches.get(requestedMatchId) : null;
