@@ -3738,7 +3738,7 @@ function isCurrentPredictionNotification(match, analysis, data, currentTime = Da
   return true;
 }
 
-async function sendPushNotification(title, body, data = {}) {
+async function sendPushNotification(title, body, data = {}, targetToken = null) {
   if (notificationTokens.size === 0) return { sent: 0, skipped: true };
   if (fcmNotificationCooldownUntil > Date.now()) {
     return { sent: 0, skipped: true, reason: 'fcm_temporarily_paused' };
@@ -3774,6 +3774,7 @@ async function sendPushNotification(title, body, data = {}) {
 
   let sent = 0;
   for (const [token, device] of [...notificationTokens.entries()]) {
+    if (targetToken && token !== targetToken) continue;
     if (!isCurrent()) break;
     if (!device?.enabled) continue;
     const type = String(data.type || '');
@@ -6650,6 +6651,52 @@ app.post('/api/notifications/test', requireAdmin, async (req, res) => {
       sent: 0,
       registered,
       error: 'Firebase gönderimi başarısız oldu; sunucu loglarını kontrol edin.'
+    });
+  }
+});
+
+const lastFcmDeviceTestAt = new Map();
+
+app.post('/api/notifications/test-device', async (req, res) => {
+  const token = String(req.body?.token || '');
+  if (!token || token.length > 4096 || !notificationTokens.has(token)) {
+    return res.status(401).json({
+      success: false,
+      error: 'Bu cihaz için kayıtlı bildirim anahtarı doğrulanamadı.'
+    });
+  }
+
+  const previousTest = lastFcmDeviceTestAt.get(token) || 0;
+  if (Date.now() - previousTest < 60 * 1000) {
+    return res.status(429).json({
+      success: false,
+      error: 'Yeni test bildirimi için 60 saniye bekleyin.'
+    });
+  }
+
+  lastFcmDeviceTestAt.set(token, Date.now());
+  try {
+    const result = await sendPushNotification(
+      'Gol Radar bildirim testi',
+      'Bildirim bağlantısı başarıyla çalışıyor.',
+      { type: 'notification_test', source: 'device_test' },
+      token
+    );
+    const sent = Number(result.sent || 0);
+    console.info('[FCM] Device test completed; sent=' + sent);
+    return res.status(sent > 0 ? 200 : 502).json({
+      success: sent > 0,
+      sent,
+      message: sent > 0
+        ? 'Test bildirimi gönderildi.'
+        : 'Firebase cihaz bildirimi gönderemedi.'
+    });
+  } catch (error) {
+    console.warn('[FCM] Device test failed:', String(error.message || error).slice(0, 180));
+    return res.status(502).json({
+      success: false,
+      sent: 0,
+      error: 'Firebase gönderimi başarısız oldu.'
     });
   }
 });
