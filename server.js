@@ -6,6 +6,7 @@ const { calculateVakyrThreat, buildShadowComparison } = require('./vakyr-shadow'
 const express = require('express');
 const cors = require('cors');
 const crypto = require('crypto');
+const { shouldPruneMissingFixture } = require('./fixture-retention');
 const { estimateHistoricalGoalProbability, estimateHistoricalIntervalGoalProbability } = require('./historical-baseline');
 const { resolveClockTimestamp, applyEstimatedClock, unwrapLiveSnapshot, extractClock, hasScoreClockContradiction } = require('./live-clock');
 const { aggregatePitchShotXg } = require('./pitchapi-shots');
@@ -5448,17 +5449,20 @@ async function refreshFixtures() {
   const backupErrors = await refreshBackupProviders();
   if (backupErrors.length) console.warn('Yedek API uyarısı:', backupErrors.join(' | '));
 
-  // Delete missing scheduled fixtures only after all requested dates loaded.
-  // A partial provider response must not wipe matches from the app.
+  // A successful HTTP response is not proof that an omitted fixture was cancelled.
+  // Providers can return incomplete/empty date snapshots while a match is still
+  // scheduled. Keep missing fixtures in the bulletin until their kickoff is more
+  // than five hours old; explicit terminal statuses continue through finish handling.
   if (failures.length === 0) {
     for (const [id, match] of matches) {
-      const start = startOf(match);
-      const expired =
-        !isLive(match) &&
-        start != null &&
-        Date.now() - start > 5 * 60 * 60 * 1000;
+      const kickoff = startOf(match);
+      const expired = shouldPruneMissingFixture({
+        live: isLive(match),
+        kickoffMs: kickoff,
+        nowMs: Date.now()
+      });
 
-      if (expired || (!found.has(id) && !isLive(match) && !match.backupOnly)) {
+      if (expired) {
         matches.delete(id);
         analyses.delete(id);
       }
