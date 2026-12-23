@@ -2,7 +2,7 @@
 
 const BASE_URL = 'https://raw.githubusercontent.com/openfootball/football.json/master';
 const ALLOWED_LEAGUES = new Set(['tr.1']);
-const SEASON_PATTERN = /^20\\d{2}-\\d{2}$/;
+const SEASON_PATTERN = /^20\d{2}-\d{2}$/;
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const cache = new Map();
 
@@ -30,7 +30,7 @@ function normalizeOpenFootballPayload(payload, league, season) {
     const home = cleanText(item?.team1);
     const away = cleanText(item?.team2);
     const ft = item?.score?.ft;
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || !home || !away || !validScore(ft)) continue;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !home || !away || !validScore(ft)) continue;
     const homeScore = Number(ft[0]);
     const awayScore = Number(ft[1]);
     const key = [date, normalizeTeam(home), normalizeTeam(away)].join('|');
