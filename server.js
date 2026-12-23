@@ -6798,16 +6798,37 @@ app.get('/health/pitchapi', requireAdmin, (req, res) => {
         : [];
       const rawStatItemKeysFor = data => {
         if (!data || typeof data !== 'object') return [];
-        const containers = [
-          data.stats, data.statistics, data.data?.stats, data.data?.statistics,
-          data.stats_halves?.first, data.stats_halves?.second,
-          data.data?.stats_halves?.first, data.data?.stats_halves?.second,
-          data.periods, data.data?.periods
-        ];
-        const rows = containers.flatMap(value => Array.isArray(value) ? value : []);
-        return [...new Set(rows
-          .filter(item => item && typeof item === 'object' && !Array.isArray(item))
-          .flatMap(item => Object.keys(item)))].sort().slice(0, 100);
+        // Provider payloads may wrap statistics in additional envelope objects.
+        // Walk a bounded number of nodes/depths and expose field names only.
+        const keys = new Set();
+        const stack = [{ value: data, depth: 0 }];
+        const seen = new WeakSet();
+        let visited = 0;
+        while (stack.length && visited < 500 && keys.size < 100) {
+          const current = stack.pop();
+          const value = current?.value;
+          if (!value || typeof value !== 'object' || seen.has(value)) continue;
+          seen.add(value);
+          visited += 1;
+          if (Array.isArray(value)) {
+            if (current.depth < 8) {
+              for (const item of value.slice(0, 100)) {
+                if (item && typeof item === 'object') {
+                  stack.push({ value: item, depth: current.depth + 1 });
+                }
+              }
+            }
+            continue;
+          }
+          for (const [key, child] of Object.entries(value)) {
+            keys.add(key);
+            if (keys.size >= 100) break;
+            if (child && typeof child === 'object' && current.depth < 8) {
+              stack.push({ value: child, depth: current.depth + 1 });
+            }
+          }
+        }
+        return [...keys].sort().slice(0, 100);
       };
       return {
         home: match.home,
