@@ -3543,9 +3543,8 @@ async function fetchFinalMatchEvents(match) {
   const cached = finalEventFetches.get(key);
   const retryAfterMs = 15 * 60 * 1000;
   if (cached?.promise) return cached.promise;
-  if (cached?.result && cached.status === 'ok_with_events') {
-    return Promise.resolve(cached.result);
-  }
+  // Retry even a non-empty response later: providers can publish late incidents
+  // after the first final-status transition. Never treat one fetch as complete.
   if (cached?.result && Date.now() - cached.at < retryAfterMs) {
     return Promise.resolve(cached.result);
   }
