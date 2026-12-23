@@ -6019,6 +6019,76 @@ app.get('/admin/providers/bigballsdata/live-stats', requireAdmin, async (req, re
 });
 
 
+// Read-only PitchAPI live pipeline diagnostics. Does not call providers or mutate predictions.
+app.get('/admin/providers/pitchapi/live-state', requireAdmin, (req, res) => {
+  const nowMs = Date.now();
+  const liveMatches = [...matches.values()].filter(isLive);
+  const rows = liveMatches.map(match => {
+    const providerId = verifiedPitchApiMatchId(match);
+    const stream = pitchLiveStreams.get(String(match.id));
+    const statsCache = providerId ? pitchApiStatsCache.get(String(providerId)) : null;
+    const snapshot = stream?.lastSnapshot || null;
+    const snapshotRecognized = snapshot
+      ? hasRecognizedPitchStats(snapshot, match)
+      : false;
+    const snapshotSufficient = snapshot
+      ? hasSufficientPitchStats(snapshot, match, 0)
+      : false;
+    return {
+      match_id: String(match.id),
+      home: match.home,
+      away: match.away,
+      minute: match.minute,
+      provider: match.provider || null,
+      sources: Array.isArray(match.sources) ? match.sources : [],
+      pitchapi_id_verified: Boolean(providerId),
+      pitchapi_match_id: providerId,
+      stream: stream ? {
+        connected: Boolean(stream.connected),
+        connecting: Boolean(stream.connecting),
+        ended: Boolean(stream.ended),
+        age_since_connect_ms: stream.lastConnectAt ? Math.max(0, nowMs - stream.lastConnectAt) : null,
+        age_since_event_ms: stream.lastEventAt ? Math.max(0, nowMs - stream.lastEventAt) : null,
+        snapshot_sequence: Number(stream.sequence || 0),
+        consumed_sequence: Number(stream.consumedSequence || 0)
+      } : null,
+      live_snapshot: {
+        present: Boolean(snapshot),
+        recognized_stats: snapshotRecognized,
+        sufficient_for_model: snapshotSufficient,
+        top_level_keys: snapshot && typeof snapshot === 'object'
+          ? Object.keys(snapshot).filter(key => !/token|key|secret|authorization/i.test(key)).slice(0, 40)
+          : []
+      },
+      stats_cache: statsCache ? {
+        age_ms: Math.max(0, nowMs - statsCache.at),
+        recognized_stats: Boolean(statsCache.recognized),
+        sufficient_for_model: hasSufficientPitchStats(statsCache.data, match, 0)
+      } : null,
+      stats_request_identity_available: Boolean(providerId)
+    };
+  });
+
+  res.json({
+    success: true,
+    provider: 'pitchapi',
+    purpose: 'read_only_live_pipeline_diagnostic',
+    prediction_engine_mutated: false,
+    live_match_count: liveMatches.length,
+    verified_pitchapi_id_count: rows.filter(row => row.pitchapi_id_verified).length,
+    active_stream_count: pitchLiveStreams.size,
+    stream_slot_limit: 4,
+    stream_connected_count: rows.filter(row => row.stream?.connected).length,
+    stream_connecting_count: rows.filter(row => row.stream?.connecting).length,
+    live_snapshot_count: rows.filter(row => row.live_snapshot.present).length,
+    recognized_snapshot_count: rows.filter(row => row.live_snapshot.recognized_stats).length,
+    sufficient_snapshot_count: rows.filter(row => row.live_snapshot.sufficient_for_model).length,
+    stats_cache_count: rows.filter(row => row.stats_cache).length,
+    matches: rows.slice(0, 25)
+  });
+});
+
+
 
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
