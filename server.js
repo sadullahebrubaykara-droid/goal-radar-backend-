@@ -6028,6 +6028,22 @@ app.get('/admin/providers/pitchapi/live-state', requireAdmin, (req, res) => {
     const providerId = verifiedPitchApiMatchId(match);
     const stream = pitchLiveStreams.get(String(match.id));
     const statsCache = providerId ? pitchApiStatsCache.get(String(providerId)) : null;
+    const goalProviderId = String(
+      match.providerMatchIds?.goal ||
+      (match.provider === 'goal' ? match.providerMatchId : '') || ''
+    );
+    const goalStatsCache = goalProviderId
+      ? ['full', '1half', '2half'].map(period => {
+          const entry = goalApiStatsCache.get(goalProviderId + ':' + period);
+          if (!entry) return null;
+          return {
+            period,
+            age_ms: Math.max(0, nowMs - entry.at),
+            stat_count: Array.isArray(entry.data?.stats) ? entry.data.stats.length : 0,
+            provider_updated_at: entry.data?.providerUpdatedAt || null
+          };
+        }).filter(Boolean)
+      : [];
     const snapshot = stream?.lastSnapshot || null;
     const snapshotRecognized = snapshot
       ? hasRecognizedPitchStats(snapshot, match)
@@ -6066,7 +6082,10 @@ app.get('/admin/providers/pitchapi/live-state', requireAdmin, (req, res) => {
         recognized_stats: Boolean(statsCache.recognized),
         sufficient_for_model: hasSufficientPitchStats(statsCache.data, match, 0)
       } : null,
-      stats_request_identity_available: Boolean(providerId)
+      stats_request_identity_available: Boolean(providerId),
+      goal_api_match_id: goalProviderId || null,
+      goal_api_stats_cache: goalStatsCache,
+      goal_api_stats_cache_count: goalStatsCache.length
     };
   });
 
