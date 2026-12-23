@@ -6176,6 +6176,44 @@ app.get('/admin/providers/apifootball/status', requireAdmin, async (req, res) =>
     });
   }
 
+  const safeErrorSummary = (errors) => {
+    if (!errors || (Array.isArray(errors) && errors.length === 0)) return [];
+    const entries = Array.isArray(errors)
+      ? errors.map((value, index) => [String(index), value])
+      : typeof errors === 'object'
+        ? Object.entries(errors)
+        : [['provider', errors]];
+    return entries.slice(0, 8).map(([key, value]) => {
+      let message = typeof value === 'string' ? value
+        : value == null ? String(value)
+        : typeof value === 'number' || typeof value === 'boolean' ? String(value)
+        : '[structured value omitted]';
+      message = message
+        .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email redacted]')
+        .replace(/\b[A-Za-z0-9_-]{32,}\b/g, '[token redacted]')
+        .slice(0, 240);
+      return { key: String(key).slice(0, 80), message };
+    });
+  };
+
+  const safeShape = (payload) => {
+    const topLevelKeys = payload && typeof payload === 'object' && !Array.isArray(payload)
+      ? Object.keys(payload).slice(0, 30)
+      : [];
+    const data = payload && typeof payload === 'object' ? payload.response : null;
+    const responseKeys = data && typeof data === 'object' && !Array.isArray(data)
+      ? Object.keys(data).slice(0, 20)
+      : [];
+    return {
+      topLevelKeys,
+      responseType: Array.isArray(data) ? 'array' : data === null ? 'null' : typeof data,
+      responseKeys,
+      get: typeof payload?.get === 'string' ? payload.get.slice(0, 80) : null,
+      results: Number.isFinite(Number(payload?.results)) ? Number(payload.results) : null,
+      errors: safeErrorSummary(payload?.errors)
+    };
+  };
+
   try {
     const response = await fetch('https://v3.football.api-sports.io/status', {
       method: 'GET',
@@ -6183,24 +6221,32 @@ app.get('/admin/providers/apifootball/status', requireAdmin, async (req, res) =>
       signal: AbortSignal.timeout(10000)
     });
     const payload = await response.json().catch(() => null);
+    const diagnostics = safeShape(payload);
+
     if (!response.ok) {
       return res.status(502).json({
         success: false,
         provider: 'api-football',
         status: 'upstream_error',
-        upstreamStatus: response.status
+        upstreamStatus: response.status,
+        diagnostics
       });
     }
 
     const data = payload && typeof payload === 'object' ? payload.response : null;
-    const subscription = data && typeof data === 'object' ? data.subscription : null;
-    const requests = data && typeof data === 'object' ? data.requests : null;
+    const subscription = data && typeof data === 'object' && !Array.isArray(data)
+      ? data.subscription : null;
+    const requests = data && typeof data === 'object' && !Array.isArray(data)
+      ? data.requests : null;
     if (!subscription || !requests) {
       return res.status(502).json({
         success: false,
         provider: 'api-football',
-        status: 'unexpected_response',
-        message: 'Sağlayıcı yanıtında abonelik veya istek bilgisi bulunamadı.'
+        status: diagnostics.errors.length ? 'provider_error' : 'unexpected_response',
+        message: diagnostics.errors.length
+          ? 'API-Football bir hata bildirdi; güvenli yanıt özeti aşağıdadır.'
+          : 'Sağlayıcı yanıtında abonelik veya istek bilgisi bulunamadı.',
+        diagnostics
       });
     }
 
