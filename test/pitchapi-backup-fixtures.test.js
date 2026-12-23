@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { verifiedPitchApiMatchId } = require('../server');
+const { verifiedPitchApiMatchId, diagnoseBackupFixtureMatch } = require('../server');
 
 test('backup-displayed fixture can use its explicitly matched PitchAPI ID', () => {
   assert.equal(verifiedPitchApiMatchId({
@@ -51,4 +51,60 @@ test('empty PitchAPI identity is rejected for a backup fixture', () => {
     providerMatchIds: { pitchapi: '   ' },
     id: 'goal:goal-123'
   }), null);
+});
+
+
+test('fixture diagnostics identify missing kickoff without weakening matching', () => {
+  const result = diagnoseBackupFixtureMatch([
+    { home: 'Madura United', away: 'Persita', kickoff: null }
+  ], {
+    provider: 'pitchapi',
+    home: 'Madura United',
+    away: 'Persita',
+    kickoff: '2026-12-23T09:00:00Z'
+  });
+  assert.equal(result.eligible.length, 0);
+  assert.equal(result.reasons.missingKickoff, 1);
+});
+
+test('fixture diagnostics identify competition conflicts', () => {
+  const result = diagnoseBackupFixtureMatch([
+    {
+      home: 'Madura United',
+      away: 'Persita',
+      kickoff: '2026-12-23T09:00:00Z',
+      league: 'Liga 1',
+      country: 'Indonesia'
+    }
+  ], {
+    provider: 'pitchapi',
+    home: 'Madura United',
+    away: 'Persita',
+    kickoff: '2026-12-23T09:30:00Z',
+    league: 'Cup',
+    country: 'Indonesia'
+  });
+  assert.equal(result.eligible.length, 0);
+  assert.equal(result.reasons.leagueConflict, 1);
+});
+
+test('fixture diagnostics allow a unique verified candidate', () => {
+  const result = diagnoseBackupFixtureMatch([
+    {
+      home: 'Madura United',
+      away: 'Persita',
+      kickoff: '2026-12-23T09:00:00Z',
+      league: 'Liga 1',
+      country: 'Indonesia'
+    }
+  ], {
+    provider: 'pitchapi',
+    home: 'Madura United',
+    away: 'Persita',
+    kickoff: '2026-12-23T09:30:00Z',
+    league: 'Liga 1',
+    country: 'Indonesia'
+  });
+  assert.equal(result.eligible.length, 1);
+  assert.equal(result.candidateCount, 1);
 });
