@@ -814,6 +814,10 @@ function evaluateXglessShadow(history, options = {}) {
     const liveRows = test.filter(item =>
       liveModelProbabilityForRow(item.row) != null
     );
+    const sameMatchCandidate = scoreProbabilities(
+      liveRows.map(item => model.predict(item.vector)),
+      liveRows.map(item => item.row.outcome ? 1 : 0)
+    );
     const currentModel = scoreProbabilities(
       liveRows.map(item => liveModelProbabilityForRow(item.row) / 100),
       liveRows.map(item => item.row.outcome ? 1 : 0)
@@ -822,15 +826,19 @@ function evaluateXglessShadow(history, options = {}) {
       ...base,
       available: Boolean(candidate),
       xglessCandidate: candidate,
+      xglessCandidateSameMatches: sameMatchCandidate,
       currentModelSameMatches: currentModel,
       comparisonMatches: liveRows.length,
-      brierDeltaVsCurrent: candidate && currentModel
-        ? Math.round((candidate.brier - currentModel.brier) * 10000) / 10000
+      brierDeltaVsCurrent: sameMatchCandidate && currentModel
+        ? Math.round((sameMatchCandidate.brier - currentModel.brier) * 10000) / 10000
         : null,
-      accuracyDeltaVsCurrent: candidate && currentModel
-        ? Math.round((candidate.accuracy - currentModel.accuracy) * 10) / 10
+      logLossDeltaVsCurrent: sameMatchCandidate && currentModel
+        ? Math.round((sameMatchCandidate.logLoss - currentModel.logLoss) * 10000) / 10000
         : null,
-      note: 'xG, xG/şut ve bunların eksik-veri işaretleri modelden çıkarıldı. Test, xG verisi bulunan geçmiş maçlarda xG maskelenerek yapılır; gerçek xG eksik maçlara genelleme garantisi değildir.'
+      accuracyDeltaVsCurrent: sameMatchCandidate && currentModel
+        ? Math.round((sameMatchCandidate.accuracy - currentModel.accuracy) * 10) / 10
+        : null,
+      note: 'Genel aday ölçümü tüm test maçlarını; mevcut model karşılaştırması ise yalnızca iki modelin de tahmini bulunan aynı maçları kullanır. xG, xG/şut ve bunların eksik-veri işaretleri modelden çıkarılmıştır. Test xG verisi bulunan geçmiş maçlarda xG maskelenerek yapılır; gerçek xG eksik maçlara genelleme garantisi değildir.'
     };
   }
 
