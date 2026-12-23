@@ -127,7 +127,7 @@ test('total-goal pressure features sum both teams only when both sides are known
   assert.equal(feature(vector, 'teamPressureShotsOnTargetRate'), 3);
   assert.equal(feature(vector, 'teamPressureDangerousAttacksRate'), 12);
   assert.equal(feature(vector, 'teamPressureCornersRate'), 2);
-  assert.equal(feature(vector, 'teamPressureXgRate'), 0.3);
+  assert.ok(Math.abs(feature(vector, 'teamPressureXgRate') - 0.3) < 1e-12);
   assert.equal(feature(vector, 'teamPressureBigChanceRate'), 1);
 
   row.modelFeatures.shadow.teamPressureShadow.away.perFiveMinutes.shots = null;
