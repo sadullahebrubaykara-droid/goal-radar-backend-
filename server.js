@@ -6793,8 +6793,9 @@ app.get('/health/pitchapi', requireAdmin, (req, res) => {
       };
       // Report provider field names only (never values or raw payloads). This
       // separates "provider did not send it" from "our stat normalizer missed it".
+      const isSensitiveProviderKey = key => /token|api[_-]?key|secret|authorization|password|credential|cookie/i.test(String(key));
       const rawTopLevelKeysFor = data => data && typeof data === 'object' && !Array.isArray(data)
-        ? Object.keys(data).sort().slice(0, 80)
+        ? Object.keys(data).filter(key => !isSensitiveProviderKey(key)).sort().slice(0, 80)
         : [];
       const rawStatItemKeysFor = data => {
         if (!data || typeof data !== 'object') return [];
@@ -6821,6 +6822,7 @@ app.get('/health/pitchapi', requireAdmin, (req, res) => {
             continue;
           }
           for (const [key, child] of Object.entries(value)) {
+            if (isSensitiveProviderKey(key)) continue;
             keys.add(key);
             if (keys.size >= 100) break;
             if (child && typeof child === 'object' && current.depth < 8) {
