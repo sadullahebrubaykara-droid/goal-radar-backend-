@@ -49,6 +49,32 @@ test('özellik snapshotları Supabase JSONB alanına kaydedilip geri yüklenir',
   assert.equal(restored.matchId, row.matchId);
 });
 
+test('kaçan büyük şans istatistikleri snapshot özelliklerinde ayrı saklanır', () => {
+  resetHistory();
+  const stats = {
+    xg: 0.8,
+    shotsOnTarget: 4,
+    shots: 9,
+    bigChances: 3,
+    bigChancesHome: 2,
+    bigChancesAway: 1,
+    bigChancesMissed: 2,
+    bigChancesMissedHome: 1,
+    bigChancesMissedAway: 1
+  };
+
+  saveSnapshot(match('missed-big-chances-snapshot', 0, 0, 35),
+    'remaining_match', { available: true, olur: 48, raw: 0.48 }, 0, stats);
+
+  const metrics = predictionHistory[0].modelFeatures.metrics;
+  assert.equal(metrics.bigChances, 3);
+  assert.equal(metrics.bigChancesHome, 2);
+  assert.equal(metrics.bigChancesAway, 1);
+  assert.equal(metrics.bigChancesMissed, 2);
+  assert.equal(metrics.bigChancesMissedHome, 1);
+  assert.equal(metrics.bigChancesMissedAway, 1);
+});
+
 test('snapshot zaman metadata tahmin motorunun gerçek ufkuyla eşleşir', () => {
   resetHistory();
   const stats = {

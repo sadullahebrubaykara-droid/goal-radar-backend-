@@ -3228,6 +3228,7 @@ function saveSnapshot(m, predictionType, pred, baseline = null, stats = null, sh
         'attacks', 'attacksHome', 'attacksAway',
         'possession', 'possessionHome', 'possessionAway',
         'bigChances', 'bigChancesHome', 'bigChancesAway',
+        'bigChancesMissed', 'bigChancesMissedHome', 'bigChancesMissedAway',
         'corners', 'cornersHome', 'cornersAway',
         'yellowCards', 'yellowCardsHome', 'yellowCardsAway',
         'redCards', 'redCardsHome', 'redCardsAway',
