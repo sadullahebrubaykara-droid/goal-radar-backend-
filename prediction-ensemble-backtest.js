@@ -876,6 +876,7 @@ function evaluateXglessShadow(history, options = {}) {
     if (train.length < minimumTrain || test.length < minimumTest) {
       byMarket[marketType] = {
         ...base,
+        xgMissingCohort,
         reason: 'xG çıkarılmış kronolojik gölge testi için yeterli bağımsız maç yok.'
       };
       continue;
@@ -884,6 +885,7 @@ function evaluateXglessShadow(history, options = {}) {
     if (new Set(labels).size < 2) {
       byMarket[marketType] = {
         ...base,
+        xgMissingCohort,
         reason: 'Eğitim kümesinde hem gol oldu hem gol olmadı sonucu bulunmalı.'
       };
       continue;
