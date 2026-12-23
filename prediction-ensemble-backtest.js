@@ -811,6 +811,53 @@ function evaluateXglessShadow(history, options = {}) {
       test.map(item => model.predict(item.vector)),
       testLabels
     );
+
+    // Remove one signal family at a time, refit on training data only,
+    // and measure the change on the exact same held-out matches.
+    const signalFamilies = [
+      { name: 'isabetli_sut', signals: ['shotsOnTargetRate'] },
+      { name: 'toplam_sut', signals: ['shotsRate'] },
+      { name: 'tehlikeli_atak', signals: ['dangerousAttacksRate'] },
+      { name: 'atak', signals: ['attacksRate'] },
+      { name: 'topa_sahip_olma', signals: ['possessionEdge'] },
+      { name: 'korner', signals: ['cornerRate'] },
+      { name: 'kart', signals: ['ownRedCards', 'opponentRedCards', 'ownYellowCards', 'opponentYellowCards'] },
+      { name: 'faul', signals: ['ownFoulsRate', 'opponentFoulsRate'] },
+      { name: 'buyuk_firsat', signals: ['bigChanceRate'] },
+      { name: 'sut_isabet_orani', signals: ['shotAccuracy'] },
+      { name: 'kurtaris', signals: ['ownSavesRate', 'opponentSavesRate'] },
+      { name: 'momentum', signals: ['momentumAdjustment'] },
+      { name: 'gecmis_olasilik', signals: ['historicalProbability', 'historicalAvailable', 'historicalSampleStrength'] }
+    ];
+    const ablationImpact = signalFamilies.map(family => {
+      const removed = new Set(family.signals);
+      const retainedIndexes = FEATURE_NAMES
+        .map((name, index) => ({ name, index }))
+        .filter(item => !removed.has(item.name) &&
+          !removed.has(item.name.replace(/Missing$/, '')))
+        .map(item => item.index);
+      const ablatedModel = fitLogisticRegression(
+        train.map(item => item.vector),
+        labels,
+        { ...options, featureIndexes: retainedIndexes }
+      );
+      const ablated = scoreProbabilities(
+        test.map(item => ablatedModel.predict(item.vector)),
+        testLabels
+      );
+      return {
+        signal: family.name,
+        brierDeltaWhenRemoved: ablated && candidate
+          ? Math.round((ablated.brier - candidate.brier) * 10000) / 10000 : null,
+        logLossDeltaWhenRemoved: ablated && candidate
+          ? Math.round((ablated.logLoss - candidate.logLoss) * 10000) / 10000 : null,
+        accuracyDeltaWhenRemoved: ablated && candidate
+          ? Math.round((ablated.accuracy - candidate.accuracy) * 10) / 10 : null
+      };
+    }).sort((a, b) =>
+      (b.brierDeltaWhenRemoved ?? -Infinity) - (a.brierDeltaWhenRemoved ?? -Infinity)
+    );
+
     const liveRows = test.filter(item =>
       liveModelProbabilityForRow(item.row) != null
     );
@@ -827,6 +874,7 @@ function evaluateXglessShadow(history, options = {}) {
       available: Boolean(candidate),
       xglessCandidate: candidate,
       xglessCandidateSameMatches: sameMatchCandidate,
+      signalAblationImpact: ablationImpact,
       currentModelSameMatches: currentModel,
       comparisonMatches: liveRows.length,
       brierDeltaVsCurrent: sameMatchCandidate && currentModel
