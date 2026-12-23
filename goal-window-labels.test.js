@@ -1,0 +1,79 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { labelFutureGoalWindow } = require('../goal-window-labels');
+
+const snapshot = { half: 2, minute: 70, addedMinute: 0 };
+
+test('labels a goal inside the next five minutes in the same half', () => {
+  const result = labelFutureGoalWindow(snapshot, [
+    { type: 'Goal', half: 2, minute: 74, addedMinute: 0, side: 'away' }
+  ]);
+  assert.equal(result.eligible, true);
+  assert.equal(result.outcome, true);
+});
+
+test('labels no goal when the next same-half goal is outside the horizon', () => {
+  const result = labelFutureGoalWindow(snapshot, [
+    { type: 'Goal', half: 2, minute: 76, addedMinute: 0 }
+  ]);
+  assert.equal(result.eligible, true);
+  assert.equal(result.outcome, false);
+});
+
+test('does not mistake a first-half goal for a second-half future goal', () => {
+  const result = labelFutureGoalWindow(snapshot, [
+    { type: 'Goal', half: 1, minute: 45, addedMinute: 2 }
+  ]);
+  assert.equal(result.eligible, true);
+  assert.equal(result.outcome, false);
+});
+
+test('handles stoppage-time clocks within the same half', () => {
+  const result = labelFutureGoalWindow(
+    { half: 1, minute: 45, addedMinute: 1 },
+    [{ type: 'Goal', half: 1, minute: 45, addedMinute: 4 }]
+  );
+  assert.equal(result.eligible, true);
+  assert.equal(result.outcome, true);
+});
+
+test('excludes a goal in the exact snapshot minute because ordering is unknown', () => {
+  const result = labelFutureGoalWindow(snapshot, [
+    { type: 'Goal', half: 2, minute: 70, addedMinute: 0 }
+  ]);
+  assert.equal(result.eligible, false);
+  assert.equal(result.reason, 'goal_in_snapshot_minute_ambiguous');
+});
+
+test('excludes goal events with missing period or clock instead of guessing', () => {
+  const missingPeriod = labelFutureGoalWindow(snapshot, [
+    { type: 'Goal', minute: 72 }
+  ]);
+  const missingClock = labelFutureGoalWindow(snapshot, [
+    { type: 'Goal', half: 2 }
+  ]);
+  assert.equal(missingPeriod.eligible, false);
+  assert.equal(missingClock.eligible, false);
+});
+
+test('ignores non-goal events and accepts normalized first/second-half labels', () => {
+  const result = labelFutureGoalWindow(
+    { half: '2H', minute: 70, addedMinute: 0 },
+    [
+      { type: 'YellowCard', minute: 71 },
+      { event_type: 'Goal', period: { name: 'Second Half' }, minute: 73 }
+    ]
+  );
+  assert.equal(result.eligible, true);
+  assert.equal(result.outcome, true);
+});
+
+test('rejects invalid snapshot clocks and invalid horizons', () => {
+  assert.equal(
+    labelFutureGoalWindow({ half: 2, minute: 'unknown' }, []).eligible,
+    false
+  );
+  assert.equal(labelFutureGoalWindow(snapshot, [], 0).reason, 'invalid_horizon');
+});
