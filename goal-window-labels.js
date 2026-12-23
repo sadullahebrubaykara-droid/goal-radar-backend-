@@ -190,7 +190,7 @@ function labelFromScoreSnapshots(snapshot, observations, horizonMinutes = 5) {
 
 function buildGoalWindowShadowReport(observations, results, horizonMinutes = 5) {
   const report = {
-    mode: 'retrospective_events_only_shadow',
+    mode: 'retrospective_events_and_score_snapshots_shadow',
     horizonMinutes,
     totalSnapshots: 0,
     eligibleSnapshots: 0,
@@ -198,6 +198,7 @@ function buildGoalWindowShadowReport(observations, results, horizonMinutes = 5) 
     noGoalWithinWindow: 0,
     distinctMatches: 0,
     excluded: {},
+    labelSources: { provider_events: 0, observed_score_snapshots: 0 },
     byMarket: {},
     byXgAvailability: {
       xg_present: { eligible: 0, goalWithinWindow: 0, noGoalWithinWindow: 0, scoredSnapshots: 0, brierScoreSum: 0, brierScore: null, meanForecastProbability: null },
@@ -268,6 +269,8 @@ function buildGoalWindowShadowReport(observations, results, horizonMinutes = 5) 
     }
 
     report.eligibleSnapshots += 1;
+    const labelSource = label.source === 'observed_score_snapshots' ? 'observed_score_snapshots' : 'provider_events';
+    report.labelSources[labelSource] = (report.labelSources[labelSource] || 0) + 1;
     usedMatches.add(id);
     // Only provider/model xG metrics count here. Shadow shot-derived xG is
     // deliberately excluded so it cannot disguise a missing real xG feed.
