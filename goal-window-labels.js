@@ -165,7 +165,7 @@ function buildGoalWindowShadowReport(observations, results, horizonMinutes = 5) 
     const xgValues = [metrics.xg, metrics.xgHome, metrics.xgAway]
       .map(value => finiteNonNegative(value))
       .filter(value => value != null);
-    const xgBucket = xgValues.some(value => value > 0) ? 'xg_present' : 'xg_missing';
+    const xgBucket = xgValues.length > 0 ? 'xg_present' : 'xg_missing';
     const xgSummary = report.byXgAvailability[xgBucket];
     xgSummary.eligible += 1;
     if (label.outcome) xgSummary.goalWithinWindow += 1;
