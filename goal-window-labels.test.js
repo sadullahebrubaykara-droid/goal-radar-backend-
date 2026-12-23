@@ -96,7 +96,7 @@ test('retrospective report uses only completed results with explicit event clock
     { matchId: 'match-b', eventsComplete: true, events: [{ type: 'Goal', minute: 72 }] }
   ]);
 
-  assert.equal(report.mode, 'retrospective_events_only_shadow');
+  assert.equal(report.mode, 'retrospective_events_and_score_snapshots_shadow');
   assert.equal(report.totalSnapshots, 3);
   assert.equal(report.eligibleSnapshots, 2);
   assert.equal(report.goalWithinWindow, 1);
