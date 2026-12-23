@@ -202,7 +202,7 @@ test('scores stored forecast probabilities with Brier score for verified outcome
   ]);
 
   assert.equal(report.probabilityScoring.scoredSnapshots, 2);
-  assert.equal(report.probabilityScoring.brierScore, 0.04);
-  assert.equal(report.byXgAvailability.xg_present.brierScore, 0.04);
-  assert.equal(report.byXgAvailability.xg_missing.brierScore, 0.04);
+  assert.ok(Math.abs(report.probabilityScoring.brierScore - 0.04) < 1e-9);
+  assert.ok(Math.abs(report.byXgAvailability.xg_present.brierScore - 0.04) < 1e-9);
+  assert.ok(Math.abs(report.byXgAvailability.xg_missing.brierScore - 0.04) < 1e-9);
 });
