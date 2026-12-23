@@ -4,6 +4,7 @@ const { evaluateChronologicalEnsemble, evaluateXglessShadow, evaluateLiveDecisio
 const { calculateVakyrThreat, buildShadowComparison } = require('./vakyr-shadow');
 const { loadOpenFootballMatches } = require('./openfootball-results');
 const { createTeamPressureShadowTracker } = require('./team-pressure-shadow');
+const { normalizeHalf } = require('./goal-window-labels');
 
 const express = require('express');
 const cors = require('cors');
@@ -787,9 +788,16 @@ function normalizeMatchEvents(events, match = {}) {
     // provider field, but do not render a misleading "+0" stoppage label.
     const added = rawAdded != null && Number(rawAdded) > 0
       ? rawAdded : null;
+    // Normalize provider period labels only when explicitly supplied.
+    // Unknown/missing periods remain absent; downstream validation excludes them.
+    const half = normalizeHalf(
+      event.half ?? event.half_number ?? event.halfNumber ??
+      event.period ?? event.period_name ?? event.periodName ?? event.phase
+    );
 
     return {
       ...event,
+      ...(half ? { half } : {}),
       ...(side ? { side, teamSide: side } : {}),
       ...(teamName ? { team: { ...(typeof team === 'object' ? team : {}), name: teamName } } : {}),
       ...(rawType ? { type: String(rawType) } : {}),
