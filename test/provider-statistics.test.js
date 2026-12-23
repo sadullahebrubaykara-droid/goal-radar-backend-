@@ -227,7 +227,7 @@ test('PitchAPI big chances are parsed as optional context without entering the s
 
 test('PitchAPI documented live statistic labels and Turkish aliases are normalized without inventing dangerous attacks', () => {
   const payload = {
-    fetched_at: '2026-12-23T15:00:10Z',
+    fetched_at: new Date().toISOString(),
     age_seconds: 4,
     stale: false,
     stats: [
