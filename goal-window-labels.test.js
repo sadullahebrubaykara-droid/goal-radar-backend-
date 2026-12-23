@@ -120,6 +120,21 @@ test('does not label a no-goal outcome from an unverified or empty event timelin
   assert.equal(report.excluded.event_timeline_not_verified_complete, 2);
 });
 
+
+test('counts an observed goal on a partial timeline but never infers a negative', () => {
+  const report = buildGoalWindowShadowReport([
+    { id: 'snap-goal', matchId: 'partial-goal', predictionType: 'second_half_total', half: 2, minute: 70 },
+    { id: 'snap-no-goal', matchId: 'partial-no-goal', predictionType: 'second_half_total', half: 2, minute: 70 }
+  ], [
+    { matchId: 'partial-goal', eventsComplete: false, events: [{ type: 'Goal', half: 2, minute: 73 }] },
+    { matchId: 'partial-no-goal', eventsComplete: false, events: [{ type: 'YellowCard', half: 2, minute: 72 }] }
+  ]);
+  assert.equal(report.eligibleSnapshots, 1);
+  assert.equal(report.goalWithinWindow, 1);
+  assert.equal(report.noGoalWithinWindow, 0);
+  assert.equal(report.excluded.event_timeline_not_verified_complete, 1);
+});
+
 test('rejects invalid snapshot clocks and invalid horizons', () => {
   assert.equal(
     labelFutureGoalWindow({ half: 2, minute: 'unknown' }, []).eligible,
