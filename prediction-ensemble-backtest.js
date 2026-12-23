@@ -758,8 +758,11 @@ function evaluateXglessShadow(history, options = {}) {
     ? Math.max(30, Math.floor(requestedTrain)) : 100;
   const minimumTest = Math.max(15, Number(options.minimumTestMatches) || 30);
   const marketTypes = options.marketTypes || MARKET_TYPES;
+  // The pressure xG delta is also derived from xG. Excluding only the
+  // direct metric would let xG leak into the supposedly xG-less candidate.
   const excluded = new Set([
-    'xgRate', 'xgRateMissing', 'xgPerShot', 'xgPerShotMissing'
+    'xgRate', 'xgRateMissing', 'xgPerShot', 'xgPerShotMissing',
+    'teamPressureXgRate', 'teamPressureXgRateMissing'
   ]);
   const featureIndexes = FEATURE_NAMES
     .map((name, index) => ({ name, index }))
@@ -863,7 +866,7 @@ function evaluateXglessShadow(history, options = {}) {
     );
     const noXgIndexes = FEATURE_NAMES
       .map((name, index) => ({ name, index }))
-      .filter(item => !['xgRate', 'xgRateMissing', 'xgPerShot', 'xgPerShotMissing'].includes(item.name))
+      .filter(item => !excluded.has(item.name))
       .map(item => item.index);
     const noXgModel = fitLogisticRegression(
       train.map(item => item.vector),
