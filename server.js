@@ -4257,7 +4257,7 @@ async function analyze(m, live) {
 }
 
 
-async function backupRequest(url, headers, label) {
+async function backupRequest(url, headers, label, diagnostics = null) {
   const provider = backupProviderKey(label);
   const cooldownUntil = provider ? backupProviderCooldownUntil[provider] : 0;
   if (cooldownUntil > Date.now()) {
@@ -4273,6 +4273,10 @@ async function backupRequest(url, headers, label) {
     signal: AbortSignal.timeout(15000)
   });
   const body = await response.json().catch(() => null);
+  if (diagnostics && typeof diagnostics === 'object') {
+    diagnostics.httpStatus = response.status;
+    diagnostics.contentType = response.headers.get('content-type');
+  }
   if (!response.ok || !body || body.success === false || body.error) {
     const message = body?.message || body?.error?.message ||
       body?.error || `${label} HTTP ${response.status}`;
@@ -4991,13 +4995,33 @@ async function fetchGoalApiStats(match) {
   goalApiStatsCalls++;
   try {
     const query = halfParam ? '?half=' + halfParam : '';
+    const responseMeta = {};
     const body = await backupRequest(
       'https://api.goal-api.com/v1/fixtures/' + enc(providerId) + '/statistics' + query,
       { Authorization: 'Bearer ' + GOAL_API_KEY },
-      'GOAL API statistics'
+      'GOAL API statistics',
+      responseMeta
     );
-    const data = normalizeGoalApiStats(unwrap(body), match, half);
-    goalApiStatsCache.set(cacheKey, { at: Date.now(), data });
+    const payload = unwrap(body);
+    const data = normalizeGoalApiStats(payload, match, half);
+    const matchData = payload?.match || payload?.fixture || payload || {};
+    const fullTime = matchData.fullTime || matchData.full_time ||
+      matchData.statistics || matchData.stats || matchData.items ||
+      payload?.fullTime || payload?.full_time;
+    const firstHalf = matchData.firstHalf || matchData.first_half ||
+      payload?.firstHalf || payload?.first_half;
+    const secondHalf = matchData.secondHalf || matchData.second_half ||
+      payload?.secondHalf || payload?.second_half;
+    const responseShape = {
+      http_status: responseMeta.httpStatus ?? null,
+      content_type: responseMeta.contentType ?? null,
+      root_keys: payload && typeof payload === 'object' ? Object.keys(payload).slice(0, 30) : [],
+      match_keys: matchData && typeof matchData === 'object' ? Object.keys(matchData).slice(0, 30) : [],
+      full_time_item_count: Array.isArray(fullTime) ? fullTime.length : null,
+      first_half_item_count: Array.isArray(firstHalf) ? firstHalf.length : null,
+      second_half_item_count: Array.isArray(secondHalf) ? secondHalf.length : null
+    };
+    goalApiStatsCache.set(cacheKey, { at: Date.now(), data, responseShape });
     providerStatus.goalStats = data?.stats?.length ? 'ok' : 'not_available_for_fixture';
     return data;
   } catch (error) {
@@ -6040,7 +6064,8 @@ app.get('/admin/providers/pitchapi/live-state', requireAdmin, (req, res) => {
             period,
             age_ms: Math.max(0, nowMs - entry.at),
             stat_count: Array.isArray(entry.data?.stats) ? entry.data.stats.length : 0,
-            provider_updated_at: entry.data?.providerUpdatedAt || null
+            provider_updated_at: entry.data?.providerUpdatedAt || null,
+            response_shape: entry.responseShape || null
           };
         }).filter(Boolean)
       : [];
