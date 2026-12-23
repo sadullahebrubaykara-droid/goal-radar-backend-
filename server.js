@@ -2,6 +2,7 @@
 
 const { evaluateChronologicalEnsemble, evaluateLiveDecisionPoints } = require('./prediction-ensemble-backtest');
 const { calculateVakyrThreat, buildShadowComparison } = require('./vakyr-shadow');
+const { loadOpenFootballMatches } = require('./openfootball-results');
 
 const express = require('express');
 const cors = require('cors');
@@ -6275,6 +6276,35 @@ app.get('/admin/providers/apifootball/status', requireAdmin, async (req, res) =>
       error: error.name === 'TimeoutError' || error.name === 'AbortError'
         ? 'API-Football status isteği zaman aşımına uğradı.'
         : 'API-Football status isteği başarısız oldu.'
+    });
+  }
+});
+
+app.get('/api/historical/openfootball', async (req, res) => {
+  try {
+    const league = String(req.query.league || 'tr.1').trim();
+    const season = String(req.query.season || '2025-26').trim();
+    const result = await loadOpenFootballMatches({ league, season });
+    return res.json({
+      success: true,
+      provider: 'openfootball',
+      license: 'CC0-1.0',
+      purpose: 'historical_results_only',
+      predictionEngineConnected: false,
+      liveData: false,
+      league,
+      season,
+      count: result.matches.length,
+      cached: result.cached,
+      fetchedAt: result.fetchedAt,
+      matches: result.matches
+    });
+  } catch (error) {
+    const status = Number(error.statusCode) || 502;
+    return res.status(status).json({
+      success: false,
+      provider: 'openfootball',
+      error: error.message || 'OpenFootball verisi alınamadı.'
     });
   }
 });
