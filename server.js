@@ -5083,6 +5083,7 @@ async function fetchSportApiStats(match) {
 
 function teamMatchKey(value) {
   const key = String(value || '')
+    .replace(/[ıİ]/g, 'i')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
