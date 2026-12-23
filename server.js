@@ -5969,6 +5969,10 @@ async function refreshLive() {
 }
 
 function requireAdmin(req, res, next) {
+  // Admin diagnostics can expose operational metadata. Prevent browser or
+  // intermediary caches from retaining either successful or rejected replies.
+  res.set('Cache-Control', 'no-store');
+
   if (!ADMIN_KEY) {
     return res.status(503).json({
       success: false,
