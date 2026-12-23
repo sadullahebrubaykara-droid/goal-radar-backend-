@@ -33,8 +33,8 @@ function normalizeHalf(value) {
 
 function eventHalf(event) {
   return normalizeHalf(
-    event.half ?? event.halfNumber ?? event.period ?? event.periodName ??
-    event.period_name ?? event.phase
+    event.half ?? event.half_number ?? event.halfNumber ??
+    event.period ?? event.periodName ?? event.period_name ?? event.phase
   );
 }
 
@@ -67,7 +67,11 @@ function labelFutureGoalWindow(snapshot, events, horizonMinutes = 5) {
   const goals = events.filter(isGoalEvent);
   const comparable = [];
   for (const event of goals) {
-    const minute = clockValue(event.minute ?? event.elapsed, event.addedMinute ?? event.added);
+    const minute = clockValue(
+      event.minute ?? event.elapsed ?? event.elapsed_time ?? event.elapsedTime,
+      event.addedMinute ?? event.added ?? event.minute_added ??
+        event.minuteAdded ?? event.added_time ?? event.addedTime
+    );
     const eventPeriod = eventHalf(event);
     if (minute == null || !eventPeriod) {
       return { eligible: false, reason: 'goal_event_clock_or_half_ambiguous', outcome: null };
