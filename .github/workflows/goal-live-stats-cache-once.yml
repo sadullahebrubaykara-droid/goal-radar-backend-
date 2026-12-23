@@ -3,7 +3,7 @@ name: One-time GOAL Live Stats Cache Diagnostic
 on:
   push:
     branches:
-      - diagnostics/run-goal-stats-cache-once
+      - main
 
 permissions:
   contents: read
