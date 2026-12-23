@@ -11,6 +11,7 @@ test('PitchAPI event envelope preserves added minutes and team sides', () => {
       events: [
         {
           event_type: 'Goal',
+          period: 'Second Half',
           minute: 90,
           minute_added: 5,
           team_id: 't_away',
@@ -20,6 +21,7 @@ test('PitchAPI event envelope preserves added minutes and team sides', () => {
         },
         {
           event_type: 'YellowCard',
+          period: 'First Half',
           minute: 45,
           minute_added: 3,
           team_id: 't_home',
@@ -42,11 +44,13 @@ test('PitchAPI event envelope preserves added minutes and team sides', () => {
 
   assert.equal(events.length, 2);
   assert.equal(events[0].type, 'YellowCard');
+  assert.equal(events[0].half, 1);
   assert.equal(events[0].side, 'home');
   assert.equal(events[0].minute, '45');
   assert.equal(events[0].addedMinute, '3');
   assert.equal(events[0].player.name, 'Home Player');
   assert.equal(events[1].type, 'Goal');
+  assert.equal(events[1].half, 2);
   assert.equal(events[1].side, 'away');
   assert.equal(events[1].minute, '90');
   assert.equal(events[1].addedMinute, '5');
