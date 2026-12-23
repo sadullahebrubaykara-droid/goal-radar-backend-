@@ -6545,6 +6545,83 @@ app.get('/health', (req, res) => {
     (!state.liveAt ||
       Date.now() - Date.parse(state.liveAt) > 5 * LIVE_MS);
 
+  // Read-only diagnostics: explain why each live fixture does or does not
+  // expose a usable market. This does not alter analysis or prediction gates.
+  const livePredictionDiagnostics = liveList.map(match => {
+    const rawAnalysis = analyses.get(match.id) || null;
+    const analysis = analysisForMatch(match, rawAnalysis, Date.now(), liveList.length);
+    const statistics = analysis?.statistics || {};
+    const metricValue = metric => {
+      const direct = statistics[metric];
+      const home = statistics[metric + 'Home'];
+      const away = statistics[metric + 'Away'];
+      return direct != null
+        ? direct
+        : home != null && away != null
+          ? Number(home) + Number(away)
+          : null;
+    };
+    const weightedMetrics = [
+      ['xg', 0.50],
+      ['shotsOnTarget', 0.25],
+      ['shots', 0.15],
+      ['dangerousAttacks', 0.07],
+      ['attacks', 0.02],
+      ['possession', 0.01]
+    ];
+    const presentMetrics = weightedMetrics
+      .filter(([metric]) => {
+        const value = metricValue(metric);
+        return value != null && Number.isFinite(Number(value)) && Number(value) >= 0;
+      })
+      .map(([metric]) => metric);
+    const coverage = Math.round(weightedMetrics
+      .filter(([metric]) => presentMetrics.includes(metric))
+      .reduce((sum, [, weight]) => sum + weight, 0) * 100);
+    const updatedAtMs = Date.parse(analysis?.updatedAt || '');
+    const ageMs = Number.isFinite(updatedAtMs)
+      ? Math.max(0, Date.now() - updatedAtMs)
+      : null;
+    let blocker = 'market_unavailable_other';
+    if (!analysis) blocker = 'analysis_missing';
+    else if (match.backupOnly === true) blocker = 'backup_only_clock_unverified';
+    else if (analysis.dataFreshness === 'clock_unverified') blocker = 'clock_unverified';
+    else if (analysis.statisticsStale === true || analysis.dataFreshness === 'provider_stale') blocker = 'statistics_stale';
+    else if (metricValue('xg') == null) blocker = 'xg_missing';
+    else if (coverage < 75) blocker = 'weighted_coverage_below_75';
+    else if (analysis.currentHalf === 2 && analysis.predictionDiagnostics?.halftimeStatsAvailable !== true) blocker = 'second_half_baseline_or_stats_missing';
+    else if (hasUsableMarkets(analysis)) blocker = 'usable_market';
+    const market = analysis?.currentHalf === 1
+      ? analysis?.firstHalf?.total
+      : analysis?.currentHalf === 2
+        ? analysis?.secondHalf?.total
+        : analysis?.remainingMatch;
+    return {
+      id: match.id,
+      home: match.home,
+      away: match.away,
+      provider: match.provider || null,
+      backupOnly: match.backupOnly === true,
+      providerStale: match.providerStale === true,
+      minute: match.minute ?? null,
+      currentHalf: analysis?.currentHalf ?? null,
+      lastProviderCheckAt: match.lastProviderCheckAt || null,
+      analysisUpdatedAt: analysis?.updatedAt || null,
+      statisticsAgeMs: ageMs,
+      dataFreshness: analysis?.dataFreshness || 'no_analysis',
+      statisticsStale: analysis?.statisticsStale === true,
+      statisticsFields: Object.keys(statistics),
+      presentMetrics,
+      weightedCoveragePercent: coverage,
+      xgPresent: metricValue('xg') != null,
+      halftimeBaselineAvailable: analysis?.predictionDiagnostics?.halftimeBaselineAvailable === true,
+      halftimeStatsAvailable: analysis?.predictionDiagnostics?.halftimeStatsAvailable === true,
+      usableMarket: hasUsableMarkets(analysis),
+      blocker,
+      marketUnavailableReason: market?.reason || null
+    };
+  });
+
   res.json({
     success: true,
     status: state.apiError || liveRefreshOld
@@ -6577,6 +6654,7 @@ app.get('/health', (req, res) => {
     },
     analyzed_count: analyses.size,
     usable_prediction_count: usable.length,
+    live_prediction_diagnostics: livePredictionDiagnostics,
     prediction_history_count: predictionHistory.length,
     completed_count: completed.size,
     completed_statistics_count: resultHistory.filter(row => row.statistics && Object.keys(row.statistics).length > 0).length,
