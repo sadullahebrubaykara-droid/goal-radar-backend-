@@ -458,6 +458,8 @@ function restoreResultRows(rows) {
         ? { ...row.statistics }
         : null,
       events: Array.isArray(row.events) ? row.events : [],
+      eventsFetch: row.statistics?._eventFetch && typeof row.statistics._eventFetch === 'object'
+        ? { ...row.statistics._eventFetch } : null,
       finishedAt: row.finished_at
     };
     // Only verified final football scores belong in completed history.
@@ -3521,6 +3523,8 @@ function buildSpecialMarketModels(match, history = resultHistory) {
 
 async function fetchFinalMatchEvents(match) {
   if (!match || typeof match !== 'object') return match;
+  // Do not spend provider quota on canceled, postponed or abandoned fixtures.
+  if (!isFinalResultStatus(match.status)) return match;
   const pitchId = match.providerMatchIds?.pitchapi ||
     (match.provider === 'pitchapi' ? (match.providerMatchId || match.id) : null);
   if (!pitchId) {
@@ -6107,7 +6111,19 @@ app.get('/admin/goal-window-shadow/report', requireAdmin, (req, res) => {
       eventTimelinesMarkedComplete: resultHistory.filter(
         row => row.eventsComplete === true
       ).length,
-      warning: 'Eksik veya tamamlandığı doğrulanmamış olay listeleri gol olmadı etiketi üretmez. Gözlenen goller pozitif örnek olarak sayılabilir.'
+      pitchApiEventFetches: resultHistory.filter(
+        row => row.eventsFetch?.source === 'pitchapi'
+      ).length,
+      pitchApiEventFetchEmpty: resultHistory.filter(
+        row => row.eventsFetch?.status === 'ok_empty'
+      ).length,
+      pitchApiEventFetchErrors: resultHistory.filter(
+        row => row.eventsFetch?.status === 'error'
+      ).length,
+      observedEventRows: resultHistory.reduce(
+        (sum, row) => sum + (Array.isArray(row.events) ? row.events.length : 0), 0
+      ),
+      warning: 'Başarılı olay endpoint isteği tek başına olay listesinin eksiksiz olduğunu kanıtlamaz. Eksiksizliği doğrulanmayan listeler gol olmadı etiketi üretmez; gözlenen goller pozitif örnek sayılabilir.'
     },
     generatedAt: now()
   });
