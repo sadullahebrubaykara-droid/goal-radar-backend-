@@ -86,9 +86,12 @@ test('event period aliases normalize only when explicitly provided', () => {
   });
 
   assert.equal(events.length, 3);
-  assert.equal(events[0].half, 2);
-  assert.equal(Object.hasOwn(events[1], 'half'), false);
-  assert.equal(Object.hasOwn(events[2], 'half'), false);
+  const secondHalfGoal = events.find(event => event.minute === '61');
+  const unknownPeriodGoal = events.find(event => event.minute === '22');
+  const extraTimeGoal = events.find(event => event.minute === '105');
+  assert.equal(secondHalfGoal.half, 2);
+  assert.equal(Object.hasOwn(unknownPeriodGoal, 'half'), false);
+  assert.equal(Object.hasOwn(extraTimeGoal, 'half'), false);
 });
 
 test('zero added minutes are not exposed as a +0 stoppage label', () => {
