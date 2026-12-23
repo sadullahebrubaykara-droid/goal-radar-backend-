@@ -1,6 +1,6 @@
 'use strict';
 
-const { evaluateChronologicalEnsemble, evaluateLiveDecisionPoints } = require('./prediction-ensemble-backtest');
+const { evaluateChronologicalEnsemble, evaluateXglessShadow, evaluateLiveDecisionPoints } = require('./prediction-ensemble-backtest');
 const { calculateVakyrThreat, buildShadowComparison } = require('./vakyr-shadow');
 const { loadOpenFootballMatches } = require('./openfootball-results');
 
@@ -3065,6 +3065,7 @@ function performanceSummary(history = predictionHistory) {
     buckets,
     confidenceBands,
     chronologicalEnsemble: evaluateChronologicalEnsemble(history),
+    xglessShadow: evaluateXglessShadow(history),
     liveDecisionPoints: evaluateLiveDecisionPoints(history),
     verified90: Boolean(ninetyBand?.verified_90),
     confidencePolicy: {
