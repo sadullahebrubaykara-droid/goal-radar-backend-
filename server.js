@@ -649,7 +649,10 @@ const pick = (...values) =>
 const norm = value =>
   String(value ?? '').toLowerCase().trim().replace(/[\s-]+/g, '_');
 const squash = value =>
-  String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  String(value ?? '').toLowerCase().normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/ı/g, 'i')
+    .replace(/[^a-z0-9]/g, '');
 const enc = encodeURIComponent;
 
 function unwrap(data) {
@@ -1392,15 +1395,20 @@ const STAT_NAMES = {
   shots: ['totalshots', 'shotstotal', 'shots', 'totalshot'],
   shotsOnTarget: ['shotsontarget', 'shotsongoal', 'ontarget'],
   possession: ['possession', 'ballpossession', 'possessionpercentage'],
-  corners: ['corners', 'cornerkicks', 'totalcorners'],
+  corners: ['corners', 'cornerkicks', 'totalcorners', 'kosevuruslari', 'kosevurus'],
+
   attacks: ['attacks', 'totalattacks'],
   dangerousAttacks: ['dangerousattacks', 'dangerousattack'],
   yellowCards: ['yellowcards', 'yellowcard'],
   redCards: ['redcards', 'redcard'],
-  fouls: ['fouls', 'totalfouls'],
+  fouls: ['fouls', 'totalfouls', 'fauller', 'islenenfauller'],
+
   saves: ['saves', 'goalkeepersaves', 'keepersaves'],
   xg: ['expectedgoals', 'expectedgoalsxg', 'xg'],
-  bigChances: ['bigchances', 'bigchance']
+  bigChances: ['bigchances', 'bigchance', 'buyuksanslar'],
+  // Missed big chances are a separate descriptive counter, never added to
+  // created big chances or used as an extra base-model weight.
+  bigChancesMissed: ['bigchancemissedtitle', 'bigchancesmissed', 'missedbigchances']
 };
 
 const HALF_KEYS = {
@@ -1511,10 +1519,10 @@ function extractStats(node, out, side = '', depth = 0, match = null) {
   // (or put the type name inside an object). Inspect every candidate so an
   // unrecognized first field cannot hide a valid statistic name.
   const typeLabels = node.type && typeof node.type === 'object'
-    ? [node.type.key, node.type.name, node.type.label, node.type.type]
+    ? [node.type.key, node.type.name, node.type.label, node.type.type, node.type.title]
     : [node.type];
   const labels = [
-    node.key, node.stat_name, ...typeLabels, node.name, node.label,
+    node.key, node.stat_name, ...typeLabels, node.name, node.label, node.title,
     node.statistic, node.description
   ].filter(value => value != null).map(squash);
 
@@ -1658,6 +1666,7 @@ function halfStats(sources, half, match = null) {
     yellowCards: null, yellowCardsHome: null, yellowCardsAway: null,
     redCards: null, redCardsHome: null, redCardsAway: null,
     bigChances: null, bigChancesHome: null, bigChancesAway: null,
+    bigChancesMissed: null, bigChancesMissedHome: null, bigChancesMissedAway: null,
     saves: null, savesHome: null, savesAway: null,
     fouls: null, foulsHome: null, foulsAway: null
   };
@@ -1677,7 +1686,7 @@ function halfStats(sources, half, match = null) {
     for (const stat of [
       'shots', 'shotsOnTarget', 'xg', 'dangerousAttacks', 'attacks',
       'possession', 'corners', 'yellowCards', 'redCards', 'bigChances',
-      'saves', 'fouls'
+      'bigChancesMissed', 'saves', 'fouls'
     ]) {
       const home = found[stat + 'Home'];
       const away = found[stat + 'Away'];
@@ -1715,6 +1724,7 @@ function marketStatsForHalf(sources, match, half) {
       'yellowCards', 'yellowCardsHome', 'yellowCardsAway',
       'redCards', 'redCardsHome', 'redCardsAway',
       'bigChances', 'bigChancesHome', 'bigChancesAway',
+      'bigChancesMissed', 'bigChancesMissedHome', 'bigChancesMissedAway',
       'saves', 'savesHome', 'savesAway',
       'fouls', 'foulsHome', 'foulsAway']) {
       if (result[key] == null && overall[key] != null) {
@@ -1741,6 +1751,7 @@ function marketStatsForHalf(sources, match, half) {
       'yellowCards', 'yellowCardsHome', 'yellowCardsAway',
       'redCards', 'redCardsHome', 'redCardsAway',
       'bigChances', 'bigChancesHome', 'bigChancesAway',
+      'bigChancesMissed', 'bigChancesMissedHome', 'bigChancesMissedAway',
       'saves', 'savesHome', 'savesAway',
       'fouls', 'foulsHome', 'foulsAway']) {
         if (result[key] == null &&
@@ -4452,7 +4463,7 @@ function extractProviderStatsTimestamp(source) {
   ];
   const genericKeys = [
     'updated_at', 'updatedAt', 'last_updated', 'lastUpdated',
-    'timestamp', 'generated_at', 'generatedAt'
+    'timestamp', 'generated_at', 'generatedAt', 'fetched_at', 'fetchedAt'
   ];
   for (const keys of [explicitKeys, genericKeys]) {
     for (const container of containers) {
@@ -4460,6 +4471,23 @@ function extractProviderStatsTimestamp(source) {
         if (!Object.prototype.hasOwnProperty.call(container, key)) continue;
         return parseStatsTimestamp(container[key]);
       }
+    }
+  }
+  return undefined;
+}
+
+function extractProviderStatsAgeMs(source) {
+  if (!source || typeof source !== 'object') return undefined;
+  const containers = [
+    source.stats_metadata, source.meta, source.metadata,
+    source.data?.stats_metadata, source.data?.meta, source.data?.metadata,
+    source.data, source
+  ].filter(value => value && typeof value === 'object' && !Array.isArray(value));
+  for (const container of containers) {
+    for (const key of ['age_seconds', 'ageSeconds']) {
+      if (!Object.prototype.hasOwnProperty.call(container, key)) continue;
+      const seconds = Number(container[key]);
+      return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : NaN;
     }
   }
   return undefined;
@@ -4508,7 +4536,11 @@ function orderPrimaryStatsSourcesByFreshness(sources) {
 
 function freshStatsSources(sources, currentTime = Date.now()) {
   return sources.filter(source => {
-    if (!source || source.statsStale === true || source.stale === true) return false;
+    if (!source || source.statsStale === true || source.stale === true ||
+        source.data?.stale === true || source.meta?.stale === true ||
+        source.metadata?.stale === true || source.stats_metadata?.stale === true) {
+      return false;
+    }
 
     // Cached payloads carry an explicit age even when the provider omits its
     // own update timestamp. Never treat that known age as fresh indefinitely.
@@ -4517,6 +4549,14 @@ function freshStatsSources(sources, currentTime = Date.now()) {
       if (!Number.isFinite(ageMs) || ageMs < 0 || ageMs > 5 * 60 * 1000) {
         return false;
       }
+    }
+
+    // PitchAPI live snapshots publish age_seconds alongside fetched_at/stale.
+    // Respect that provider freshness metadata instead of treating old data as current.
+    const providerAgeMs = extractProviderStatsAgeMs(source);
+    if (providerAgeMs !== undefined &&
+        (!Number.isFinite(providerAgeMs) || providerAgeMs > 5 * 60 * 1000)) {
+      return false;
     }
 
     const timestamp = source.providerUpdatedAt != null

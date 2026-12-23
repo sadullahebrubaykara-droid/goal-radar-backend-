@@ -225,6 +225,53 @@ test('PitchAPI big chances are parsed as optional context without entering the s
 });
 
 
+test('PitchAPI documented live statistic labels and Turkish aliases are normalized without inventing dangerous attacks', () => {
+  const payload = {
+    fetched_at: new Date().toISOString(),
+    age_seconds: 4,
+    stale: false,
+    stats: [
+      { key: 'corners', title: 'Köşe Vuruşları', home: '3', away: '1' },
+      { key: 'big_chance', title: 'Büyük şanslar', home: '1', away: '0' },
+      { key: 'big_chance_missed_title', title: 'Kaçırılan büyük fırsatlar', home: '2', away: '1' },
+      { key: 'fauller', title: 'İşlenen fauller', home: '7', away: '9' }
+    ]
+  };
+  const stats = summarizeMatchStats([payload], match);
+  assert.equal(stats.corners, 4);
+  assert.equal(stats.bigChances, 1);
+  assert.equal(stats.bigChancesMissed, 3);
+  assert.equal(stats.fouls, 16);
+  assert.equal(stats.dangerousAttacks, undefined);
+  assert.equal(freshStatsSources([payload]).length, 1);
+});
+
+test('PitchAPI age_seconds and fetched_at freshness metadata are enforced', () => {
+  const fresh = {
+    fetched_at: new Date().toISOString(),
+    age_seconds: 4,
+    stale: false,
+    stats: [{ type: 'Expected Goals', home: 1.1, away: 0.5 }]
+  };
+  assert.equal(freshStatsSources([fresh]).length, 1);
+  assert.equal(freshStatsSources([{ ...fresh, age_seconds: 301 }]).length, 0);
+  assert.equal(freshStatsSources([{ ...fresh, stale: true }]).length, 0);
+  assert.equal(freshStatsSources([{ ...fresh, age_seconds: -1 }]).length, 0);
+});
+
+test('PitchAPI can meet the existing 75 percent coverage gate without unavailable dangerous attacks', () => {
+  const payload = {
+    stats: [
+      { type: 'Expected Goals', home: 1.2, away: 0.6 },
+      { type: 'Shots on Target', home: 5, away: 3 },
+      { type: 'Total Shots', home: 11, away: 8 }
+    ]
+  };
+  const stats = summarizeMatchStats([payload], match);
+  assert.equal(stats.dangerousAttacks, undefined);
+  assert.equal(hasSufficientPitchStats(payload, match, 1), true);
+});
+
 test('GOAL API nested statistics envelope with values.home/away is normalized', () => {
   const payload = {
     success: true,
