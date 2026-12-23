@@ -139,7 +139,7 @@ function backupProviderKey(label) {
   return null;
 }
 
-const providerStatus = { goal: 'not_checked', sportapi: 'not_checked', bigballsdata: 'not_checked', pitchStats: 'not_checked', pitchStatsOk: 0, pitchLiveStatsOk: 0, pitchStatsErrors: 0, pitchStatsEmpty: 0, goalStats: 'not_checked', sportapiStats: 'not_checked', pitchFixtures: { status: 'not_checked', lastAttemptAt: null, successfulDates: 0, emptyDates: 0, matchCount: 0, error: null }, snapshotWrites: 0, snapshotWriteErrors: 0 };
+const providerStatus = { goal: 'not_checked', sportapi: 'not_checked', bigballsdata: 'not_checked', pitchStats: 'not_checked', pitchStatsOk: 0, pitchLiveStatsOk: 0, pitchStatsErrors: 0, pitchStatsEmpty: 0, goalStats: 'not_checked', sportapiStats: 'not_checked', pitchFixtures: { status: 'not_checked', lastAttemptAt: null, successfulDates: 0, emptyDates: 0, matchCount: 0, error: null }, pitchFixtureMatching: { checks: 0, lastChecks: [] }, snapshotWrites: 0, snapshotWriteErrors: 0 };
 
 const state = {
   fixtureAt: null,
@@ -5098,31 +5098,81 @@ function sameFixtureTeams(a, b) {
   return ah === bh && aa === ba;
 }
 
-function findBackupFixtureMatch(candidates, normalized, currentTime = Date.now()) {
+function diagnoseBackupFixtureMatch(candidates, normalized, currentTime = Date.now()) {
   const start = startOf(normalized);
   const incomingCountry = teamMatchKey(normalized.country || '');
   const incomingLeague = teamMatchKey(normalized.league || '');
   const incomingSeason = String(normalized.season || '').trim().toLowerCase();
-  const eligible = candidates.filter(candidate => {
-    if (!sameFixtureTeams(candidate, normalized)) return false;
+  const reasons = {
+    teamMismatch: 0,
+    missingKickoff: 0,
+    kickoffOutOfRange: 0,
+    countryConflict: 0,
+    leagueConflict: 0,
+    seasonConflict: 0
+  };
+  const eligible = [];
+
+  for (const candidate of candidates) {
+    if (!sameFixtureTeams(candidate, normalized)) {
+      reasons.teamMismatch += 1;
+      continue;
+    }
     const oldStart = startOf(candidate);
     // Cross-provider identity requires known kickoff times. Team names alone
     // are insufficient: the same clubs can meet more than once.
-    if (start == null || oldStart == null ||
-        Math.abs(start - oldStart) > 6 * 60 * 60 * 1000) return false;
+    if (start == null || oldStart == null) {
+      reasons.missingKickoff += 1;
+      continue;
+    }
+    if (Math.abs(start - oldStart) > 6 * 60 * 60 * 1000) {
+      reasons.kickoffOutOfRange += 1;
+      continue;
+    }
 
     // When both providers expose competition context, contradictions are a
     // hard mismatch. Missing metadata is tolerated; conflicting metadata is not.
     const oldCountry = teamMatchKey(candidate.country || '');
-    if (incomingCountry && oldCountry && incomingCountry !== oldCountry) return false;
+    if (incomingCountry && oldCountry && incomingCountry !== oldCountry) {
+      reasons.countryConflict += 1;
+      continue;
+    }
     const oldLeague = teamMatchKey(candidate.league || '');
-    if (incomingLeague && oldLeague && incomingLeague !== oldLeague) return false;
+    if (incomingLeague && oldLeague && incomingLeague !== oldLeague) {
+      reasons.leagueConflict += 1;
+      continue;
+    }
     const oldSeason = String(candidate.season || '').trim().toLowerCase();
-    if (incomingSeason && oldSeason && incomingSeason !== oldSeason) return false;
-    return true;
-  });
+    if (incomingSeason && oldSeason && incomingSeason !== oldSeason) {
+      reasons.seasonConflict += 1;
+      continue;
+    }
+    eligible.push(candidate);
+  }
 
-  return eligible.length === 1 ? eligible[0] : null;
+  return { eligible, reasons, candidateCount: candidates.length };
+}
+
+function findBackupFixtureMatch(candidates, normalized, currentTime = Date.now()) {
+  const diagnostic = diagnoseBackupFixtureMatch(candidates, normalized, currentTime);
+  if (normalized?.provider === 'pitchapi') {
+    const checks = providerStatus.pitchFixtureMatching;
+    checks.checks += 1;
+    checks.lastChecks.push({
+      at: new Date(currentTime).toISOString(),
+      home: normalized.home || '',
+      away: normalized.away || '',
+      kickoff: normalized.kickoff || null,
+      candidateCount: diagnostic.candidateCount,
+      eligibleCount: diagnostic.eligible.length,
+      result: diagnostic.eligible.length === 1
+        ? 'matched'
+        : diagnostic.eligible.length > 1 ? 'ambiguous' : 'unmatched',
+      ...diagnostic.reasons
+    });
+    if (checks.lastChecks.length > 12) checks.lastChecks.shift();
+  }
+  return diagnostic.eligible.length === 1 ? diagnostic.eligible[0] : null;
 }
 
 function completedFixtureCandidates(results = [...completed.values()]) {
@@ -6079,6 +6129,7 @@ app.get('/health', (req, res) => {
     ),
     pitchapi_configured: Boolean(API_KEY),
     pitchapi_fixtures: providerStatus.pitchFixtures,
+    pitchapi_fixture_matching: providerStatus.pitchFixtureMatching,
     pitchapi_requests_today: pitchApiCallsToday,
     pitchapi_sse_active_streams: pitchLiveStreams.size,
     pitchapi_sse_connected_streams: [...pitchLiveStreams.values()].filter(stream => stream.connected).length,
@@ -7388,6 +7439,7 @@ module.exports = {
   hasRecognizedPitchStats,
   hasSufficientPitchStats,
   verifiedPitchApiMatchId,
+  diagnoseBackupFixtureMatch,
   analysisForMatch,
   createStatsOnlyAnalysis,
   isCurrentPredictionNotification,
