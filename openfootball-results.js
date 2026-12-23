@@ -2,8 +2,9 @@
 
 const BASE_URL = 'https://raw.githubusercontent.com/openfootball/football.json/master';
 const ALLOWED_LEAGUES = new Set(['tr.1']);
-const SEASON_PATTERN = /^20\d{2}-\d{2}$/;
+const SEASON_PATTERN = /^20(\d{2})-(\d{2})$/;
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const MAX_CACHE_ENTRIES = 12;
 const cache = new Map();
 
 function cleanText(value) {
@@ -16,7 +17,8 @@ function normalizeTeam(value) {
 
 function validScore(value) {
   return Array.isArray(value) && value.length === 2 &&
-    value.every(item => Number.isSafeInteger(Number(item)) && Number(item) >= 0);
+    value.every(item => item !== null && item !== undefined && String(item).trim() !== '' &&
+      Number.isSafeInteger(Number(item)) && Number(item) >= 0);
 }
 
 function normalizeOpenFootballPayload(payload, league, season) {
@@ -64,7 +66,11 @@ async function loadOpenFootballMatches({ league = 'tr.1', season = '2025-26', fe
     error.statusCode = 400;
     throw error;
   }
-  if (!SEASON_PATTERN.test(season)) {
+  const seasonMatch = season.match(SEASON_PATTERN);
+  const seasonStart = seasonMatch ? 2000 + Number(seasonMatch[1]) : null;
+  const seasonEnd = seasonMatch ? Number(seasonMatch[2]) : null;
+  if (!seasonMatch || seasonEnd !== (seasonStart + 1) % 100 ||
+      seasonStart < 2000 || seasonStart > new Date(now).getUTCFullYear() + 1) {
     const error = new Error('Sezon YYYY-YY biçiminde olmalı.');
     error.statusCode = 400;
     throw error;
@@ -84,6 +90,10 @@ async function loadOpenFootballMatches({ league = 'tr.1', season = '2025-26', fe
   const payload = await response.json();
   const matches = normalizeOpenFootballPayload(payload, league, season);
   const fetchedAt = new Date(now).toISOString();
+  if (cache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey) cache.delete(oldestKey);
+  }
   cache.set(key, { at: now, fetchedAt, matches });
   return { matches, cached: false, fetchedAt };
 }
