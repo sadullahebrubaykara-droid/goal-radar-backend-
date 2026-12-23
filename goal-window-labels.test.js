@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { labelFutureGoalWindow, buildGoalWindowShadowReport } = require('./goal-window-labels');
+const { labelFutureGoalWindow, labelFromScoreSnapshots, buildGoalWindowShadowReport } = require('./goal-window-labels');
 
 const snapshot = { half: 2, minute: 70, addedMinute: 0 };
 
@@ -133,6 +133,90 @@ test('counts an observed goal on a partial timeline but never infers a negative'
   assert.equal(report.goalWithinWindow, 1);
   assert.equal(report.noGoalWithinWindow, 0);
   assert.equal(report.excluded.event_timeline_not_verified_complete, 1);
+});
+
+test('uses unchanged later live score snapshots to verify a no-goal five-minute window', () => {
+  const start = {
+    id: 'score-start', matchId: 'score-match', half: 2, minute: 70,
+    addedMinute: 0, score: '1-0', createdAt: '2026-01-01T12:00:00.000Z'
+  };
+  const followup = {
+    id: 'score-followup', matchId: 'score-match', half: 2, minute: 75,
+    addedMinute: 0, score: '1-0', createdAt: '2026-01-01T12:05:00.000Z'
+  };
+  const label = labelFromScoreSnapshots(start, [start, followup], 5);
+  assert.equal(label.eligible, true);
+  assert.equal(label.outcome, false);
+  assert.equal(label.source, 'observed_score_snapshots');
+});
+
+test('uses a score increase observed inside the horizon as a positive label', () => {
+  const start = {
+    id: 'score-start', matchId: 'score-match', half: 2, minute: 70,
+    score: '0-0', createdAt: '2026-01-01T12:00:00.000Z'
+  };
+  const followup = {
+    id: 'score-followup', matchId: 'score-match', half: 2, minute: 74,
+    score: '0-1', createdAt: '2026-01-01T12:04:00.000Z'
+  };
+  const label = labelFromScoreSnapshots(start, [start, followup], 5);
+  assert.equal(label.eligible, true);
+  assert.equal(label.outcome, true);
+});
+
+test('does not infer a five-minute goal when score first changes after the horizon', () => {
+  const start = {
+    id: 'score-start', matchId: 'score-match', half: 2, minute: 70,
+    score: '0-0', createdAt: '2026-01-01T12:00:00.000Z'
+  };
+  const followup = {
+    id: 'score-followup', matchId: 'score-match', half: 2, minute: 76,
+    score: '1-0', createdAt: '2026-01-01T12:06:00.000Z'
+  };
+  const label = labelFromScoreSnapshots(start, [start, followup], 5);
+  assert.equal(label.eligible, false);
+  assert.equal(label.reason, 'score_change_after_horizon_ambiguous');
+});
+
+test('rejects conflicting same-minute score snapshots and score corrections', () => {
+  const start = {
+    id: 'score-start', matchId: 'score-match', half: 2, minute: 70,
+    score: '0-0', createdAt: '2026-01-01T12:00:00.000Z'
+  };
+  const first = {
+    id: 'score-a', matchId: 'score-match', half: 2, minute: 75,
+    score: '0-0', createdAt: '2026-01-01T12:05:00.000Z'
+  };
+  const conflict = {
+    id: 'score-b', matchId: 'score-match', half: 2, minute: 75,
+    score: '1-0', createdAt: '2026-01-01T12:05:01.000Z'
+  };
+  assert.equal(
+    labelFromScoreSnapshots(start, [start, first, conflict], 5).reason,
+    'conflicting_score_snapshots'
+  );
+  const correction = { ...conflict, id: 'score-correction', minute: 74, score: '0-0' };
+  assert.equal(
+    labelFromScoreSnapshots({ ...start, score: '1-0' }, [start, correction], 5).reason,
+    'score_correction_ambiguous'
+  );
+});
+
+test('retrospective report uses live score snapshots when event completeness is unknown', () => {
+  const start = {
+    id: 'score-report-start', matchId: 'score-report', predictionType: 'second_half_total',
+    half: 2, minute: 70, score: '0-0', createdAt: '2026-01-01T12:00:00.000Z'
+  };
+  const followup = {
+    id: 'score-report-followup', matchId: 'score-report', predictionType: 'second_half_total',
+    half: 2, minute: 75, score: '0-0', createdAt: '2026-01-01T12:05:00.000Z'
+  };
+  const report = buildGoalWindowShadowReport([start, followup], [
+    { matchId: 'score-report', events: [], eventsComplete: false }
+  ]);
+  assert.equal(report.eligibleSnapshots, 1);
+  assert.equal(report.noGoalWithinWindow, 1);
+  assert.equal(report.excluded.event_timeline_not_verified_complete || 0, 0);
 });
 
 test('rejects invalid snapshot clocks and invalid horizons', () => {
