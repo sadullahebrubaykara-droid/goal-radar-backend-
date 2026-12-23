@@ -112,7 +112,11 @@ function buildGoalWindowShadowReport(observations, results, horizonMinutes = 5) 
       xg_missing: { eligible: 0, goalWithinWindow: 0, noGoalWithinWindow: 0, scoredSnapshots: 0, brierScoreSum: 0, brierScore: null, meanForecastProbability: null }
     },
     probabilityScoring: {
+      eligibleSnapshots: 0,
       scoredSnapshots: 0,
+      missingForecastSnapshots: 0,
+      mismatchedHorizonSnapshots: 0,
+      invalidForecastSnapshots: 0,
       brierScoreSum: 0,
       brierScore: null,
       meanForecastProbability: null
@@ -180,11 +184,20 @@ function buildGoalWindowShadowReport(observations, results, horizonMinutes = 5) 
     // The regular liveModelProbability predicts the remaining half/market,
     // not this short goal window, so it must never be reused here.
     const windowForecast = row?.goalWindowForecast;
-    const probability = windowForecast &&
-      Number(windowForecast.horizonMinutes) === Number(horizonMinutes)
-      ? finiteNonNegative(windowForecast.probability)
-      : null;
-    if (probability != null && probability <= 100) {
+    report.probabilityScoring.eligibleSnapshots += 1;
+    let probability = null;
+    if (!windowForecast || typeof windowForecast !== 'object') {
+      report.probabilityScoring.missingForecastSnapshots += 1;
+    } else if (Number(windowForecast.horizonMinutes) !== Number(horizonMinutes)) {
+      report.probabilityScoring.mismatchedHorizonSnapshots += 1;
+    } else {
+      probability = finiteNonNegative(windowForecast.probability);
+      if (probability == null || probability > 100) {
+        report.probabilityScoring.invalidForecastSnapshots += 1;
+        probability = null;
+      }
+    }
+    if (probability != null) {
       const forecast = probability / 100;
       const actual = label.outcome ? 1 : 0;
       const brier = (forecast - actual) ** 2;
