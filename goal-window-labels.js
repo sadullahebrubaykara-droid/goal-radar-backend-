@@ -96,7 +96,7 @@ function labelFutureGoalWindow(snapshot, events, horizonMinutes = 5) {
 }
 
 function parseScore(value) {
-  const match = String(value ?? '').trim().match(/^(\\d+)\\s*[-:]\\s*(\\d+)$/);
+  const match = String(value ?? '').trim().match(/^(\d+)\s*[-:]\s*(\d+)$/);
   if (!match) return null;
   return [Number(match[1]), Number(match[2])];
 }
