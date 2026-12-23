@@ -6582,6 +6582,18 @@ app.get('/health', (req, res) => {
     const ageMs = Number.isFinite(updatedAtMs)
       ? Math.max(0, Date.now() - updatedAtMs)
       : null;
+    const marketType = analysis?.currentHalf === 1
+      ? 'first_half_total'
+      : analysis?.currentHalf === 2
+        ? 'second_half_total'
+        : 'remaining_match';
+    const market = analysis?.currentHalf === 1
+      ? analysis?.firstHalf?.total
+      : analysis?.currentHalf === 2
+        ? analysis?.secondHalf?.total
+        : analysis?.remainingMatch;
+    const anyUsableMarket = hasUsableMarkets(analysis);
+    const selectedMarketUsable = market?.available === true;
     let blocker = 'market_unavailable_other';
     if (!analysis) blocker = 'analysis_missing';
     else if (match.backupOnly === true) blocker = 'backup_only_clock_unverified';
@@ -6590,12 +6602,7 @@ app.get('/health', (req, res) => {
     else if (metricValue('xg') == null) blocker = 'xg_missing';
     else if (coverage < 75) blocker = 'weighted_coverage_below_75';
     else if (analysis.currentHalf === 2 && analysis.predictionDiagnostics?.halftimeStatsAvailable !== true) blocker = 'second_half_baseline_or_stats_missing';
-    else if (hasUsableMarkets(analysis)) blocker = 'usable_market';
-    const market = analysis?.currentHalf === 1
-      ? analysis?.firstHalf?.total
-      : analysis?.currentHalf === 2
-        ? analysis?.secondHalf?.total
-        : analysis?.remainingMatch;
+    else if (selectedMarketUsable) blocker = 'usable_market';
     return {
       id: match.id,
       home: match.home,
@@ -6616,7 +6623,10 @@ app.get('/health', (req, res) => {
       xgPresent: metricValue('xg') != null,
       halftimeBaselineAvailable: analysis?.predictionDiagnostics?.halftimeBaselineAvailable === true,
       halftimeStatsAvailable: analysis?.predictionDiagnostics?.halftimeStatsAvailable === true,
-      usableMarket: hasUsableMarkets(analysis),
+      marketType,
+      anyUsableMarket,
+      usableMarket: selectedMarketUsable,
+      xgValue: metricValue('xg'),
       blocker,
       marketUnavailableReason: market?.reason || null
     };
