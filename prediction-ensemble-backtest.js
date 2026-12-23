@@ -1102,6 +1102,10 @@ function evaluateGoalWindowShadow(observations, results, options = {}) {
     const noXgMetrics = scoreProbabilities(
       testRows.map(item => noXgModel.predict(item.vector)), testLabels
     );
+    const trainingPositiveRate = labels.reduce((sum, value) => sum + value, 0) / labels.length;
+    const baseRateBaseline = scoreProbabilities(
+      testRows.map(() => trainingPositiveRate), testLabels
+    );
     const xgRows = testRows.filter(item =>
       metricFor(item.row.modelFeatures?.metrics || {}, 'xg', 'total') != null
     );
@@ -1113,6 +1117,12 @@ function evaluateGoalWindowShadow(observations, results, options = {}) {
       available: Boolean(fullMetrics && noXgMetrics),
       fullFeatureModel: fullMetrics,
       xglessModel: noXgMetrics,
+      trainingPositiveRate: Math.round(trainingPositiveRate * 1000) / 1000,
+      testPositiveRate: Math.round(testLabels.reduce((sum, value) => sum + value, 0) / testLabels.length * 1000) / 1000,
+      baseRateBaseline,
+      brierDeltaVsBaseRate: fullMetrics && baseRateBaseline
+        ? Math.round((fullMetrics.brier - baseRateBaseline.brier) * 10000) / 10000
+        : null,
       xgPresentTestSnapshots: xgRows.length,
       xgMissingTestSnapshots: missingXgRows.length,
       xgPresentMatches: new Set(xgRows.map(item => item.matchId)).size,
