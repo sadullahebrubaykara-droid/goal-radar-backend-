@@ -3651,7 +3651,14 @@ function finishMatch(m) {
     // result without changing its verified score or rewriting resolved labels.
     if (canonical && m.eventsFetch) {
       const incomingEvents = normalizeMatchEvents(m.events, m);
-      if (incomingEvents.length > (Array.isArray(canonical.events) ? canonical.events.length : 0)) {
+      const existingEvents = Array.isArray(canonical.events) ? canonical.events : [];
+      if (m.eventsFetch.status === 'ok_with_events' &&
+          incomingEvents.length >= existingEvents.length &&
+          incomingEvents.length > 0 &&
+          JSON.stringify(incomingEvents) !== JSON.stringify(existingEvents)) {
+        // The provider endpoint returns the current event list, not a delta.
+        // Accept same-length corrections/additions but never replace richer
+        // stored timelines with an empty or shorter response.
         canonical.events = incomingEvents;
       }
       canonical.eventsFetch = { ...m.eventsFetch };
