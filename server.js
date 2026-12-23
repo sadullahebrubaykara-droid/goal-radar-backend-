@@ -6776,7 +6776,7 @@ app.get('/health', (req, res) => {
 });
 
 
-app.get('/health/pitchapi', (req, res) => {
+app.get('/health/pitchapi', requireAdmin, (req, res) => {
   const liveList = [...matches.values()].filter(isLive);
   const rows = liveList
     .filter(match => match.provider === 'pitchapi' || match.providerMatchIds?.pitchapi)
