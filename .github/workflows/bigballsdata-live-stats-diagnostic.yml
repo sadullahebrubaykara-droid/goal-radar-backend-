@@ -1,0 +1,38 @@
+name: BigBallsData Live Stats Diagnostic
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check required secret
+        env:
+          ADMIN_KEY: ${{ secrets.ADMIN_KEY }}
+        run: |
+          if [ -z "$ADMIN_KEY" ]; then
+            echo "::error::Repository secret ADMIN_KEY is missing."
+            exit 1
+          fi
+
+      - name: Query deployed read-only diagnostic
+        env:
+          ADMIN_KEY: ${{ secrets.ADMIN_KEY }}
+        run: |
+          set -euo pipefail
+          curl --fail-with-body --silent --show-error \
+            --max-time 90 \
+            -H "x-api-key: ${ADMIN_KEY}" \
+            "https://goal-radar-backend.onrender.com/admin/providers/bigballsdata/live-stats" \
+            -o diagnostic.json
+          echo "## BigBallsData live stats diagnostic" >> "$GITHUB_STEP_SUMMARY"
+          if command -v jq >/dev/null 2>&1; then
+            jq . diagnostic.json | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            cat diagnostic.json | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
