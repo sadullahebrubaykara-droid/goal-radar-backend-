@@ -182,3 +182,27 @@ test('treats an explicit zero xG metric as available rather than missing', () =>
   assert.equal(report.byXgAvailability.xg_present.eligible, 1);
   assert.equal(report.byXgAvailability.xg_missing.eligible, 0);
 });
+
+
+test('scores stored forecast probabilities with Brier score for verified outcomes', () => {
+  const report = buildGoalWindowShadowReport([
+    {
+      id: 'snap-positive-score', matchId: 'score-positive',
+      predictionType: 'second_half_total', half: 2, minute: 70,
+      probability: 80, modelFeatures: { metrics: { xg: 0.7 } }
+    },
+    {
+      id: 'snap-negative-score', matchId: 'score-negative',
+      predictionType: 'second_half_total', half: 2, minute: 70,
+      probability: 20, modelFeatures: { metrics: {} }
+    }
+  ], [
+    { matchId: 'score-positive', events: [{ type: 'Goal', half: 2, minute: 73 }] },
+    { matchId: 'score-negative', eventsComplete: true, events: [{ type: 'YellowCard', half: 2, minute: 72 }] }
+  ]);
+
+  assert.equal(report.probabilityScoring.scoredSnapshots, 2);
+  assert.equal(report.probabilityScoring.brierScore, 0.04);
+  assert.equal(report.byXgAvailability.xg_present.brierScore, 0.04);
+  assert.equal(report.byXgAvailability.xg_missing.brierScore, 0.04);
+});
