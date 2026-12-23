@@ -580,6 +580,73 @@ function evaluateChronologicalEnsemble(history, options = {}) {
     const selected = uniqueFirstRows(history, marketType)
       .map(item => ({ ...item, vector: buildFeatureVector(item.row) }))
       .filter(item => item.vector);
+    // Separately evaluate fixtures whose real provider xG was absent.
+    // This is not the masked-xG comparison above: it measures actual missing-xG
+    // coverage and never mixes xG-present fixtures into this cohort.
+    const xgMissingSelected = uniqueFirstRows(history, marketType)
+      .filter(item => metricFor(item.row.modelFeatures?.metrics || {}, 'xg', 'total') == null)
+      .map(item => ({ ...item, vector: buildFeatureVector(item.row) }))
+      .filter(item => item.vector);
+    const missingSplitAt = Math.floor(xgMissingSelected.length * 0.7);
+    const missingInitialTrain = xgMissingSelected.slice(0, missingSplitAt);
+    const missingTest = xgMissingSelected.slice(missingSplitAt);
+    const missingTestStartMs = missingTest.length
+      ? Date.parse(missingTest[0].row.createdAt) : Infinity;
+    const missingTrain = missingInitialTrain.filter(item => {
+      const resolvedAtMs = Date.parse(item.row.resolvedAt || '');
+      return Number.isFinite(resolvedAtMs) && resolvedAtMs < missingTestStartMs;
+    });
+    const missingBase = {
+      available: false,
+      sampleMatches: xgMissingSelected.length,
+      trainMatches: missingTrain.length,
+      testMatches: missingTest.length,
+      purgedTrainMatches: missingInitialTrain.length - missingTrain.length,
+      mode: 'actual_xg_missing_cohort'
+    };
+    let xgMissingCohort;
+    if (missingTrain.length < minimumTrain || missingTest.length < minimumTest) {
+      xgMissingCohort = {
+        ...missingBase,
+        reason: 'Gerçek xG eksik maçlarda kronolojik test için yeterli bağımsız maç yok.'
+      };
+    } else {
+      const missingLabels = missingTrain.map(item => item.row.outcome ? 1 : 0);
+      if (new Set(missingLabels).size < 2) {
+        xgMissingCohort = {
+          ...missingBase,
+          reason: 'xG eksik eğitim kümesinde hem gol oldu hem gol olmadı sonucu bulunmalı.'
+        };
+      } else {
+        const missingModel = fitLogisticRegression(
+          missingTrain.map(item => item.vector),
+          missingLabels,
+          { ...options, featureIndexes }
+        );
+        const missingTestLabels = missingTest.map(item => item.row.outcome ? 1 : 0);
+        const missingCandidate = scoreProbabilities(
+          missingTest.map(item => missingModel.predict(item.vector)),
+          missingTestLabels
+        );
+        const missingBaseRate = missingLabels.reduce((sum, value) => sum + value, 0) /
+          missingLabels.length;
+        const missingBaseline = scoreProbabilities(
+          missingTest.map(() => missingBaseRate),
+          missingTestLabels
+        );
+        xgMissingCohort = {
+          ...missingBase,
+          available: Boolean(missingCandidate),
+          xglessCandidate: missingCandidate,
+          trainingPositiveRateBaseline: missingBaseline,
+          brierDeltaVsBaseRate: missingCandidate && missingBaseline
+            ? Math.round((missingCandidate.brier - missingBaseline.brier) * 10000) / 10000
+            : null,
+          note: 'Yalnızca gerçek sağlayıcı xG verisi bulunmayan bağımsız maçlar; xG ve xG türevleri modele alınmaz.'
+        };
+      }
+    }
+
     const splitAt = Math.floor(selected.length * 0.7);
     const initialTrain = selected.slice(0, splitAt);
     const test = selected.slice(splitAt);
@@ -927,6 +994,7 @@ function evaluateXglessShadow(history, options = {}) {
     );
     byMarket[marketType] = {
       ...base,
+      xgMissingCohort,
       available: Boolean(candidate),
       xglessCandidate: candidate,
       xglessCandidateSameMatches: sameMatchCandidate,
