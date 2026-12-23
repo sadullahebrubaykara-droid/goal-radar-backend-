@@ -14,7 +14,10 @@ const CONTEXT_SIGNALS = [
   'ownYellowCards', 'opponentYellowCards', 'scoreDiff', 'scoreTotal',
   'elapsedRatio', 'remainingMinutes', 'historicalProbability',
   'historicalAvailable', 'historicalSampleStrength', 'momentumAdjustment',
-  'ownSavesRate', 'opponentSavesRate', 'ownFoulsRate', 'opponentFoulsRate'
+  'ownSavesRate', 'opponentSavesRate', 'ownFoulsRate', 'opponentFoulsRate',
+  'teamPressureShotsRate', 'teamPressureShotsOnTargetRate',
+  'teamPressureDangerousAttacksRate', 'teamPressureCornersRate',
+  'teamPressureXgRate', 'teamPressureBigChanceRate'
 ];
 const FEATURE_NAMES = [
   ...CORE_SIGNALS,
@@ -114,6 +117,15 @@ function buildFeatureVector(row) {
   const historicalSampleStrength = historicalSamples == null ? 0
     : Math.min(1, Math.log1p(Math.max(0, historicalSamples)) / Math.log(1001));
   const momentum = numberOrNull(model.momentumAdjustment);
+  const teamPressure = model?.shadow?.teamPressureShadow;
+  const pressureMetric = key => {
+    if (side === 'total') {
+      const homeValue = numberOrNull(teamPressure?.home?.perFiveMinutes?.[key]);
+      const awayValue = numberOrNull(teamPressure?.away?.perFiveMinutes?.[key]);
+      return homeValue == null || awayValue == null ? null : homeValue + awayValue;
+    }
+    return numberOrNull(teamPressure?.[side]?.perFiveMinutes?.[key]);
+  };
   const raw = [
     rate(pick('xg'), elapsed),
     rate(pick('shotsOnTarget'), elapsed),
@@ -138,7 +150,13 @@ function buildFeatureVector(row) {
     rate(pick('saves'), elapsed),
     rate(side === 'total' ? null : opponent('saves'), elapsed),
     rate(pick('fouls'), elapsed),
-    rate(side === 'total' ? null : opponent('fouls'), elapsed)
+    rate(side === 'total' ? null : opponent('fouls'), elapsed),
+    pressureMetric('shots'),
+    pressureMetric('shotsOnTarget'),
+    pressureMetric('dangerousAttacks'),
+    pressureMetric('corners'),
+    pressureMetric('xg'),
+    pressureMetric('bigChances')
   ];
   const values = raw.slice(0, CORE_SIGNALS.length);
   const missing = values.map(value => value == null ? 1 : 0);
@@ -827,6 +845,11 @@ function evaluateXglessShadow(history, options = {}) {
       { name: 'sut_isabet_orani', signals: ['shotAccuracy'] },
       { name: 'kurtaris', signals: ['ownSavesRate', 'opponentSavesRate'] },
       { name: 'momentum', signals: ['momentumAdjustment'] },
+      { name: 'takim_canli_baskisi', signals: [
+        'teamPressureShotsRate', 'teamPressureShotsOnTargetRate',
+        'teamPressureDangerousAttacksRate', 'teamPressureCornersRate',
+        'teamPressureXgRate', 'teamPressureBigChanceRate'
+      ] },
       { name: 'gecmis_olasilik', signals: ['historicalProbability', 'historicalAvailable', 'historicalSampleStrength'] }
     ];
     const fullFeatureModel = fitLogisticRegression(
