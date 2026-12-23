@@ -5925,6 +5925,97 @@ function requireAdmin(req, res, next) {
   next();
 }
 
+
+app.get('/admin/providers/bigballsdata/live-stats', requireAdmin, async (req, res) => {
+  if (!BBS_API_KEY) {
+    return res.status(503).json({ success: false, provider: 'bigballsdata', status: 'missing_key' });
+  }
+
+  const safeKeys = (value) => value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.keys(value).filter(key => !/token|key|secret|authorization/i.test(key)).slice(0, 80)
+    : [];
+  const safeSample = (value) => {
+    if (Array.isArray(value)) return value.slice(0, 2).map(safeSample);
+    if (!value || typeof value !== 'object') return value;
+    const out = {};
+    for (const [key, item] of Object.entries(value)) {
+      if (/token|key|secret|authorization/i.test(key)) continue;
+      if (item && typeof item === 'object') out[key] = safeSample(item);
+      else if (typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean' || item === null) out[key] = item;
+      if (Object.keys(out).length >= 50) break;
+    }
+    return out;
+  };
+
+  try {
+    const headers = { Authorization: 'Bearer ' + BBS_API_KEY, Accept: 'application/json' };
+    const response = await fetch('https://api.bigballsdata.com/v1/matches?sport=football&status=live&limit=10', {
+      headers, signal: AbortSignal.timeout(12000)
+    });
+    const body = await response.json().catch(() => null);
+    if (!response.ok || !body || body.success === false || body.error) {
+      const message = body?.message || body?.error?.message || body?.error || ('HTTP ' + response.status);
+      return res.status(response.status >= 400 && response.status < 600 ? response.status : 502)
+        .json({ success: false, provider: 'bigballsdata', status: 'live_fixtures_error', message: String(message).slice(0, 240) });
+    }
+
+    const liveRows = unwrapList(body).slice(0, 5);
+    const matchesChecked = [];
+    for (const row of liveRows) {
+      if (!row || row.id == null) continue;
+      const id = encodeURIComponent(String(row.id));
+      const probes = [];
+      for (const [name, path] of [
+        ['stored_stats', '/v1/stored/matches/' + id + '/stats'],
+        ['match_statistics', '/v1/matches/' + id + '/statistics']
+      ]) {
+        try {
+          const statResponse = await fetch('https://api.bigballsdata.com' + path, {
+            headers, signal: AbortSignal.timeout(10000)
+          });
+          const statBody = await statResponse.json().catch(() => null);
+          probes.push({
+            endpoint: name,
+            http_status: statResponse.status,
+            success: statResponse.ok && !!statBody && statBody.success !== false && !statBody.error,
+            top_level_keys: safeKeys(statBody),
+            data_keys: safeKeys(statBody?.data),
+            sample: safeSample(statBody?.data ?? statBody)
+          });
+        } catch (error) {
+          probes.push({ endpoint: name, success: false, error: String(error.message || error).slice(0, 180) });
+        }
+      }
+      matchesChecked.push({
+        id: String(row.id),
+        league: row.league ?? row.competition?.name ?? null,
+        home: row.home?.name ?? row.home_team?.name ?? row.home ?? null,
+        away: row.away?.name ?? row.away_team?.name ?? row.away ?? null,
+        status: row.status ?? null,
+        minute: row.minute ?? row.clock?.minute ?? null,
+        probes
+      });
+    }
+
+    res.json({
+      success: true,
+      provider: 'bigballsdata',
+      purpose: 'read_only_live_stats_diagnostic',
+      prediction_engine_connected: false,
+      live_fixture_count: unwrapList(body).length,
+      checked_count: matchesChecked.length,
+      matches: matchesChecked
+    });
+  } catch (error) {
+    res.status(502).json({
+      success: false,
+      provider: 'bigballsdata',
+      status: 'diagnostic_error',
+      message: String(error.message || error).slice(0, 200)
+    });
+  }
+});
+
 const app = express();
 
 app.disable('x-powered-by');
