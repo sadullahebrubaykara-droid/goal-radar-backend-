@@ -142,3 +142,27 @@ test('rejects invalid snapshot clocks and invalid horizons', () => {
   );
   assert.equal(labelFutureGoalWindow(snapshot, [], 0).reason, 'invalid_horizon');
 });
+
+
+test('retrospective report separates real xG-present and xG-missing samples', () => {
+  const report = buildGoalWindowShadowReport([
+    {
+      id: 'snap-xg-present', matchId: 'xg-present',
+      predictionType: 'second_half_total', half: 2, minute: 70,
+      modelFeatures: { metrics: { xg: 0.84 }, shadow: { shotXg: { total: 1.2 } } }
+    },
+    {
+      id: 'snap-xg-missing', matchId: 'xg-missing',
+      predictionType: 'second_half_total', half: 2, minute: 70,
+      modelFeatures: { metrics: { shots: 8 }, shadow: { shotXg: { total: 0.7 } } }
+    }
+  ], [
+    { matchId: 'xg-present', eventsComplete: true, events: [{ type: 'Goal', half: 2, minute: 73 }] },
+    { matchId: 'xg-missing', eventsComplete: true, events: [{ type: 'YellowCard', half: 2, minute: 72 }] }
+  ]);
+
+  assert.deepEqual(report.byXgAvailability, {
+    xg_present: { eligible: 1, goalWithinWindow: 1, noGoalWithinWindow: 0 },
+    xg_missing: { eligible: 1, goalWithinWindow: 0, noGoalWithinWindow: 1 }
+  });
+});
