@@ -6785,6 +6785,12 @@ app.get('/health/pitchapi', (req, res) => {
       const stream = pitchLiveStreams.get(String(match.id));
       const cache = providerId ? pitchApiStatsCache.get(String(providerId)) : null;
       const snapshot = stream?.lastSnapshot || null;
+      const metricKeysFor = data => {
+        if (!data) return [];
+        const parsed = {};
+        extractStats(data, parsed, '', 0, match);
+        return Object.keys(parsed).sort();
+      };
       return {
         home: match.home,
         away: match.away,
@@ -6797,11 +6803,13 @@ app.get('/health/pitchapi', (req, res) => {
         live_snapshot_recognized: snapshot ? hasRecognizedPitchStats(snapshot, match) : false,
         live_snapshot_sufficient: snapshot
           ? hasSufficientPitchStats(snapshot, match, currentHalf(match, true)) : false,
+        live_snapshot_metric_keys: metricKeysFor(snapshot),
         stats_cache_present: Boolean(cache),
         stats_cache_age_ms: cache ? Math.max(0, Date.now() - cache.at) : null,
         stats_cache_recognized: Boolean(cache?.recognized),
         stats_cache_sufficient: cache
-          ? hasSufficientPitchStats(cache.data, match, currentHalf(match, true)) : false
+          ? hasSufficientPitchStats(cache.data, match, currentHalf(match, true)) : false,
+        stats_cache_metric_keys: metricKeysFor(cache?.data)
       };
     });
   res.json({
