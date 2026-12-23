@@ -5926,6 +5926,8 @@ function requireAdmin(req, res, next) {
 }
 
 
+const app = express();
+
 app.get('/admin/providers/bigballsdata/live-stats', requireAdmin, async (req, res) => {
   if (!BBS_API_KEY) {
     return res.status(503).json({ success: false, provider: 'bigballsdata', status: 'missing_key' });
@@ -6016,7 +6018,7 @@ app.get('/admin/providers/bigballsdata/live-stats', requireAdmin, async (req, re
   }
 });
 
-const app = express();
+
 
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
