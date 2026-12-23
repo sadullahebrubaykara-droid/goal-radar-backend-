@@ -815,8 +815,8 @@ function evaluateXglessShadow(history, options = {}) {
     // Remove one signal family at a time, refit on training data only,
     // and measure the change on the exact same held-out matches.
     const signalFamilies = [
-      { name: 'isabetli_sut', signals: ['shotsOnTargetRate'] },
-      { name: 'toplam_sut', signals: ['shotsRate'] },
+      { name: 'isabetli_sut', signals: ['shotsOnTargetRate', 'shotAccuracy'] },
+      { name: 'toplam_sut', signals: ['shotsRate', 'shotAccuracy'] },
       { name: 'tehlikeli_atak', signals: ['dangerousAttacksRate'] },
       { name: 'atak', signals: ['attacksRate'] },
       { name: 'topa_sahip_olma', signals: ['possessionEdge'] },
@@ -829,6 +829,36 @@ function evaluateXglessShadow(history, options = {}) {
       { name: 'momentum', signals: ['momentumAdjustment'] },
       { name: 'gecmis_olasilik', signals: ['historicalProbability', 'historicalAvailable', 'historicalSampleStrength'] }
     ];
+    const fullFeatureModel = fitLogisticRegression(
+      train.map(item => item.vector),
+      labels,
+      { ...options, featureIndexes: FEATURE_NAMES.map((_, index) => index) }
+    );
+    const fullFeatureScore = scoreProbabilities(
+      test.map(item => fullFeatureModel.predict(item.vector)),
+      testLabels
+    );
+    const noXgIndexes = FEATURE_NAMES
+      .map((name, index) => ({ name, index }))
+      .filter(item => !['xgRate', 'xgRateMissing', 'xgPerShot', 'xgPerShotMissing'].includes(item.name))
+      .map(item => item.index);
+    const noXgModel = fitLogisticRegression(
+      train.map(item => item.vector),
+      labels,
+      { ...options, featureIndexes: noXgIndexes }
+    );
+    const noXgScoreOnSameMatches = scoreProbabilities(
+      test.map(item => noXgModel.predict(item.vector)),
+      testLabels
+    );
+    const xgContribution = fullFeatureScore && noXgScoreOnSameMatches ? {
+      fullFeatureModel: fullFeatureScore,
+      withoutXgSameMatches: noXgScoreOnSameMatches,
+      brierDeltaWhenXgRemoved: Math.round((noXgScoreOnSameMatches.brier - fullFeatureScore.brier) * 10000) / 10000,
+      logLossDeltaWhenXgRemoved: Math.round((noXgScoreOnSameMatches.logLoss - fullFeatureScore.logLoss) * 10000) / 10000,
+      accuracyDeltaWhenXgRemoved: Math.round((noXgScoreOnSameMatches.accuracy - fullFeatureScore.accuracy) * 10) / 10
+    } : null;
+
     const ablationImpact = signalFamilies.map(family => {
       const removed = new Set(family.signals);
       const retainedIndexes = FEATURE_NAMES
@@ -875,6 +905,7 @@ function evaluateXglessShadow(history, options = {}) {
       xglessCandidate: candidate,
       xglessCandidateSameMatches: sameMatchCandidate,
       signalAblationImpact: ablationImpact,
+      xgContribution,
       currentModelSameMatches: currentModel,
       comparisonMatches: liveRows.length,
       brierDeltaVsCurrent: sameMatchCandidate && currentModel
