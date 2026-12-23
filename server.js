@@ -4536,7 +4536,11 @@ function orderPrimaryStatsSourcesByFreshness(sources) {
 
 function freshStatsSources(sources, currentTime = Date.now()) {
   return sources.filter(source => {
-    if (!source || source.statsStale === true || source.stale === true) return false;
+    if (!source || source.statsStale === true || source.stale === true ||
+        source.data?.stale === true || source.meta?.stale === true ||
+        source.metadata?.stale === true || source.stats_metadata?.stale === true) {
+      return false;
+    }
 
     // Cached payloads carry an explicit age even when the provider omits its
     // own update timestamp. Never treat that known age as fresh indefinitely.
