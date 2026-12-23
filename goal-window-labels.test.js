@@ -92,8 +92,8 @@ test('retrospective report uses only completed results with explicit event clock
     { id: 'snap-c', matchId: 'match-b', predictionType: 'second_half_total', half: 2, minute: 70, addedMinute: 0 },
     { id: 'snap-d', matchId: 'match-c', predictionType: 'remaining_match', half: 3, minute: 70, addedMinute: 0 }
   ], [
-    { matchId: 'match-a', events: [{ type: 'Goal', half: 2, minute: 74, addedMinute: 0 }] },
-    { matchId: 'match-b', events: [{ type: 'Goal', minute: 72 }] }
+    { matchId: 'match-a', eventsComplete: true, events: [{ type: 'Goal', half: 2, minute: 74, addedMinute: 0 }] },
+    { matchId: 'match-b', eventsComplete: true, events: [{ type: 'Goal', minute: 72 }] }
   ]);
 
   assert.equal(report.mode, 'retrospective_events_only_shadow');
@@ -104,6 +104,20 @@ test('retrospective report uses only completed results with explicit event clock
   assert.equal(report.distinctMatches, 1);
   assert.equal(report.excluded.goal_event_clock_or_half_ambiguous, 1);
   assert.equal(report.byMarket.second_half_total.eligible, 2);
+});
+
+
+test('does not label a no-goal outcome from an unverified or empty event timeline', () => {
+  const report = buildGoalWindowShadowReport([
+    { id: 'snap-empty', matchId: 'empty', predictionType: 'second_half_total', half: 2, minute: 70 },
+    { id: 'snap-partial', matchId: 'partial', predictionType: 'second_half_total', half: 2, minute: 70 }
+  ], [
+    { matchId: 'empty', events: [] },
+    { matchId: 'partial', events: [{ type: 'YellowCard', half: 2, minute: 72 }] }
+  ]);
+  assert.equal(report.eligibleSnapshots, 0);
+  assert.equal(report.noGoalWithinWindow, 0);
+  assert.equal(report.excluded.event_timeline_not_verified_complete, 2);
 });
 
 test('rejects invalid snapshot clocks and invalid horizons', () => {
