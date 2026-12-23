@@ -114,13 +114,11 @@ function labelFromScoreSnapshots(snapshot, observations, horizonMinutes = 5) {
     return { eligible: false, reason: 'score_snapshot_context_missing', outcome: null };
   }
 
-  const candidates = observations
+  const rawCandidates = observations
     .filter(row => String(row?.matchId ?? '') === String(snapshot.matchId ?? '') &&
-      row !== snapshot &&
       normalizeHalf(row?.half) === half &&
       Date.parse(row?.createdAt || '') > startAt)
     .map(row => ({
-      row,
       at: Date.parse(row.createdAt),
       clock: clockValue(row.minute, row.addedMinute),
       score: parseScore(row.score)
@@ -129,12 +127,25 @@ function labelFromScoreSnapshots(snapshot, observations, horizonMinutes = 5) {
     .filter(item => item.clock > start)
     .sort((a, b) => a.clock - b.clock || a.at - b.at);
 
-  if (!candidates.length) {
+  if (!rawCandidates.length) {
     return { eligible: false, reason: 'score_followup_missing', outcome: null };
   }
 
+  // Several market snapshots may be recorded for one fixture at the same
+  // match clock. Conflicting scores at that clock make the label ambiguous.
+  const byClock = new Map();
+  for (const item of rawCandidates) {
+    const key = String(item.clock);
+    const existing = byClock.get(key);
+    if (existing && (existing.score[0] !== item.score[0] ||
+        existing.score[1] !== item.score[1])) {
+      return { eligible: false, reason: 'conflicting_score_snapshots', outcome: null };
+    }
+    if (!existing) byClock.set(key, item);
+  }
+  const candidates = [...byClock.values()].sort((a, b) => a.clock - b.clock);
+
   let previousScore = startScore;
-  let reachedHorizon = false;
   for (const item of candidates) {
     const [home, away] = item.score;
     const [previousHome, previousAway] = previousScore;
@@ -151,8 +162,7 @@ function labelFromScoreSnapshots(snapshot, observations, horizonMinutes = 5) {
         };
       }
       previousScore = item.score;
-      if (item.clock >= start + horizon) reachedHorizon = true;
-      if (reachedHorizon) {
+      if (item.clock >= start + horizon) {
         return {
           eligible: true, reason: null, outcome: false,
           source: 'observed_score_snapshots', horizonMinutes: horizon,
