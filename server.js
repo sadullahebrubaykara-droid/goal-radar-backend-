@@ -3837,8 +3837,7 @@ async function analyze(m, live) {
   // A fixture can be displayed through a backup provider while still carrying
   // its verified PitchAPI fixture ID. Query PitchAPI by that ID as well;
   // never fall back to a GOAL/SportAPI ID for a PitchAPI request.
-  const pitchApiProviderId = m.providerMatchIds?.pitchapi ||
-    (provider === 'pitchapi' ? (m.providerMatchId || m.id) : null);
+  const pitchApiProviderId = verifiedPitchApiMatchId(m);
   // PitchAPI's live snapshot already carries the current team statistics.
   // Use /stats only as a fallback when the live payload has no recognized
   // metrics; repeatedly calling an empty secondary endpoint wastes quota.
@@ -3848,7 +3847,7 @@ async function analyze(m, live) {
   if (liveHasStats && liveStatsSufficient) {
     providerStatus.pitchLiveStatsOk += 1;
     providerStatus.pitchStats = 'ok_live_snapshot';
-  } else if (!m.backupOnly && pitchApiProviderId) {
+  } else if (pitchApiProviderId) {
     // A few recognized fields (for example possession or corners alone)
     // must not suppress the dedicated stats request. Fetch the fuller
     // PitchAPI stats payload until xG and the model's coverage gate are met.
@@ -4450,13 +4449,24 @@ function freshStatsSources(sources, currentTime = Date.now()) {
   });
 }
 
+function verifiedPitchApiMatchId(match) {
+  // A cross-provider match is eligible only when the fixture matcher attached
+  // an explicit PitchAPI identity. A native PitchAPI fixture may use its own ID.
+  const explicitPitchApiId = match?.providerMatchIds?.pitchapi;
+  if (explicitPitchApiId != null && String(explicitPitchApiId).trim() !== '') {
+    return String(explicitPitchApiId);
+  }
+  if (match?.provider === 'pitchapi') {
+    const nativeId = match.providerMatchId || match.id;
+    return nativeId != null && String(nativeId).trim() !== '' ? String(nativeId) : null;
+  }
+  return null;
+}
+
 async function fetchPitchApiStats(match) {
-  // Never send a GOAL/SportAPI fixture ID to PitchAPI. Only a verified
-  // PitchAPI ID (or a match explicitly sourced from PitchAPI) is valid.
-  const rawProviderId = match.providerMatchIds?.pitchapi ||
-    (match.provider === 'pitchapi' ? (match.providerMatchId || match.id) : null);
-  if (rawProviderId == null || rawProviderId === '') return null;
-  const providerId = String(rawProviderId);
+  // Never send a GOAL/SportAPI fixture ID to PitchAPI.
+  const providerId = verifiedPitchApiMatchId(match);
+  if (!providerId) return null;
   const cached = pitchApiStatsCache.get(providerId);
   // Successful stats are cached for two minutes. Empty live responses are
   // retried sooner because providers often publish stats a few minutes after kickoff.
@@ -7377,6 +7387,7 @@ module.exports = {
   enforceMarketCoherence,
   hasRecognizedPitchStats,
   hasSufficientPitchStats,
+  verifiedPitchApiMatchId,
   analysisForMatch,
   createStatsOnlyAnalysis,
   isCurrentPredictionNotification,
