@@ -95,6 +95,88 @@ function labelFutureGoalWindow(snapshot, events, horizonMinutes = 5) {
   };
 }
 
+function parseScore(value) {
+  const match = String(value ?? '').trim().match(/^(\\d+)\\s*[-:]\\s*(\\d+)$/);
+  if (!match) return null;
+  return [Number(match[1]), Number(match[2])];
+}
+
+// Uses observed score snapshots only when they bracket the complete horizon.
+// A changed score after the horizon is not enough to claim a goal inside it.
+function labelFromScoreSnapshots(snapshot, observations, horizonMinutes = 5) {
+  const horizon = finiteNonNegative(horizonMinutes);
+  const half = normalizeHalf(snapshot?.half);
+  const start = clockValue(snapshot?.minute, snapshot?.addedMinute);
+  const startAt = Date.parse(snapshot?.createdAt || '');
+  const startScore = parseScore(snapshot?.score);
+  if (horizon == null || horizon <= 0 || !half || start == null ||
+      !Number.isFinite(startAt) || !startScore || !Array.isArray(observations)) {
+    return { eligible: false, reason: 'score_snapshot_context_missing', outcome: null };
+  }
+
+  const candidates = observations
+    .filter(row => String(row?.matchId ?? '') === String(snapshot.matchId ?? '') &&
+      row !== snapshot &&
+      normalizeHalf(row?.half) === half &&
+      Date.parse(row?.createdAt || '') > startAt)
+    .map(row => ({
+      row,
+      at: Date.parse(row.createdAt),
+      clock: clockValue(row.minute, row.addedMinute),
+      score: parseScore(row.score)
+    }))
+    .filter(item => Number.isFinite(item.at) && item.clock != null && item.score)
+    .filter(item => item.clock > start)
+    .sort((a, b) => a.clock - b.clock || a.at - b.at);
+
+  if (!candidates.length) {
+    return { eligible: false, reason: 'score_followup_missing', outcome: null };
+  }
+
+  let previousScore = startScore;
+  let reachedHorizon = false;
+  for (const item of candidates) {
+    const [home, away] = item.score;
+    const [previousHome, previousAway] = previousScore;
+    if (home < previousHome || away < previousAway) {
+      return { eligible: false, reason: 'score_correction_ambiguous', outcome: null };
+    }
+    const changed = home > previousHome || away > previousAway;
+    if (item.clock <= start + horizon) {
+      if (changed) {
+        return {
+          eligible: true, reason: null, outcome: true,
+          source: 'observed_score_snapshots', horizonMinutes: horizon,
+          half, snapshotClockMinute: start, confirmationClockMinute: item.clock
+        };
+      }
+      previousScore = item.score;
+      if (item.clock >= start + horizon) reachedHorizon = true;
+      if (reachedHorizon) {
+        return {
+          eligible: true, reason: null, outcome: false,
+          source: 'observed_score_snapshots', horizonMinutes: horizon,
+          half, snapshotClockMinute: start, confirmationClockMinute: item.clock
+        };
+      }
+      continue;
+    }
+
+    // The first post-horizon observation may confirm a negative only if
+    // the score is still unchanged. A score increase after the horizon
+    // cannot identify when the goal occurred, so it is deliberately excluded.
+    if (changed) {
+      return { eligible: false, reason: 'score_change_after_horizon_ambiguous', outcome: null };
+    }
+    return {
+      eligible: true, reason: null, outcome: false,
+      source: 'observed_score_snapshots', horizonMinutes: horizon,
+      half, snapshotClockMinute: start, confirmationClockMinute: item.clock
+    };
+  }
+  return { eligible: false, reason: 'score_horizon_not_reached', outcome: null };
+}
+
 
 function buildGoalWindowShadowReport(observations, results, horizonMinutes = 5) {
   const report = {
@@ -153,17 +235,23 @@ function buildGoalWindowShadowReport(observations, results, horizonMinutes = 5) 
     }
     // A positively observed goal is valid even if the timeline may be partial.
     // A negative label requires an independently verified complete timeline.
-    const label = labelFutureGoalWindow({
+    let label = labelFutureGoalWindow({
+      ...row,
       half: row.half,
       minute: row.minute,
       addedMinute: row.addedMinute
     }, result.events, horizonMinutes);
+    if ((!label.eligible || !label.outcome) && result.eventsComplete !== true) {
+      const scoreLabel = labelFromScoreSnapshots(row, observations, horizonMinutes);
+      if (scoreLabel.eligible) label = scoreLabel;
+    }
     if (!label.eligible) {
       const reason = label.reason || 'unknown';
       report.excluded[reason] = (report.excluded[reason] || 0) + 1;
       continue;
     }
-    if (!label.outcome && result.eventsComplete !== true) {
+    if (!label.outcome && result.eventsComplete !== true &&
+        label.source !== 'observed_score_snapshots') {
       report.excluded.event_timeline_not_verified_complete =
         (report.excluded.event_timeline_not_verified_complete || 0) + 1;
       continue;
@@ -236,4 +324,4 @@ function buildGoalWindowShadowReport(observations, results, horizonMinutes = 5) 
   return report;
 }
 
-module.exports = { labelFutureGoalWindow, isGoalEvent, normalizeHalf, buildGoalWindowShadowReport };
+module.exports = { labelFutureGoalWindow, labelFromScoreSnapshots, isGoalEvent, normalizeHalf, buildGoalWindowShadowReport };
