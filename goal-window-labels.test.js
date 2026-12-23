@@ -166,3 +166,19 @@ test('retrospective report separates real xG-present and xG-missing samples', ()
     xg_missing: { eligible: 1, goalWithinWindow: 0, noGoalWithinWindow: 1 }
   });
 });
+
+
+test('treats an explicit zero xG metric as available rather than missing', () => {
+  const report = buildGoalWindowShadowReport([
+    {
+      id: 'snap-zero-xg', matchId: 'zero-xg',
+      predictionType: 'second_half_total', half: 2, minute: 70,
+      modelFeatures: { metrics: { xg: 0 }, shadow: { shotXg: { total: 0.6 } } }
+    }
+  ], [
+    { matchId: 'zero-xg', eventsComplete: true, events: [{ type: 'Goal', half: 2, minute: 73 }] }
+  ]);
+
+  assert.equal(report.byXgAvailability.xg_present.eligible, 1);
+  assert.equal(report.byXgAvailability.xg_missing.eligible, 0);
+});
