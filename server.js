@@ -6160,7 +6160,9 @@ app.get('/admin/providers/apifootball/status', requireAdmin, async (req, res) =>
       },
       requests: {
         current: Number.isFinite(Number(requests.current)) ? Number(requests.current) : null,
-        limit: Number.isFinite(Number(requests.limit)) ? Number(requests.limit) : null
+        limit: Number.isFinite(Number(requests.limit_day ?? requests.limit))
+          ? Number(requests.limit_day ?? requests.limit)
+          : null
       }
     });
   } catch (error) {
