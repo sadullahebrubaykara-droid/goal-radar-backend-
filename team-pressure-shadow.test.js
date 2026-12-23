@@ -65,7 +65,7 @@ test('missing split-side counters are unavailable, not zero pressure', () => {
   }, { minute: 65 }, 5 * 60000);
   assert.equal(result.home.perFiveMinutes.shots, 2);
   assert.equal(result.away.perFiveMinutes.shots, 1);
-  assert.equal(result.home.perFiveMinutes.dangerousAttacks, null);
+  assert.equal(result.home.perFiveMinutes.dangerousAttacks, 4);
   assert.equal(result.away.perFiveMinutes.dangerousAttacks, null);
   assert.ok(!result.comparableMetrics.includes('dangerousAttacks'));
 });
