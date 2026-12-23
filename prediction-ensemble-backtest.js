@@ -726,11 +726,132 @@ function evaluateChronologicalEnsemble(history, options = {}) {
   };
 }
 
+
+/**
+ * Evaluate a candidate model with xG deliberately removed.
+ * This is a shadow-only, chronological test: it masks xG on historical
+ * snapshots that originally contained it, then compares the candidate with
+ * the existing live model on the exact same held-out matches.
+ * It does not produce or enable live predictions.
+ */
+function evaluateXglessShadow(history, options = {}) {
+  const requestedTrain = Number(options.minimumTrainMatches);
+  const minimumTrain = Number.isFinite(requestedTrain) && requestedTrain > 0
+    ? Math.max(30, Math.floor(requestedTrain)) : 100;
+  const minimumTest = Math.max(15, Number(options.minimumTestMatches) || 30);
+  const marketTypes = options.marketTypes || MARKET_TYPES;
+  const excluded = new Set([
+    'xgRate', 'xgRateMissing', 'xgPerShot', 'xgPerShotMissing'
+  ]);
+  const featureIndexes = FEATURE_NAMES
+    .map((name, index) => ({ name, index }))
+    .filter(item => !excluded.has(item.name))
+    .map(item => item.index);
+  const byMarket = {};
+
+  for (const marketType of marketTypes) {
+    const selected = uniqueFirstRows(history, marketType)
+      .filter(item => metricFor(item.row.modelFeatures?.metrics || {}, 'xg', 'total') != null)
+      .map(item => {
+        const metrics = { ...(item.row.modelFeatures?.metrics || {}) };
+        delete metrics.xg;
+        delete metrics.xgHome;
+        delete metrics.xgAway;
+        const maskedRow = {
+          ...item.row,
+          modelFeatures: { ...item.row.modelFeatures, metrics }
+        };
+        return {
+          ...item,
+          maskedRow,
+          vector: buildFeatureVector(maskedRow)
+        };
+      })
+      .filter(item => item.vector);
+
+    const splitAt = Math.floor(selected.length * 0.7);
+    const initialTrain = selected.slice(0, splitAt);
+    const test = selected.slice(splitAt);
+    const testStartMs = test.length ? Date.parse(test[0].row.createdAt) : Infinity;
+    const train = initialTrain.filter(item => {
+      const resolvedAtMs = Date.parse(item.row.resolvedAt || '');
+      return Number.isFinite(resolvedAtMs) && resolvedAtMs < testStartMs;
+    });
+    const base = {
+      available: false,
+      sampleMatches: selected.length,
+      trainMatches: train.length,
+      testMatches: test.length,
+      purgedTrainMatches: initialTrain.length - train.length,
+      mode: 'shadow_only_xg_masked'
+    };
+    if (train.length < minimumTrain || test.length < minimumTest) {
+      byMarket[marketType] = {
+        ...base,
+        reason: 'xG çıkarılmış kronolojik gölge testi için yeterli bağımsız maç yok.'
+      };
+      continue;
+    }
+    const labels = train.map(item => item.row.outcome ? 1 : 0);
+    if (new Set(labels).size < 2) {
+      byMarket[marketType] = {
+        ...base,
+        reason: 'Eğitim kümesinde hem gol oldu hem gol olmadı sonucu bulunmalı.'
+      };
+      continue;
+    }
+
+    const model = fitLogisticRegression(
+      train.map(item => item.vector),
+      labels,
+      { ...options, featureIndexes }
+    );
+    const testLabels = test.map(item => item.row.outcome ? 1 : 0);
+    const candidate = scoreProbabilities(
+      test.map(item => model.predict(item.vector)),
+      testLabels
+    );
+    const liveRows = test.filter(item =>
+      liveModelProbabilityForRow(item.row) != null
+    );
+    const currentModel = scoreProbabilities(
+      liveRows.map(item => liveModelProbabilityForRow(item.row) / 100),
+      liveRows.map(item => item.row.outcome ? 1 : 0)
+    );
+    byMarket[marketType] = {
+      ...base,
+      available: Boolean(candidate),
+      xglessCandidate: candidate,
+      currentModelSameMatches: currentModel,
+      comparisonMatches: liveRows.length,
+      brierDeltaVsCurrent: candidate && currentModel
+        ? Math.round((candidate.brier - currentModel.brier) * 10000) / 10000
+        : null,
+      accuracyDeltaVsCurrent: candidate && currentModel
+        ? Math.round((candidate.accuracy - currentModel.accuracy) * 10) / 10
+        : null,
+      note: 'xG, xG/şut ve bunların eksik-veri işaretleri modelden çıkarıldı. Test, xG verisi bulunan geçmiş maçlarda xG maskelenerek yapılır; gerçek xG eksik maçlara genelleme garantisi değildir.'
+    };
+  }
+
+  return {
+    enabled: true,
+    mode: 'shadow_only_no_live_predictions',
+    trainingPolicy: 'Kronolojik %70 eğitim / %30 test; test başlangıcından sonra sonuçlanan eğitim maçları dışarıda bırakılır.',
+    minimumTrainMatches: minimumTrain,
+    minimumTestMatches: minimumTest,
+    excludedFeatures: [...excluded],
+    byMarket,
+    note: 'Bu rapor yalnızca xG olmadan çalışan adayın geçmiş testidir. Canlı OLUR/OLMAZ motorunu veya tahminleri değiştirmez.'
+  };
+}
+
 module.exports = {
   MARKET_TYPES,
   FEATURE_NAMES,
   buildFeatureVector,
   evaluateChronologicalEnsemble,
+  evaluateXglessShadow,
   evaluateLiveDecisionPoints,
   scoreProbabilities
 };
