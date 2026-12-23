@@ -6110,6 +6110,62 @@ function hasUsableMarkets(analysis) {
   );
 }
 
+const API_FOOTBALL_STATUS_PAGE = `<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>API-Football Durum Kontrolü</title>
+<style>
+*{box-sizing:border-box}body{font-family:system-ui,sans-serif;max-width:560px;margin:32px auto;padding:16px;background:#101820;color:#f2f7f4}
+main{background:#1b2933;border:1px solid #34434c;border-radius:14px;padding:20px}
+h1{font-size:22px;margin:0 0 8px}p{color:#a8b4be;line-height:1.5}
+label{display:block;margin:18px 0 7px;font-weight:600}
+input{width:100%;padding:13px;border-radius:9px;border:1px solid #52616a;background:#101820;color:#fff;font-size:16px}
+button{width:100%;margin-top:12px;padding:13px;border:0;border-radius:9px;background:#16c784;color:#07150f;font-weight:700;font-size:16px}
+button:disabled{opacity:.6}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#101820;border-radius:9px;padding:12px;color:#dce9e2;min-height:50px}
+.small{font-size:12px}
+</style>
+</head>
+<body><main>
+<h1>API-Football durum kontrolü</h1>
+<p>Render üzerindeki abonelik ve günlük istek limitini kontrol eder. Bu sayfa tahmin motorunu değiştirmez.</p>
+<form id="check">
+<label for="key">Render ADMIN_KEY</label>
+<input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+<button id="submit" type="submit">Durumu kontrol et</button>
+</form>
+<p id="message" role="status"></p>
+<pre id="result" aria-live="polite">Kontrol bekleniyor.</pre>
+<p class="small">Anahtar bu sayfada saklanmaz. Kontrol bitince giriş alanı temizlenir. Anahtarı kimseyle paylaşma.</p>
+</main>
+<script>
+const form=document.getElementById('check');
+const keyInput=document.getElementById('key');
+const button=document.getElementById('submit');
+const message=document.getElementById('message');
+const result=document.getElementById('result');
+form.addEventListener('submit',async event=>{
+ event.preventDefault();
+ const key=keyInput.value.trim();
+ if(!key){message.textContent='ADMIN_KEY girmen gerekiyor.';return;}
+ button.disabled=true;message.textContent='Kontrol ediliyor…';result.textContent='';
+ try{
+  const response=await fetch('/admin/providers/apifootball/status',{method:'GET',headers:{'x-api-key':key,'accept':'application/json'},cache:'no-store',credentials:'same-origin'});
+  const body=await response.json().catch(()=>({success:false,error:'Sunucu JSON yanıtı vermedi.'}));
+  result.textContent=JSON.stringify(body,null,2);
+  message.textContent=response.ok?'Kontrol tamamlandı.':'Kontrol başarısız: HTTP '+response.status;
+ }catch(error){message.textContent='Bağlantı kurulamadı. İnternetini kontrol edip tekrar dene.';}
+ finally{keyInput.value='';button.disabled=false;}
+});
+</script>
+</body></html>`;
+
+app.get('/admin/providers/apifootball', (req, res) => {
+  res.type('html').send(API_FOOTBALL_STATUS_PAGE);
+});
+
 app.get('/admin/providers/apifootball/status', requireAdmin, async (req, res) => {
   if (!API_FOOTBALL_KEY) {
     return res.status(503).json({
