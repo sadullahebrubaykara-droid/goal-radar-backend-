@@ -61,8 +61,5 @@ test('missing pressure history remains missing instead of becoming zero evidence
   const vector = buildFeatureVector(row);
   assert.ok(vector);
   assert.equal(feature(vector, 'teamPressureShotsRate'), 0);
-  const index = FEATURE_NAMES.indexOf('teamPressureShotsRate');
-  const missingIndex = FEATURE_NAMES.indexOf('teamPressureShotsRateMissing');
-  assert.equal(vector[FEATURE_NAMES.length / 2 + index], 1);
-  assert.equal(vector[missingIndex], undefined);
+  assert.equal(feature(vector, 'teamPressureShotsRateMissing'), 1);
 });
