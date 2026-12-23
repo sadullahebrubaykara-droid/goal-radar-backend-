@@ -1272,8 +1272,18 @@ function normalizeMatch(raw) {
       : String(countryCode || ''),
     home: teamName(home),
     away: teamName(away),
-    homeImage: home?.image_url || home?.image || raw.home_image || null,
-    awayImage: away?.image_url || away?.image || raw.away_image || null,
+    homeImage: pick(
+      home?.logo_url, home?.logoUrl, home?.logo, home?.crest_url, home?.crestUrl,
+      home?.crest, home?.badge, home?.image_url, home?.image,
+      raw.home_logo_url, raw.homeLogoUrl, raw.home_logo, raw.home_image_url,
+      raw.home_image, null
+    ),
+    awayImage: pick(
+      away?.logo_url, away?.logoUrl, away?.logo, away?.crest_url, away?.crestUrl,
+      away?.crest, away?.badge, away?.image_url, away?.image,
+      raw.away_logo_url, raw.awayLogoUrl, raw.away_logo, raw.away_image_url,
+      raw.away_image, null
+    ),
     homeScore: homeScore == null ? null : Number(homeScore),
     awayScore: awayScore == null ? null : Number(awayScore),
     status: norm(pick(raw.status, raw.matchStatus, clock.period, raw.period, raw.matchPeriod, 'scheduled')),
