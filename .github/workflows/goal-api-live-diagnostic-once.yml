@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: Query protected read-only diagnostic
+      - name: Query protected live diagnostic and fixture matching
         env:
           ADMIN_KEY: ${{ secrets.ADMIN_KEY }}
         run: |
@@ -22,6 +22,11 @@ jobs:
           curl --fail-with-body --silent --show-error --max-time 90 \
             -H "x-api-key: ${ADMIN_KEY}" \
             "https://goal-radar-backend.onrender.com/admin/providers/pitchapi/live-state" \
-            -o diagnostic.json
+            -o live-state.json
+          curl --fail-with-body --silent --show-error --max-time 30 \
+            "https://goal-radar-backend.onrender.com/health/sportmonks" \
+            -o health.json
           echo "## GOAL API live statistics diagnostic" >> "$GITHUB_STEP_SUMMARY"
-          jq . diagnostic.json | tee -a "$GITHUB_STEP_SUMMARY"
+          jq . live-state.json | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "## Current PitchAPI fixture matching diagnostics" >> "$GITHUB_STEP_SUMMARY"
+          jq '{pitchapi_fixtures, pitchapi_fixture_matching, live_count, match_count}' health.json | tee -a "$GITHUB_STEP_SUMMARY"
