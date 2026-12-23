@@ -189,12 +189,16 @@ test('scores stored forecast probabilities with Brier score for verified outcome
     {
       id: 'snap-positive-score', matchId: 'score-positive',
       predictionType: 'second_half_total', half: 2, minute: 70,
-      probability: 80, modelFeatures: { metrics: { xg: 0.7 } }
+      probability: 99,
+      goalWindowForecast: { horizonMinutes: 5, probability: 80 },
+      modelFeatures: { metrics: { xg: 0.7 } }
     },
     {
       id: 'snap-negative-score', matchId: 'score-negative',
       predictionType: 'second_half_total', half: 2, minute: 70,
-      probability: 20, modelFeatures: { metrics: {} }
+      probability: 1,
+      goalWindowForecast: { horizonMinutes: 5, probability: 20 },
+      modelFeatures: { metrics: {} }
     }
   ], [
     { matchId: 'score-positive', events: [{ type: 'Goal', half: 2, minute: 73 }] },
