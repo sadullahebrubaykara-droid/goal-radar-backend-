@@ -5155,11 +5155,12 @@ function diagnoseBackupFixtureMatch(candidates, normalized, currentTime = Date.n
 
 function findBackupFixtureMatch(candidates, normalized, currentTime = Date.now()) {
   const diagnostic = diagnoseBackupFixtureMatch(candidates, normalized, currentTime);
-  if (normalized?.provider === 'pitchapi') {
+  if (['pitchapi', 'goal', 'sportapi'].includes(normalized?.provider)) {
     const checks = providerStatus.pitchFixtureMatching;
     checks.checks += 1;
     checks.lastChecks.push({
       at: new Date(currentTime).toISOString(),
+      provider: normalized.provider,
       home: normalized.home || '',
       away: normalized.away || '',
       kickoff: normalized.kickoff || null,
