@@ -108,8 +108,14 @@ function buildGoalWindowShadowReport(observations, results, horizonMinutes = 5) 
     excluded: {},
     byMarket: {},
     byXgAvailability: {
-      xg_present: { eligible: 0, goalWithinWindow: 0, noGoalWithinWindow: 0 },
-      xg_missing: { eligible: 0, goalWithinWindow: 0, noGoalWithinWindow: 0 }
+      xg_present: { eligible: 0, goalWithinWindow: 0, noGoalWithinWindow: 0, scoredSnapshots: 0, brierScoreSum: 0, brierScore: null, meanForecastProbability: null },
+      xg_missing: { eligible: 0, goalWithinWindow: 0, noGoalWithinWindow: 0, scoredSnapshots: 0, brierScoreSum: 0, brierScore: null, meanForecastProbability: null }
+    },
+    probabilityScoring: {
+      scoredSnapshots: 0,
+      brierScoreSum: 0,
+      brierScore: null,
+      meanForecastProbability: null
     }
   };
   if (!Array.isArray(observations) || !Array.isArray(results)) {
@@ -124,6 +130,8 @@ function buildGoalWindowShadowReport(observations, results, horizonMinutes = 5) 
   }
   const usedMatches = new Set();
   const seenSnapshots = new Set();
+  let probabilitySum = 0;
+  let brierSum = 0;
 
   for (const row of observations) {
     const market = String(row?.predictionType || '');
@@ -168,6 +176,24 @@ function buildGoalWindowShadowReport(observations, results, horizonMinutes = 5) 
     const xgBucket = xgValues.length > 0 ? 'xg_present' : 'xg_missing';
     const xgSummary = report.byXgAvailability[xgBucket];
     xgSummary.eligible += 1;
+    const probability = finiteNonNegative(
+      row?.liveModelProbability ?? row?.probability
+    );
+    if (probability != null && probability <= 100) {
+      const forecast = probability / 100;
+      const actual = label.outcome ? 1 : 0;
+      const brier = (forecast - actual) ** 2;
+      report.probabilityScoring.scoredSnapshots += 1;
+      report.probabilityScoring.brierScoreSum += brier;
+      probabilitySum += forecast;
+      brierSum += brier;
+      xgSummary.scoredSnapshots += 1;
+      xgSummary.brierScoreSum += brier;
+      xgSummary.meanForecastProbability =
+        ((xgSummary.meanForecastProbability || 0) * (xgSummary.scoredSnapshots - 1) + forecast) /
+        xgSummary.scoredSnapshots;
+      xgSummary.brierScore = xgSummary.brierScoreSum / xgSummary.scoredSnapshots;
+    }
     if (label.outcome) xgSummary.goalWithinWindow += 1;
     else xgSummary.noGoalWithinWindow += 1;
     const bucket = report.byMarket[market] || {
@@ -184,6 +210,11 @@ function buildGoalWindowShadowReport(observations, results, horizonMinutes = 5) 
     report.byMarket[market] = bucket;
   }
   report.distinctMatches = usedMatches.size;
+  if (report.probabilityScoring.scoredSnapshots > 0) {
+    report.probabilityScoring.brierScore = brierSum / report.probabilityScoring.scoredSnapshots;
+    report.probabilityScoring.meanForecastProbability =
+      probabilitySum / report.probabilityScoring.scoredSnapshots;
+  }
   return report;
 }
 
