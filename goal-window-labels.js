@@ -176,9 +176,14 @@ function buildGoalWindowShadowReport(observations, results, horizonMinutes = 5) 
     const xgBucket = xgValues.length > 0 ? 'xg_present' : 'xg_missing';
     const xgSummary = report.byXgAvailability[xgBucket];
     xgSummary.eligible += 1;
-    const probability = finiteNonNegative(
-      row?.liveModelProbability ?? row?.probability
-    );
+    // Score only an explicitly stored forecast for this exact horizon.
+    // The regular liveModelProbability predicts the remaining half/market,
+    // not this short goal window, so it must never be reused here.
+    const windowForecast = row?.goalWindowForecast;
+    const probability = windowForecast &&
+      Number(windowForecast.horizonMinutes) === Number(horizonMinutes)
+      ? finiteNonNegative(windowForecast.probability)
+      : null;
     if (probability != null && probability <= 100) {
       const forecast = probability / 100;
       const actual = label.outcome ? 1 : 0;
