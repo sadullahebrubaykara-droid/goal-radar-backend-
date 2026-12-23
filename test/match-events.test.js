@@ -57,6 +57,40 @@ test('PitchAPI event envelope preserves added minutes and team sides', () => {
   assert.equal(events[1].player.name, 'Away Scorer');
 });
 
+test('event period aliases normalize only when explicitly provided', () => {
+  const events = normalizeMatchEvents({
+    data: { events: [
+      {
+        event_type: 'Goal',
+        period_name: '2H',
+        minute: 61,
+        team_id: 't_home'
+      },
+      {
+        event_type: 'Goal',
+        minute: 22,
+        team_id: 't_away'
+      },
+      {
+        event_type: 'Goal',
+        period: 'Extra Time',
+        minute: 105,
+        team_id: 't_away'
+      }
+    ] }
+  }, {
+    provider: 'pitchapi',
+    home: 'Home FC',
+    away: 'Away FC',
+    providerTeamIds: { pitchapi: { home: 't_home', away: 't_away' } }
+  });
+
+  assert.equal(events.length, 3);
+  assert.equal(events[0].half, 2);
+  assert.equal(Object.hasOwn(events[1], 'half'), false);
+  assert.equal(Object.hasOwn(events[2], 'half'), false);
+});
+
 test('zero added minutes are not exposed as a +0 stoppage label', () => {
   const events = normalizeMatchEvents({
     data: { events: [{
