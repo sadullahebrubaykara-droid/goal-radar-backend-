@@ -10,7 +10,7 @@ test('normalizes only completed score rows and removes duplicate fixtures', () =
     { date: '2025-08-01', team1: 'Galatasaray', team2: 'Fenerbahce', score: { ft: [2, 1] } },
     { date: '2025-08-02', team1: 'Besiktas', team2: 'Trabzonspor', score: {} },
     { date: 'bad-date', team1: 'A', team2: 'B', score: { ft: [1, 0] } }
-  ] }, 'tr.1', '2025-25');
+  ] }, 'tr.1', '2025-26');
   assert.equal(rows.length, 1);
   assert.deepEqual(rows[0].halfTimeScore, { home: 1, away: 0 });
   assert.equal(rows[0].status, 'finished');
