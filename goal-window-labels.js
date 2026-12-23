@@ -95,4 +95,74 @@ function labelFutureGoalWindow(snapshot, events, horizonMinutes = 5) {
   };
 }
 
-module.exports = { labelFutureGoalWindow, isGoalEvent, normalizeHalf };
+
+function buildGoalWindowShadowReport(observations, results, horizonMinutes = 5) {
+  const report = {
+    mode: 'retrospective_events_only_shadow',
+    horizonMinutes,
+    totalSnapshots: 0,
+    eligibleSnapshots: 0,
+    goalWithinWindow: 0,
+    noGoalWithinWindow: 0,
+    distinctMatches: 0,
+    excluded: {},
+    byMarket: {}
+  };
+  if (!Array.isArray(observations) || !Array.isArray(results)) {
+    report.error = 'observations_or_results_missing';
+    return report;
+  }
+
+  const resultsById = new Map();
+  for (const result of results) {
+    const id = String(result?.matchId ?? result?.id ?? '');
+    if (id && Array.isArray(result.events)) resultsById.set(id, result);
+  }
+  const usedMatches = new Set();
+  const seenSnapshots = new Set();
+
+  for (const row of observations) {
+    const market = String(row?.predictionType || '');
+    if (!market.startsWith('first_half_') && !market.startsWith('second_half_')) continue;
+    const id = String(row?.matchId ?? '');
+    const snapshotId = String(row?.id ?? '');
+    if (!id || !snapshotId || seenSnapshots.has(snapshotId)) continue;
+    seenSnapshots.add(snapshotId);
+    report.totalSnapshots += 1;
+
+    const result = resultsById.get(id);
+    if (!result) {
+      report.excluded.result_or_events_missing = (report.excluded.result_or_events_missing || 0) + 1;
+      continue;
+    }
+    const label = labelFutureGoalWindow({
+      half: row.half,
+      minute: row.minute,
+      addedMinute: row.addedMinute
+    }, result.events, horizonMinutes);
+    if (!label.eligible) {
+      const reason = label.reason || 'unknown';
+      report.excluded[reason] = (report.excluded[reason] || 0) + 1;
+      continue;
+    }
+
+    report.eligibleSnapshots += 1;
+    usedMatches.add(id);
+    const bucket = report.byMarket[market] || {
+      eligible: 0, goalWithinWindow: 0, noGoalWithinWindow: 0
+    };
+    bucket.eligible += 1;
+    if (label.outcome) {
+      report.goalWithinWindow += 1;
+      bucket.goalWithinWindow += 1;
+    } else {
+      report.noGoalWithinWindow += 1;
+      bucket.noGoalWithinWindow += 1;
+    }
+    report.byMarket[market] = bucket;
+  }
+  report.distinctMatches = usedMatches.size;
+  return report;
+}
+
+module.exports = { labelFutureGoalWindow, isGoalEvent, normalizeHalf, buildGoalWindowShadowReport };
