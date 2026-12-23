@@ -6012,6 +6012,35 @@ function requireAdmin(req, res, next) {
 
 const app = express();
 
+// Read-only retrospective measurement. It never changes live predictions,
+// weights, confidence gates, or stored outcomes.
+app.get('/admin/goal-window-shadow/report', requireAdmin, (req, res) => {
+  const requestedHorizon = Number(req.query.horizonMinutes);
+  const horizonMinutes = Number.isFinite(requestedHorizon) &&
+    requestedHorizon >= 1 && requestedHorizon <= 15
+    ? requestedHorizon
+    : 5;
+  const report = buildGoalWindowShadowReport(
+    predictionHistory,
+    resultHistory,
+    horizonMinutes
+  );
+  return res.json({
+    success: true,
+    report,
+    dataQuality: {
+      resultHistoryRows: resultHistory.length,
+      snapshotsInMemory: predictionHistory.length,
+      eventTimelinesMarkedComplete: resultHistory.filter(
+        row => row.eventsComplete === true
+      ).length,
+      warning: 'Eksik veya tamamlandığı doğrulanmamış olay listeleri gol olmadı etiketi üretmez. Gözlenen goller pozitif örnek olarak sayılabilir.'
+    },
+    generatedAt: now()
+  });
+});
+
+
 app.get('/admin/providers/bigballsdata/live-stats', requireAdmin, async (req, res) => {
   if (!BBS_API_KEY) {
     return res.status(503).json({ success: false, provider: 'bigballsdata', status: 'missing_key' });
