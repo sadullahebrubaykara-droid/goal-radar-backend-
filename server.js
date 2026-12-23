@@ -3,6 +3,7 @@
 const { evaluateChronologicalEnsemble, evaluateXglessShadow, evaluateLiveDecisionPoints } = require('./prediction-ensemble-backtest');
 const { calculateVakyrThreat, buildShadowComparison } = require('./vakyr-shadow');
 const { loadOpenFootballMatches } = require('./openfootball-results');
+const { createTeamPressureShadowTracker } = require('./team-pressure-shadow');
 
 const express = require('express');
 const cors = require('cors');
@@ -2061,6 +2062,7 @@ function predictHalfMarkets(stats, m, half) {
     : poissonGoalProbability(totalXg, elapsed, remaining);
   const totalContextAdjustment = contextualTotalGoalAdjustment(stats);
   const momentum = liveMomentumAdjustment(stats, m, half);
+  const teamPressureShadow = teamPressureShadowTracker.record(m.id, half, stats, m);
   // Recent 4-10 minute tempo is a bounded context adjustment, not a seventh
   // base factor. The six fixed weights and their missing-data behavior remain intact.
   const totalHazardMultiplier = Math.max(0.85,
@@ -2210,7 +2212,8 @@ function predictHalfMarkets(stats, m, half) {
     metricCoveragePercent: Math.round(metricCoverage * 100),
     requiredCoveragePercent: 75,
     availableMetrics,
-    missingMetrics
+    missingMetrics,
+    teamPressureShadow
   };
 
   return { total, home, away, diagnostics };
@@ -2328,6 +2331,7 @@ function leagueStrengthShareAdjustment(standings, homeName, awayName) {
 
 
 const liveMomentumHistory = new Map();
+const teamPressureShadowTracker = createTeamPressureShadowTracker();
 
 function liveMomentumAdjustment(stats, match, half, currentTime = Date.now()) {
   if (!stats || !match?.id || !Number.isFinite(Number(currentTime))) {
