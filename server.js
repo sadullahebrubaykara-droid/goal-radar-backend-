@@ -3827,11 +3827,24 @@ async function sendPushNotification(title, body, data = {}, targetToken = null) 
     if (response.ok) {
       sent += 1;
     } else {
-      const errorText = JSON.stringify(result);
-      if (response.status === 404 || errorText.includes('UNREGISTERED')) {
+      const errorDetails = Array.isArray(result.error?.details) ? result.error.details : [];
+      const fcmError = errorDetails.find(detail =>
+        String(detail['@type'] || '').includes('google.firebase.fcm.v1.FcmError')
+      );
+      const fcmErrorCode = String(fcmError?.errorCode || '');
+      // A generic 404 can indicate a project/endpoint problem, not an invalid
+      // device token. Remove a token only when FCM explicitly says UNREGISTERED.
+      if (fcmErrorCode === 'UNREGISTERED' || result.error?.status === 'UNREGISTERED') {
         notificationTokens.delete(token);
       }
-      console.warn('FCM gönderimi başarısız:', response.status, result.error?.status || 'UNKNOWN');
+      const errorMessage = String(result.error?.message || '').slice(0, 180);
+      console.warn(
+        'FCM gönderimi başarısız:',
+        response.status,
+        result.error?.status || 'UNKNOWN',
+        fcmErrorCode || 'NO_FCM_ERROR_CODE',
+        errorMessage
+      );
     }
   }
 
