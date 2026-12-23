@@ -1021,17 +1021,30 @@ function evaluateGoalWindowShadow(observations, results, options = {}) {
   }
 
   for (const market of ['first_half_total', 'second_half_total']) {
-    const marketRows = eligible.filter(item => item.market === market);
+    const allMarketRows = eligible.filter(item => item.market === market);
+    // Repeated snapshots from one fixture are correlated, not independent
+    // training examples. Select one representative snapshot per match: the
+    // one closest to minute 30 (first half) or 70 (second half).
+    const targetMinute = market === 'first_half_total' ? 30 : 70;
+    const selectedByMatch = new Map();
+    for (const item of allMarketRows) {
+      const clock = numberOrNull(item.row.minute);
+      const added = numberOrNull(item.row.addedMinute ?? 0) || 0;
+      const distance = clock == null ? Infinity : Math.abs(clock + added - targetMinute);
+      const previous = selectedByMatch.get(item.matchId);
+      if (!previous || distance < previous.distance ||
+          (distance === previous.distance && item.createdAtMs < previous.item.createdAtMs)) {
+        selectedByMatch.set(item.matchId, { item, distance });
+      }
+    }
+    const marketRows = [...selectedByMatch.values()].map(entry => entry.item);
     const byMatch = new Map();
     for (const item of marketRows) {
-      const previous = byMatch.get(item.matchId);
-      if (!previous || item.createdAtMs < previous.firstSnapshotAt) {
-        byMatch.set(item.matchId, {
-          matchId: item.matchId,
-          firstSnapshotAt: item.createdAtMs,
-          resolvedAtMs: item.resolvedAtMs
-        });
-      }
+      byMatch.set(item.matchId, {
+        matchId: item.matchId,
+        firstSnapshotAt: item.createdAtMs,
+        resolvedAtMs: item.resolvedAtMs
+      });
     }
     const orderedMatches = [...byMatch.values()].sort((a, b) =>
       a.firstSnapshotAt - b.firstSnapshotAt || a.matchId.localeCompare(b.matchId)
@@ -1050,7 +1063,9 @@ function evaluateGoalWindowShadow(observations, results, options = {}) {
     const base = {
       available: false,
       horizonMinutes,
-      eligibleSnapshots: marketRows.length,
+      eligibleSnapshots: allMarketRows.length,
+      selectedIndependentSnapshots: marketRows.length,
+      repeatedSnapshotsExcluded: allMarketRows.length - marketRows.length,
       trainSnapshots: train.length,
       testSnapshots: testRows.length,
       trainMatches: distinctTrainMatches,
