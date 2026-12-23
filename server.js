@@ -3522,13 +3522,13 @@ function buildSpecialMarketModels(match, history = resultHistory) {
 }
 
 async function fetchFinalMatchEvents(match) {
-  if (!match || typeof match !== 'object') return match;
+  if (!match || typeof match !== 'object') return Promise.resolve(match);
   // Do not spend provider quota on canceled, postponed or abandoned fixtures.
-  if (!isFinalResultStatus(match.status)) return match;
+  if (!isFinalResultStatus(match.status)) return Promise.resolve(match);
   const pitchId = match.providerMatchIds?.pitchapi ||
     (match.provider === 'pitchapi' ? (match.providerMatchId || match.id) : null);
   if (!pitchId) {
-    return {
+    return Promise.resolve({
       ...match,
       eventsFetch: match.eventsFetch || {
         status: 'not_available',
@@ -3536,12 +3536,21 @@ async function fetchFinalMatchEvents(match) {
         fetchedAt: null,
         fetchedCount: 0
       }
-    };
+    });
   }
 
   const key = String(match.id || pitchId);
-  if (finalEventFetches.has(key)) return finalEventFetches.get(key);
+  const cached = finalEventFetches.get(key);
+  const retryAfterMs = 15 * 60 * 1000;
+  if (cached?.promise) return cached.promise;
+  if (cached?.result && cached.status === 'ok_with_events') {
+    return Promise.resolve(cached.result);
+  }
+  if (cached?.result && Date.now() - cached.at < retryAfterMs) {
+    return Promise.resolve(cached.result);
+  }
 
+  const entry = { at: Date.now(), status: 'pending', result: null, promise: null };
   const task = (async () => {
     const fetchedAt = now();
     try {
@@ -3575,12 +3584,19 @@ async function fetchFinalMatchEvents(match) {
     }
   })();
 
-  finalEventFetches.set(key, task);
+  entry.promise = task.then(result => {
+    entry.promise = null;
+    entry.at = Date.now();
+    entry.status = result.eventsFetch?.status || 'unknown';
+    entry.result = result;
+    return result;
+  });
+  finalEventFetches.set(key, entry);
   // Bound bookkeeping for long-running backend processes.
   while (finalEventFetches.size > 1000) {
     finalEventFetches.delete(finalEventFetches.keys().next().value);
   }
-  return task;
+  return entry.promise;
 }
 
 function finishMatch(m) {
@@ -3627,9 +3643,27 @@ function finishMatch(m) {
           status: previousCompleted.status || 'FT',
           statistics: previousCompleted.statistics || previousCompleted.finalStatistics || null,
           events: normalizeMatchEvents(previousCompleted.events, previousCompleted),
+          eventsFetch: previousCompleted.eventsFetch || null,
           finishedAt: previousCompleted.finishedAt || now()
         };
     if (existingIndex < 0) pushBounded(resultHistory, canonical, 1000);
+
+    // A later successful final-event retry enriches the existing canonical
+    // result without changing its verified score or rewriting resolved labels.
+    if (canonical && m.eventsFetch) {
+      const incomingEvents = normalizeMatchEvents(m.events, m);
+      if (incomingEvents.length > (Array.isArray(canonical.events) ? canonical.events.length : 0)) {
+        canonical.events = incomingEvents;
+      }
+      canonical.eventsFetch = { ...m.eventsFetch };
+      const statistics = canonical.statistics && typeof canonical.statistics === 'object'
+        ? { ...canonical.statistics }
+        : {};
+      statistics._eventFetch = { ...m.eventsFetch };
+      canonical.statistics = statistics;
+      completed.set(m.id, { ...previousCompleted, events: canonical.events, eventsFetch: canonical.eventsFetch });
+      persistResult(canonical);
+    }
 
     if (incomingScore && incomingScore !== previousScore && canonical) {
       const statistics = canonical.statistics && typeof canonical.statistics === 'object'
