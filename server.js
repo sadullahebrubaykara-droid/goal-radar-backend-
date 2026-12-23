@@ -4328,6 +4328,54 @@ async function backupRequest(url, headers, label) {
   return body;
 }
 
+function recognizedRawStatTypes(data) {
+  const found = new Set();
+  const seen = new WeakSet();
+  const stack = [{ value: data, depth: 0 }];
+  let visited = 0;
+
+  while (stack.length && visited < 500) {
+    const current = stack.pop();
+    const value = current?.value;
+    if (!value || typeof value !== 'object' || seen.has(value)) continue;
+    seen.add(value);
+    visited += 1;
+
+    if (Array.isArray(value)) {
+      if (current.depth < 8) {
+        for (const item of value.slice(0, 100)) {
+          if (item && typeof item === 'object') {
+            stack.push({ value: item, depth: current.depth + 1 });
+          }
+        }
+      }
+      continue;
+    }
+
+    const type = value.type && typeof value.type === 'object'
+      ? [value.type.key, value.type.name, value.type.label, value.type.type]
+      : [value.type];
+    const labels = [
+      value.key, value.stat_name, ...type, value.name, value.label,
+      value.statistic, value.description
+    ].filter(item => typeof item === 'string').map(squash);
+
+    for (const [stat, aliases] of Object.entries(STAT_NAMES)) {
+      if (labels.some(label => aliases.includes(label))) found.add(stat);
+    }
+
+    if (current.depth < 8) {
+      for (const child of Object.values(value)) {
+        if (child && typeof child === 'object') {
+          stack.push({ value: child, depth: current.depth + 1 });
+        }
+      }
+    }
+  }
+
+  return [...found].sort();
+}
+
 function hasRecognizedPitchStats(data, match = null) {
   const parsed = {};
   extractStats(data, parsed, '', 0, match);
@@ -6851,6 +6899,7 @@ app.get('/health/pitchapi', requireAdmin, (req, res) => {
         live_snapshot_metric_keys: metricKeysFor(snapshot),
         live_snapshot_provider_raw_top_level_keys: rawTopLevelKeysFor(snapshot),
         live_snapshot_provider_raw_stat_item_keys: rawStatItemKeysFor(snapshot),
+        live_snapshot_provider_stat_types: recognizedRawStatTypes(snapshot),
         stats_cache_present: Boolean(cache),
         stats_cache_age_ms: cache ? Math.max(0, Date.now() - cache.at) : null,
         stats_cache_recognized: Boolean(cache?.recognized),
@@ -6858,7 +6907,8 @@ app.get('/health/pitchapi', requireAdmin, (req, res) => {
           ? hasSufficientPitchStats(cache.data, match, currentHalf(match, true)) : false,
         stats_cache_metric_keys: metricKeysFor(cache?.data),
         stats_cache_provider_raw_top_level_keys: rawTopLevelKeysFor(cache?.data),
-        stats_cache_provider_raw_stat_item_keys: rawStatItemKeysFor(cache?.data)
+        stats_cache_provider_raw_stat_item_keys: rawStatItemKeysFor(cache?.data),
+        stats_cache_provider_stat_types: recognizedRawStatTypes(cache?.data)
       };
     });
   res.json({
@@ -8152,6 +8202,7 @@ module.exports = {
   predictHalfMarkets,
   enforceMarketCoherence,
   hasRecognizedPitchStats,
+  recognizedRawStatTypes,
   hasSufficientPitchStats,
   verifiedPitchApiMatchId,
   diagnoseBackupFixtureMatch,
