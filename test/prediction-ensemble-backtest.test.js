@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const {
   buildFeatureVector,
   evaluateChronologicalEnsemble,
+  evaluateXglessShadow,
   evaluateLiveDecisionPoints,
   scoreProbabilities
 } = require('../prediction-ensemble-backtest');
@@ -47,6 +48,67 @@ function trainingRow(index, overrides = {}) {
     ...overrides
   };
 }
+
+test('xG-less shadow model excludes the xG-derived team-pressure feature', () => {
+  const makeRows = pressureFor => Array.from({ length: 60 }, (_, index) => {
+    const base = trainingRow(index);
+    return {
+      ...base,
+      modelFeatures: {
+        ...base.modelFeatures,
+        shadow: {
+          teamPressureShadow: {
+            home: { perFiveMinutes: { xg: pressureFor(index) } },
+            away: { perFiveMinutes: { xg: 0 } }
+          }
+        }
+      }
+    };
+  });
+  const positivePressure = evaluateXglessShadow(
+    makeRows(index => index % 4 < 2 ? 8 : 0.1),
+    { marketTypes: ['first_half_home'], minimumTrainMatches: 30, minimumTestMatches: 15 }
+  );
+  const reversedPressure = evaluateXglessShadow(
+    makeRows(index => index % 4 < 2 ? 0.1 : 8),
+    { marketTypes: ['first_half_home'], minimumTrainMatches: 30, minimumTestMatches: 15 }
+  );
+  assert.ok(positivePressure.excludedFeatures.includes('teamPressureXgRate'));
+  assert.ok(positivePressure.excludedFeatures.includes('teamPressureXgRateMissing'));
+  assert.deepEqual(
+    positivePressure.byMarket.first_half_home.xglessCandidate,
+    reversedPressure.byMarket.first_half_home.xglessCandidate
+  );
+});
+
+
+test('actual xG-missing fixtures receive a separate chronological xG-less evaluation', () => {
+  const rows = Array.from({ length: 60 }, (_, index) => {
+    const base = trainingRow(index);
+    const metrics = { ...base.modelFeatures.metrics };
+    delete metrics.xgHome;
+    delete metrics.xgAway;
+    delete metrics.xg;
+    return {
+      ...base,
+      modelFeatures: { ...base.modelFeatures, metrics }
+    };
+  });
+  const report = evaluateXglessShadow(rows, {
+    marketTypes: ['first_half_home'],
+    minimumTrainMatches: 30,
+    minimumTestMatches: 15
+  });
+  const cohort = report.byMarket.first_half_home.xgMissingCohort;
+  assert.equal(cohort.mode, 'actual_xg_missing_cohort');
+  assert.equal(cohort.sampleMatches, 60);
+  assert.equal(cohort.trainMatches, 42);
+  assert.equal(cohort.testMatches, 18);
+  assert.equal(cohort.available, true);
+  assert.ok(Number.isFinite(cohort.xglessCandidate.brier));
+  assert.ok(Number.isFinite(cohort.trainingPositiveRateBaseline.brier));
+});
+
 
 test('total-market possession edge uses home share, not additive possession total', () => {
   const row = trainingRow(0, {
@@ -711,7 +773,7 @@ test('default chronological training threshold scales with the feature count', (
     Array.from({ length: 180 }, (_, index) => trainingRow(index)),
     { marketTypes: ['first_half_home'] }
   );
-  assert.equal(result.minimumTrainMatches, 520);
+  assert.equal(result.minimumTrainMatches, 640);
   assert.equal(result.byMarket.first_half_home.available, false);
   assert.match(result.byMarket.first_half_home.reason, /yetersiz/);
 });

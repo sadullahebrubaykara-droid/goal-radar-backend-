@@ -14,7 +14,10 @@ const CONTEXT_SIGNALS = [
   'ownYellowCards', 'opponentYellowCards', 'scoreDiff', 'scoreTotal',
   'elapsedRatio', 'remainingMinutes', 'historicalProbability',
   'historicalAvailable', 'historicalSampleStrength', 'momentumAdjustment',
-  'ownSavesRate', 'opponentSavesRate', 'ownFoulsRate', 'opponentFoulsRate'
+  'ownSavesRate', 'opponentSavesRate', 'ownFoulsRate', 'opponentFoulsRate',
+  'teamPressureShotsRate', 'teamPressureShotsOnTargetRate',
+  'teamPressureDangerousAttacksRate', 'teamPressureCornersRate',
+  'teamPressureXgRate', 'teamPressureBigChanceRate'
 ];
 const FEATURE_NAMES = [
   ...CORE_SIGNALS,
@@ -114,6 +117,15 @@ function buildFeatureVector(row) {
   const historicalSampleStrength = historicalSamples == null ? 0
     : Math.min(1, Math.log1p(Math.max(0, historicalSamples)) / Math.log(1001));
   const momentum = numberOrNull(model.momentumAdjustment);
+  const teamPressure = model?.shadow?.teamPressureShadow;
+  const pressureMetric = key => {
+    if (side === 'total') {
+      const homeValue = numberOrNull(teamPressure?.home?.perFiveMinutes?.[key]);
+      const awayValue = numberOrNull(teamPressure?.away?.perFiveMinutes?.[key]);
+      return homeValue == null || awayValue == null ? null : homeValue + awayValue;
+    }
+    return numberOrNull(teamPressure?.[side]?.perFiveMinutes?.[key]);
+  };
   const raw = [
     rate(pick('xg'), elapsed),
     rate(pick('shotsOnTarget'), elapsed),
@@ -138,7 +150,13 @@ function buildFeatureVector(row) {
     rate(pick('saves'), elapsed),
     rate(side === 'total' ? null : opponent('saves'), elapsed),
     rate(pick('fouls'), elapsed),
-    rate(side === 'total' ? null : opponent('fouls'), elapsed)
+    rate(side === 'total' ? null : opponent('fouls'), elapsed),
+    pressureMetric('shots'),
+    pressureMetric('shotsOnTarget'),
+    pressureMetric('dangerousAttacks'),
+    pressureMetric('corners'),
+    pressureMetric('xg'),
+    pressureMetric('bigChances')
   ];
   const values = raw.slice(0, CORE_SIGNALS.length);
   const missing = values.map(value => value == null ? 1 : 0);
@@ -726,11 +744,516 @@ function evaluateChronologicalEnsemble(history, options = {}) {
   };
 }
 
+
+/**
+ * Evaluate a candidate model with xG deliberately removed.
+ * This is a shadow-only, chronological test: it masks xG on historical
+ * snapshots that originally contained it, then compares the candidate with
+ * the existing live model on the exact same held-out matches.
+ * It does not produce or enable live predictions.
+ */
+function evaluateXglessShadow(history, options = {}) {
+  const requestedTrain = Number(options.minimumTrainMatches);
+  const minimumTrain = Number.isFinite(requestedTrain) && requestedTrain > 0
+    ? Math.max(30, Math.floor(requestedTrain)) : 100;
+  const minimumTest = Math.max(15, Number(options.minimumTestMatches) || 30);
+  const marketTypes = options.marketTypes || MARKET_TYPES;
+  // The pressure xG delta is also derived from xG. Excluding only the
+  // direct metric would let xG leak into the supposedly xG-less candidate.
+  const excluded = new Set([
+    'xgRate', 'xgRateMissing', 'xgPerShot', 'xgPerShotMissing',
+    'teamPressureXgRate', 'teamPressureXgRateMissing'
+  ]);
+  const featureIndexes = FEATURE_NAMES
+    .map((name, index) => ({ name, index }))
+    .filter(item => !excluded.has(item.name))
+    .map(item => item.index);
+  const byMarket = {};
+
+  for (const marketType of marketTypes) {
+    const selected = uniqueFirstRows(history, marketType)
+      .filter(item => metricFor(item.row.modelFeatures?.metrics || {}, 'xg', 'total') != null)
+      .map(item => {
+        const metrics = { ...(item.row.modelFeatures?.metrics || {}) };
+        delete metrics.xg;
+        delete metrics.xgHome;
+        delete metrics.xgAway;
+        const maskedRow = {
+          ...item.row,
+          modelFeatures: { ...item.row.modelFeatures, metrics }
+        };
+        return {
+          ...item,
+          maskedRow,
+          vector: buildFeatureVector(maskedRow)
+        };
+      })
+      .filter(item => item.vector);
+
+    // Separately evaluate fixtures whose real provider xG was absent.
+    // This is not the masked-xG comparison above: it measures actual missing-xG
+    // coverage and never mixes xG-present fixtures into this cohort.
+    const xgMissingSelected = uniqueFirstRows(history, marketType)
+      .filter(item => metricFor(item.row.modelFeatures?.metrics || {}, 'xg', 'total') == null)
+      .map(item => ({ ...item, vector: buildFeatureVector(item.row) }))
+      .filter(item => item.vector);
+    const missingSplitAt = Math.floor(xgMissingSelected.length * 0.7);
+    const missingInitialTrain = xgMissingSelected.slice(0, missingSplitAt);
+    const missingTest = xgMissingSelected.slice(missingSplitAt);
+    const missingTestStartMs = missingTest.length
+      ? Date.parse(missingTest[0].row.createdAt) : Infinity;
+    const missingTrain = missingInitialTrain.filter(item => {
+      const resolvedAtMs = Date.parse(item.row.resolvedAt || '');
+      return Number.isFinite(resolvedAtMs) && resolvedAtMs < missingTestStartMs;
+    });
+    const missingBase = {
+      available: false,
+      sampleMatches: xgMissingSelected.length,
+      trainMatches: missingTrain.length,
+      testMatches: missingTest.length,
+      purgedTrainMatches: missingInitialTrain.length - missingTrain.length,
+      mode: 'actual_xg_missing_cohort'
+    };
+    let xgMissingCohort;
+    if (missingTrain.length < minimumTrain || missingTest.length < minimumTest) {
+      xgMissingCohort = {
+        ...missingBase,
+        reason: 'Gerçek xG eksik maçlarda kronolojik test için yeterli bağımsız maç yok.'
+      };
+    } else {
+      const missingLabels = missingTrain.map(item => item.row.outcome ? 1 : 0);
+      if (new Set(missingLabels).size < 2) {
+        xgMissingCohort = {
+          ...missingBase,
+          reason: 'xG eksik eğitim kümesinde hem gol oldu hem gol olmadı sonucu bulunmalı.'
+        };
+      } else {
+        const missingModel = fitLogisticRegression(
+          missingTrain.map(item => item.vector),
+          missingLabels,
+          { ...options, featureIndexes }
+        );
+        const missingTestLabels = missingTest.map(item => item.row.outcome ? 1 : 0);
+        const missingCandidate = scoreProbabilities(
+          missingTest.map(item => missingModel.predict(item.vector)),
+          missingTestLabels
+        );
+        const missingBaseRate = missingLabels.reduce((sum, value) => sum + value, 0) /
+          missingLabels.length;
+        const missingBaseline = scoreProbabilities(
+          missingTest.map(() => missingBaseRate),
+          missingTestLabels
+        );
+        xgMissingCohort = {
+          ...missingBase,
+          available: Boolean(missingCandidate),
+          xglessCandidate: missingCandidate,
+          trainingPositiveRateBaseline: missingBaseline,
+          brierDeltaVsBaseRate: missingCandidate && missingBaseline
+            ? Math.round((missingCandidate.brier - missingBaseline.brier) * 10000) / 10000
+            : null,
+          note: 'Yalnızca gerçek sağlayıcı xG verisi bulunmayan bağımsız maçlar; xG ve xG türevleri modele alınmaz.'
+        };
+      }
+    }
+
+    const splitAt = Math.floor(selected.length * 0.7);
+    const initialTrain = selected.slice(0, splitAt);
+    const test = selected.slice(splitAt);
+    const testStartMs = test.length ? Date.parse(test[0].row.createdAt) : Infinity;
+    const train = initialTrain.filter(item => {
+      const resolvedAtMs = Date.parse(item.row.resolvedAt || '');
+      return Number.isFinite(resolvedAtMs) && resolvedAtMs < testStartMs;
+    });
+    const base = {
+      available: false,
+      sampleMatches: selected.length,
+      trainMatches: train.length,
+      testMatches: test.length,
+      purgedTrainMatches: initialTrain.length - train.length,
+      mode: 'shadow_only_xg_masked'
+    };
+    if (train.length < minimumTrain || test.length < minimumTest) {
+      byMarket[marketType] = {
+        ...base,
+        xgMissingCohort,
+        reason: 'xG çıkarılmış kronolojik gölge testi için yeterli bağımsız maç yok.'
+      };
+      continue;
+    }
+    const labels = train.map(item => item.row.outcome ? 1 : 0);
+    if (new Set(labels).size < 2) {
+      byMarket[marketType] = {
+        ...base,
+        xgMissingCohort,
+        reason: 'Eğitim kümesinde hem gol oldu hem gol olmadı sonucu bulunmalı.'
+      };
+      continue;
+    }
+
+    const model = fitLogisticRegression(
+      train.map(item => item.vector),
+      labels,
+      { ...options, featureIndexes }
+    );
+    const testLabels = test.map(item => item.row.outcome ? 1 : 0);
+    const candidate = scoreProbabilities(
+      test.map(item => model.predict(item.vector)),
+      testLabels
+    );
+
+    // Remove one signal family at a time, refit on training data only,
+    // and measure the change on the exact same held-out matches.
+    const signalFamilies = [
+      { name: 'isabetli_sut', signals: ['shotsOnTargetRate', 'shotAccuracy'] },
+      { name: 'toplam_sut', signals: ['shotsRate', 'shotAccuracy'] },
+      { name: 'tehlikeli_atak', signals: ['dangerousAttacksRate'] },
+      { name: 'atak', signals: ['attacksRate'] },
+      { name: 'topa_sahip_olma', signals: ['possessionEdge'] },
+      { name: 'korner', signals: ['cornerRate'] },
+      { name: 'kart', signals: ['ownRedCards', 'opponentRedCards', 'ownYellowCards', 'opponentYellowCards'] },
+      { name: 'faul', signals: ['ownFoulsRate', 'opponentFoulsRate'] },
+      { name: 'buyuk_firsat', signals: ['bigChanceRate'] },
+      { name: 'sut_isabet_orani', signals: ['shotAccuracy'] },
+      { name: 'kurtaris', signals: ['ownSavesRate', 'opponentSavesRate'] },
+      { name: 'momentum', signals: ['momentumAdjustment'] },
+      { name: 'takim_canli_baskisi', signals: [
+        'teamPressureShotsRate', 'teamPressureShotsOnTargetRate',
+        'teamPressureDangerousAttacksRate', 'teamPressureCornersRate',
+        'teamPressureXgRate', 'teamPressureBigChanceRate'
+      ] },
+      { name: 'gecmis_olasilik', signals: ['historicalProbability', 'historicalAvailable', 'historicalSampleStrength'] }
+    ];
+    const fullFeatureModel = fitLogisticRegression(
+      train.map(item => item.vector),
+      labels,
+      { ...options, featureIndexes: FEATURE_NAMES.map((_, index) => index) }
+    );
+    const fullFeatureScore = scoreProbabilities(
+      test.map(item => fullFeatureModel.predict(item.vector)),
+      testLabels
+    );
+    const noXgIndexes = FEATURE_NAMES
+      .map((name, index) => ({ name, index }))
+      .filter(item => !excluded.has(item.name))
+      .map(item => item.index);
+    const noXgModel = fitLogisticRegression(
+      train.map(item => item.vector),
+      labels,
+      { ...options, featureIndexes: noXgIndexes }
+    );
+    const noXgScoreOnSameMatches = scoreProbabilities(
+      test.map(item => noXgModel.predict(item.vector)),
+      testLabels
+    );
+    const xgContribution = fullFeatureScore && noXgScoreOnSameMatches ? {
+      fullFeatureModel: fullFeatureScore,
+      withoutXgSameMatches: noXgScoreOnSameMatches,
+      brierDeltaWhenXgRemoved: Math.round((noXgScoreOnSameMatches.brier - fullFeatureScore.brier) * 10000) / 10000,
+      logLossDeltaWhenXgRemoved: Math.round((noXgScoreOnSameMatches.logLoss - fullFeatureScore.logLoss) * 10000) / 10000,
+      accuracyDeltaWhenXgRemoved: Math.round((noXgScoreOnSameMatches.accuracy - fullFeatureScore.accuracy) * 10) / 10
+    } : null;
+
+    const ablationImpact = signalFamilies.map(family => {
+      const removed = new Set(family.signals);
+      const retainedIndexes = FEATURE_NAMES
+        .map((name, index) => ({ name, index }))
+        .filter(item => !removed.has(item.name) &&
+          !removed.has(item.name.replace(/Missing$/, '')))
+        .map(item => item.index);
+      const ablatedModel = fitLogisticRegression(
+        train.map(item => item.vector),
+        labels,
+        { ...options, featureIndexes: retainedIndexes }
+      );
+      const ablated = scoreProbabilities(
+        test.map(item => ablatedModel.predict(item.vector)),
+        testLabels
+      );
+      return {
+        signal: family.name,
+        brierDeltaWhenRemoved: ablated && candidate
+          ? Math.round((ablated.brier - candidate.brier) * 10000) / 10000 : null,
+        logLossDeltaWhenRemoved: ablated && candidate
+          ? Math.round((ablated.logLoss - candidate.logLoss) * 10000) / 10000 : null,
+        accuracyDeltaWhenRemoved: ablated && candidate
+          ? Math.round((ablated.accuracy - candidate.accuracy) * 10) / 10 : null
+      };
+    }).sort((a, b) =>
+      (b.brierDeltaWhenRemoved ?? -Infinity) - (a.brierDeltaWhenRemoved ?? -Infinity)
+    );
+
+    const liveRows = test.filter(item =>
+      liveModelProbabilityForRow(item.row) != null
+    );
+    const sameMatchCandidate = scoreProbabilities(
+      liveRows.map(item => model.predict(item.vector)),
+      liveRows.map(item => item.row.outcome ? 1 : 0)
+    );
+    const currentModel = scoreProbabilities(
+      liveRows.map(item => liveModelProbabilityForRow(item.row) / 100),
+      liveRows.map(item => item.row.outcome ? 1 : 0)
+    );
+    byMarket[marketType] = {
+      ...base,
+      xgMissingCohort,
+      available: Boolean(candidate),
+      xglessCandidate: candidate,
+      xglessCandidateSameMatches: sameMatchCandidate,
+      signalAblationImpact: ablationImpact,
+      xgContribution,
+      currentModelSameMatches: currentModel,
+      comparisonMatches: liveRows.length,
+      brierDeltaVsCurrent: sameMatchCandidate && currentModel
+        ? Math.round((sameMatchCandidate.brier - currentModel.brier) * 10000) / 10000
+        : null,
+      logLossDeltaVsCurrent: sameMatchCandidate && currentModel
+        ? Math.round((sameMatchCandidate.logLoss - currentModel.logLoss) * 10000) / 10000
+        : null,
+      accuracyDeltaVsCurrent: sameMatchCandidate && currentModel
+        ? Math.round((sameMatchCandidate.accuracy - currentModel.accuracy) * 10) / 10
+        : null,
+      note: 'Genel aday ölçümü tüm test maçlarını; mevcut model karşılaştırması ise yalnızca iki modelin de tahmini bulunan aynı maçları kullanır. xG, xG/şut ve bunların eksik-veri işaretleri modelden çıkarılmıştır. Test xG verisi bulunan geçmiş maçlarda xG maskelenerek yapılır; gerçek xG eksik maçlara genelleme garantisi değildir.'
+    };
+  }
+
+  return {
+    enabled: true,
+    mode: 'shadow_only_no_live_predictions',
+    trainingPolicy: 'Kronolojik %70 eğitim / %30 test; test başlangıcından sonra sonuçlanan eğitim maçları dışarıda bırakılır.',
+    minimumTrainMatches: minimumTrain,
+    minimumTestMatches: minimumTest,
+    excludedFeatures: [...excluded],
+    byMarket,
+    note: 'Bu rapor yalnızca xG olmadan çalışan adayın geçmiş testidir. Canlı OLUR/OLMAZ motorunu veya tahminleri değiştirmez.'
+  };
+}
+
+
+/**
+ * Train and evaluate a five-minute goal-window model from verified event labels.
+ * Match IDs, not snapshots, define the chronological train/test split so a
+ * fixture can never leak snapshots into both sets. This is diagnostics only.
+ */
+function evaluateGoalWindowShadow(observations, results, options = {}) {
+  const { labelFutureGoalWindow, labelFromScoreSnapshots } = require('./goal-window-labels');
+  const horizonMinutes = Math.max(1, Math.min(15, Number(options.horizonMinutes) || 5));
+  const minimumTrainMatches = Math.max(30, Math.floor(Number(options.minimumTrainMatches) || 100));
+  const minimumTestMatches = Math.max(15, Math.floor(Number(options.minimumTestMatches) || 30));
+  const resultsById = new Map();
+  for (const result of Array.isArray(results) ? results : []) {
+    const id = String(result?.matchId ?? result?.id ?? '');
+    if (id && Array.isArray(result.events)) resultsById.set(id, result);
+  }
+
+  const byMarket = {};
+  const eligible = [];
+  const excluded = {};
+  const seen = new Set();
+  for (const row of Array.isArray(observations) ? observations : []) {
+    const market = String(row?.predictionType || '');
+    if (market !== 'first_half_total' && market !== 'second_half_total') continue;
+    const matchId = String(row?.matchId ?? '');
+    const snapshotId = String(row?.id ?? '');
+    if (!matchId || !snapshotId || seen.has(snapshotId)) continue;
+    seen.add(snapshotId);
+    const result = resultsById.get(matchId);
+    if (!result) {
+      excluded.result_or_events_missing = (excluded.result_or_events_missing || 0) + 1;
+      continue;
+    }
+    const createdAtMs = Date.parse(row.createdAt || '');
+    const resolvedAtMs = Date.parse(result.finishedAt || '');
+    if (!Number.isFinite(createdAtMs) || !Number.isFinite(resolvedAtMs) ||
+        resolvedAtMs <= createdAtMs) {
+      excluded.snapshot_or_result_time_missing = (excluded.snapshot_or_result_time_missing || 0) + 1;
+      continue;
+    }
+    let label = labelFutureGoalWindow({
+      ...row, half: row.half, minute: row.minute, addedMinute: row.addedMinute
+    }, result.events, horizonMinutes);
+    if ((!label.eligible || !label.outcome) && result.eventsComplete !== true) {
+      const scoreLabel = labelFromScoreSnapshots(row, observations, horizonMinutes);
+      if (scoreLabel.eligible) label = scoreLabel;
+    }
+    if (!label.eligible) {
+      const reason = label.reason || 'label_ineligible';
+      excluded[reason] = (excluded[reason] || 0) + 1;
+      continue;
+    }
+    if (!label.outcome && result.eventsComplete !== true &&
+        label.source !== 'observed_score_snapshots') {
+      excluded.event_timeline_not_verified_complete =
+        (excluded.event_timeline_not_verified_complete || 0) + 1;
+      continue;
+    }
+    const vector = buildFeatureVector(row);
+    if (!vector) {
+      excluded.features_missing = (excluded.features_missing || 0) + 1;
+      continue;
+    }
+    eligible.push({
+      row, matchId, market, vector, label: label.outcome ? 1 : 0,
+      createdAtMs, resolvedAtMs
+    });
+  }
+
+  for (const market of ['first_half_total', 'second_half_total']) {
+    const allMarketRows = eligible.filter(item => item.market === market);
+    // Repeated snapshots from one fixture are correlated, not independent
+    // training examples. Select one representative snapshot per match: the
+    // one closest to minute 30 (first half) or 70 (second half).
+    const targetMinute = market === 'first_half_total' ? 30 : 70;
+    const selectedByMatch = new Map();
+    for (const item of allMarketRows) {
+      const clock = numberOrNull(item.row.minute);
+      const added = numberOrNull(item.row.addedMinute ?? 0) || 0;
+      const distance = clock == null ? Infinity : Math.abs(clock + added - targetMinute);
+      const previous = selectedByMatch.get(item.matchId);
+      if (!previous || distance < previous.distance ||
+          (distance === previous.distance && item.createdAtMs < previous.item.createdAtMs)) {
+        selectedByMatch.set(item.matchId, { item, distance });
+      }
+    }
+    const marketRows = [...selectedByMatch.values()].map(entry => entry.item);
+    const byMatch = new Map();
+    for (const item of marketRows) {
+      byMatch.set(item.matchId, {
+        matchId: item.matchId,
+        firstSnapshotAt: item.createdAtMs,
+        resolvedAtMs: item.resolvedAtMs
+      });
+    }
+    const orderedMatches = [...byMatch.values()].sort((a, b) =>
+      a.firstSnapshotAt - b.firstSnapshotAt || a.matchId.localeCompare(b.matchId)
+    );
+    const splitAt = Math.floor(orderedMatches.length * 0.7);
+    const initialTrainIds = new Set(orderedMatches.slice(0, splitAt).map(item => item.matchId));
+    const testMatches = orderedMatches.slice(splitAt);
+    const testStartAt = testMatches.length ? testMatches[0].firstSnapshotAt : Infinity;
+    const trainIds = new Set(orderedMatches
+      .filter(item => initialTrainIds.has(item.matchId) && item.resolvedAtMs < testStartAt)
+      .map(item => item.matchId));
+    const train = marketRows.filter(item => trainIds.has(item.matchId));
+    const testRows = marketRows.filter(item => testMatches.some(match => match.matchId === item.matchId));
+    const distinctTrainMatches = trainIds.size;
+    const distinctTestMatches = testMatches.length;
+    const base = {
+      available: false,
+      horizonMinutes,
+      eligibleSnapshots: allMarketRows.length,
+      selectedIndependentSnapshots: marketRows.length,
+      repeatedSnapshotsExcluded: allMarketRows.length - marketRows.length,
+      trainSnapshots: train.length,
+      testSnapshots: testRows.length,
+      trainMatches: distinctTrainMatches,
+      testMatches: distinctTestMatches,
+      purgedTrainMatches: initialTrainIds.size - distinctTrainMatches,
+      positiveRate: marketRows.length
+        ? Math.round(marketRows.reduce((sum, item) => sum + item.label, 0) / marketRows.length * 1000) / 1000
+        : null
+    };
+    if (distinctTrainMatches < minimumTrainMatches || distinctTestMatches < minimumTestMatches) {
+      byMarket[market] = {
+        ...base,
+        reason: 'Beş dakikalık gol penceresi için bağımsız ve kronolojik olarak doğrulanabilir maç sayısı yetersiz.'
+      };
+      continue;
+    }
+    const labels = train.map(item => item.label);
+    if (new Set(labels).size < 2) {
+      byMarket[market] = {
+        ...base,
+        reason: 'Eğitim kümesinde hem gol oldu hem gol olmadı örneği bulunmalı.'
+      };
+      continue;
+    }
+    // A remaining-half historical probability is not a five-minute feature.
+    const excludedNames = new Set([
+      'historicalProbability', 'historicalAvailable',
+      'historicalSampleStrength', 'historicalProbabilityMissing',
+      'historicalAvailableMissing', 'historicalSampleStrengthMissing'
+    ]);
+    const fullIndexes = FEATURE_NAMES
+      .map((name, index) => ({ name, index }))
+      .filter(item => !excludedNames.has(item.name))
+      .map(item => item.index);
+    // Remove every direct and derived xG input. In particular,
+    // teamPressureXgRate is an xG-derived delta and must not leak into
+    // the nominally xG-less comparison.
+    const noXgNames = new Set([
+      'xgRate', 'xgRateMissing',
+      'xgPerShot', 'xgPerShotMissing',
+      'teamPressureXgRate', 'teamPressureXgRateMissing'
+    ]);
+    const noXgIndexes = fullIndexes.filter(index => !noXgNames.has(FEATURE_NAMES[index]));
+    const fullModel = fitLogisticRegression(train.map(item => item.vector), labels, {
+      ...options, featureIndexes: fullIndexes
+    });
+    const noXgModel = fitLogisticRegression(train.map(item => item.vector), labels, {
+      ...options, featureIndexes: noXgIndexes
+    });
+    const testLabels = testRows.map(item => item.label);
+    const fullMetrics = scoreProbabilities(
+      testRows.map(item => fullModel.predict(item.vector)), testLabels
+    );
+    const noXgMetrics = scoreProbabilities(
+      testRows.map(item => noXgModel.predict(item.vector)), testLabels
+    );
+    const trainingPositiveRate = labels.reduce((sum, value) => sum + value, 0) / labels.length;
+    const baseRateBaseline = scoreProbabilities(
+      testRows.map(() => trainingPositiveRate), testLabels
+    );
+    const xgRows = testRows.filter(item =>
+      metricFor(item.row.modelFeatures?.metrics || {}, 'xg', 'total') != null
+    );
+    const missingXgRows = testRows.filter(item =>
+      metricFor(item.row.modelFeatures?.metrics || {}, 'xg', 'total') == null
+    );
+    byMarket[market] = {
+      ...base,
+      available: Boolean(fullMetrics && noXgMetrics),
+      fullFeatureModel: fullMetrics,
+      xglessModel: noXgMetrics,
+      xglessExcludedFeatures: [...noXgNames],
+      xglessIncludedFeatures: noXgIndexes.map(index => FEATURE_NAMES[index]),
+      trainingPositiveRate: Math.round(trainingPositiveRate * 1000) / 1000,
+      testPositiveRate: Math.round(testLabels.reduce((sum, value) => sum + value, 0) / testLabels.length * 1000) / 1000,
+      baseRateBaseline,
+      brierDeltaVsBaseRate: fullMetrics && baseRateBaseline
+        ? Math.round((fullMetrics.brier - baseRateBaseline.brier) * 10000) / 10000
+        : null,
+      xgPresentTestSnapshots: xgRows.length,
+      xgMissingTestSnapshots: missingXgRows.length,
+      xgPresentMatches: new Set(xgRows.map(item => item.matchId)).size,
+      xgMissingMatches: new Set(missingXgRows.map(item => item.matchId)).size,
+      note: 'Test metrikleri maç bazında ayrılmış kronolojik örneklerden hesaplanır. Bu gölge değerlendirme canlı tahmin üretmez.'
+    };
+  }
+  return {
+    enabled: true,
+    mode: 'five_minute_goal_window_chronological_shadow',
+    livePredictionChanged: false,
+    deploymentEligible: false,
+    horizonMinutes,
+    minimumTrainMatches,
+    minimumTestMatches,
+    eligibleSnapshots: eligible.length,
+    distinctMatches: new Set(eligible.map(item => item.matchId)).size,
+    excluded,
+    byMarket,
+    note: 'Yalnızca doğrulanmış olay zaman çizelgeleriyle etiketlenen geçmiş örnekler kullanılır. Kalan-maç olasılığı kısa pencere olasılığı yerine kullanılmaz; model canlı tahmine bağlanmaz.'
+  };
+}
+
+
 module.exports = {
   MARKET_TYPES,
   FEATURE_NAMES,
   buildFeatureVector,
   evaluateChronologicalEnsemble,
+  evaluateXglessShadow,
   evaluateLiveDecisionPoints,
+  evaluateGoalWindowShadow,
   scoreProbabilities
 };

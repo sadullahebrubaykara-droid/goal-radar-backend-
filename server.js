@@ -1,8 +1,10 @@
 'use strict';
 
-const { evaluateChronologicalEnsemble, evaluateLiveDecisionPoints } = require('./prediction-ensemble-backtest');
+const { evaluateChronologicalEnsemble, evaluateXglessShadow, evaluateLiveDecisionPoints, evaluateGoalWindowShadow } = require('./prediction-ensemble-backtest');
 const { calculateVakyrThreat, buildShadowComparison } = require('./vakyr-shadow');
 const { loadOpenFootballMatches } = require('./openfootball-results');
+const { createTeamPressureShadowTracker } = require('./team-pressure-shadow');
+const { normalizeHalf, buildGoalWindowShadowReport } = require('./goal-window-labels');
 
 const express = require('express');
 const cors = require('cors');
@@ -76,6 +78,8 @@ const terminalStatusChecks = new Map();
 const liveRequestTimestamps = [];
 const analyses = new Map();
 const completed = new Map();
+// Deduplicate one final PitchAPI event fetch per fixture during this process.
+const finalEventFetches = new Map();
 const preMatchAnalyses = new Map();
 const predictionHistory = [];
 const resultHistory = [];
@@ -454,6 +458,8 @@ function restoreResultRows(rows) {
         ? { ...row.statistics }
         : null,
       events: Array.isArray(row.events) ? row.events : [],
+      eventsFetch: row.statistics?._eventFetch && typeof row.statistics._eventFetch === 'object'
+        ? { ...row.statistics._eventFetch } : null,
       finishedAt: row.finished_at
     };
     // Only verified final football scores belong in completed history.
@@ -786,9 +792,16 @@ function normalizeMatchEvents(events, match = {}) {
     // provider field, but do not render a misleading "+0" stoppage label.
     const added = rawAdded != null && Number(rawAdded) > 0
       ? rawAdded : null;
+    // Normalize provider period labels only when explicitly supplied.
+    // Unknown/missing periods remain absent; downstream validation excludes them.
+    const half = normalizeHalf(
+      event.half ?? event.half_number ?? event.halfNumber ??
+      event.period ?? event.period_name ?? event.periodName ?? event.phase
+    );
 
     return {
       ...event,
+      ...(half ? { half } : {}),
       ...(side ? { side, teamSide: side } : {}),
       ...(teamName ? { team: { ...(typeof team === 'object' ? team : {}), name: teamName } } : {}),
       ...(rawType ? { type: String(rawType) } : {}),
@@ -2061,6 +2074,7 @@ function predictHalfMarkets(stats, m, half) {
     : poissonGoalProbability(totalXg, elapsed, remaining);
   const totalContextAdjustment = contextualTotalGoalAdjustment(stats);
   const momentum = liveMomentumAdjustment(stats, m, half);
+  const teamPressureShadow = teamPressureShadowTracker.record(m.id, half, stats, m);
   // Recent 4-10 minute tempo is a bounded context adjustment, not a seventh
   // base factor. The six fixed weights and their missing-data behavior remain intact.
   const totalHazardMultiplier = Math.max(0.85,
@@ -2210,7 +2224,8 @@ function predictHalfMarkets(stats, m, half) {
     metricCoveragePercent: Math.round(metricCoverage * 100),
     requiredCoveragePercent: 75,
     availableMetrics,
-    missingMetrics
+    missingMetrics,
+    teamPressureShadow
   };
 
   return { total, home, away, diagnostics };
@@ -2328,6 +2343,7 @@ function leagueStrengthShareAdjustment(standings, homeName, awayName) {
 
 
 const liveMomentumHistory = new Map();
+const teamPressureShadowTracker = createTeamPressureShadowTracker();
 
 function liveMomentumAdjustment(stats, match, half, currentTime = Date.now()) {
   if (!stats || !match?.id || !Number.isFinite(Number(currentTime))) {
@@ -3065,6 +3081,7 @@ function performanceSummary(history = predictionHistory) {
     buckets,
     confidenceBands,
     chronologicalEnsemble: evaluateChronologicalEnsemble(history),
+    xglessShadow: evaluateXglessShadow(history),
     liveDecisionPoints: evaluateLiveDecisionPoints(history),
     verified90: Boolean(ninetyBand?.verified_90),
     confidencePolicy: {
@@ -3165,7 +3182,7 @@ function predictionPhaseGoals(m, predictionType) {
   return total;
 }
 
-function saveSnapshot(m, predictionType, pred, baseline = null, stats = null, shadowShotXg = null) {
+function saveSnapshot(m, predictionType, pred, baseline = null, stats = null, shadowShotXg = null, teamPressureShadow = null) {
   if (!pred?.available) return;
   const half = predictionType.startsWith('first_half') ? 1
     : predictionType.startsWith('second_half') ? 2 : 3;
@@ -3244,11 +3261,16 @@ function saveSnapshot(m, predictionType, pred, baseline = null, stats = null, sh
         calibrationPhaseVersion: 2,
         metrics,
         shadow: (() => {
+          const shadow = {};
           const shotXg = shadowShotXg || pitchApiShotXgCache.get(String(
             m.providerMatchIds?.pitchapi ||
             (m.provider === 'pitchapi' ? (m.providerMatchId || m.id) : '')
           ))?.data;
-          return shotXg ? { shotXg } : {};
+          if (shotXg) shadow.shotXg = shotXg;
+          if (teamPressureShadow && typeof teamPressureShadow === 'object') {
+            shadow.teamPressureShadow = teamPressureShadow;
+          }
+          return shadow;
         })(),
         context: (() => {
           // Keep the stored timing identical to the active predictor. The
@@ -3499,6 +3521,83 @@ function buildSpecialMarketModels(match, history = resultHistory) {
   };
 }
 
+async function fetchFinalMatchEvents(match) {
+  if (!match || typeof match !== 'object') return Promise.resolve(match);
+  // Do not spend provider quota on canceled, postponed or abandoned fixtures.
+  if (!isFinalResultStatus(match.status)) return Promise.resolve(match);
+  const pitchId = match.providerMatchIds?.pitchapi ||
+    (match.provider === 'pitchapi' ? (match.providerMatchId || match.id) : null);
+  if (!pitchId) {
+    return Promise.resolve({
+      ...match,
+      eventsFetch: match.eventsFetch || {
+        status: 'not_available',
+        source: null,
+        fetchedAt: null,
+        fetchedCount: 0
+      }
+    });
+  }
+
+  const key = String(match.id || pitchId);
+  const cached = finalEventFetches.get(key);
+  const retryAfterMs = 15 * 60 * 1000;
+  if (cached?.promise) return cached.promise;
+  // Retry even a non-empty response later: providers can publish late incidents
+  // after the first final-status transition. Never treat one fetch as complete.
+  if (cached?.result && Date.now() - cached.at < retryAfterMs) {
+    return Promise.resolve(cached.result);
+  }
+
+  const entry = { at: Date.now(), status: 'pending', result: null, promise: null };
+  const task = (async () => {
+    const fetchedAt = now();
+    try {
+      const body = await pitchGet('/matches/' + enc(pitchId) + '/events');
+      const rawEvents = unwrapEvents(body);
+      const events = rawEvents.length
+        ? normalizeMatchEvents(rawEvents, match)
+        : normalizeMatchEvents(match.events, match);
+      return {
+        ...match,
+        ...(events.length ? { events } : {}),
+        eventsFetch: {
+          status: rawEvents.length ? 'ok_with_events' : 'ok_empty',
+          source: 'pitchapi',
+          fetchedAt,
+          fetchedCount: rawEvents.length
+        }
+      };
+    } catch (error) {
+      console.warn('Maç bitişinde PitchAPI olayları alınamadı:', key, error.message);
+      return {
+        ...match,
+        eventsFetch: {
+          status: 'error',
+          source: 'pitchapi',
+          fetchedAt,
+          fetchedCount: 0,
+          error: String(error.message || 'event_fetch_failed').slice(0, 180)
+        }
+      };
+    }
+  })();
+
+  entry.promise = task.then(result => {
+    entry.promise = null;
+    entry.at = Date.now();
+    entry.status = result.eventsFetch?.status || 'unknown';
+    entry.result = result;
+    return result;
+  });
+  finalEventFetches.set(key, entry);
+  // Bound bookkeeping for long-running backend processes.
+  while (finalEventFetches.size > 1000) {
+    finalEventFetches.delete(finalEventFetches.keys().next().value);
+  }
+  return entry.promise;
+}
+
 function finishMatch(m) {
   stopPitchLiveStream(m.id);
 
@@ -3543,9 +3642,34 @@ function finishMatch(m) {
           status: previousCompleted.status || 'FT',
           statistics: previousCompleted.statistics || previousCompleted.finalStatistics || null,
           events: normalizeMatchEvents(previousCompleted.events, previousCompleted),
+          eventsFetch: previousCompleted.eventsFetch || null,
           finishedAt: previousCompleted.finishedAt || now()
         };
     if (existingIndex < 0) pushBounded(resultHistory, canonical, 1000);
+
+    // A later successful final-event retry enriches the existing canonical
+    // result without changing its verified score or rewriting resolved labels.
+    if (canonical && m.eventsFetch) {
+      const incomingEvents = normalizeMatchEvents(m.events, m);
+      const existingEvents = Array.isArray(canonical.events) ? canonical.events : [];
+      if (m.eventsFetch.status === 'ok_with_events' &&
+          incomingEvents.length >= existingEvents.length &&
+          incomingEvents.length > 0 &&
+          JSON.stringify(incomingEvents) !== JSON.stringify(existingEvents)) {
+        // The provider endpoint returns the current event list, not a delta.
+        // Accept same-length corrections/additions but never replace richer
+        // stored timelines with an empty or shorter response.
+        canonical.events = incomingEvents;
+      }
+      canonical.eventsFetch = { ...m.eventsFetch };
+      const statistics = canonical.statistics && typeof canonical.statistics === 'object'
+        ? { ...canonical.statistics }
+        : {};
+      statistics._eventFetch = { ...m.eventsFetch };
+      canonical.statistics = statistics;
+      completed.set(m.id, { ...previousCompleted, events: canonical.events, eventsFetch: canonical.eventsFetch });
+      persistResult(canonical);
+    }
 
     if (incomingScore && incomingScore !== previousScore && canonical) {
       const statistics = canonical.statistics && typeof canonical.statistics === 'object'
@@ -3612,6 +3736,8 @@ function finishMatch(m) {
     statistics: {
       ...(finalStatistics && typeof finalStatistics === 'object' ? finalStatistics : {}),
       _modelMeta: { league: m.league || '', capturedAt: now() },
+      ...(m.eventsFetch && typeof m.eventsFetch === 'object'
+        ? { _eventFetch: { ...m.eventsFetch } } : {}),
       // Keep provider identity and kickoff context with the canonical result.
       // This enables later cross-provider duplicate audits without guessing
       // from team names or changing the primary match_id key.
@@ -4221,16 +4347,21 @@ async function analyze(m, live) {
   lastPeriod.set(m.id, half);
 
   const ht = halfTimeScores.get(m.id);
-  saveSnapshot(m, 'remaining_match', remainingMatch, totalGoals(m), currentMatchStats, shadowShotXg);
+  const activePressureShadow = half === 1
+    ? firstMarkets.diagnostics?.teamPressureShadow || null
+    : secondMarkets.diagnostics?.teamPressureShadow || null;
+  saveSnapshot(m, 'remaining_match', remainingMatch, totalGoals(m), currentMatchStats, shadowShotXg, activePressureShadow);
   if (half === 1) {
-    saveSnapshot(m, 'first_half_total', calibratedFirstHalf.total, totalGoals(m), firstHalfStats, shadowShotXg);
-    saveSnapshot(m, 'first_half_home', calibratedFirstHalf.home, m.homeScore, firstHalfStats, shadowShotXg);
-    saveSnapshot(m, 'first_half_away', calibratedFirstHalf.away, m.awayScore, firstHalfStats, shadowShotXg);
+    const pressureShadow = firstMarkets.diagnostics?.teamPressureShadow || null;
+    saveSnapshot(m, 'first_half_total', calibratedFirstHalf.total, totalGoals(m), firstHalfStats, shadowShotXg, pressureShadow);
+    saveSnapshot(m, 'first_half_home', calibratedFirstHalf.home, m.homeScore, firstHalfStats, shadowShotXg, pressureShadow);
+    saveSnapshot(m, 'first_half_away', calibratedFirstHalf.away, m.awayScore, firstHalfStats, shadowShotXg, pressureShadow);
   }
   if (half === 2 && ht) {
-    saveSnapshot(m, 'second_half_total', calibratedSecondHalf.total, totalGoals(m) - ht.total, secondHalfStats, shadowShotXg);
-    saveSnapshot(m, 'second_half_home', calibratedSecondHalf.home, Number(m.homeScore) - ht.home, secondHalfStats, shadowShotXg);
-    saveSnapshot(m, 'second_half_away', calibratedSecondHalf.away, Number(m.awayScore) - ht.away, secondHalfStats, shadowShotXg);
+    const pressureShadow = secondMarkets.diagnostics?.teamPressureShadow || null;
+    saveSnapshot(m, 'second_half_total', calibratedSecondHalf.total, totalGoals(m) - ht.total, secondHalfStats, shadowShotXg, pressureShadow);
+    saveSnapshot(m, 'second_half_home', calibratedSecondHalf.home, Number(m.homeScore) - ht.home, secondHalfStats, shadowShotXg, pressureShadow);
+    saveSnapshot(m, 'second_half_away', calibratedSecondHalf.away, Number(m.awayScore) - ht.away, secondHalfStats, shadowShotXg, pressureShadow);
   }
   const activePrediction = half === 1 ? calibratedFirstHalf.total
     : half === 2 ? calibratedSecondHalf.total : null;
@@ -5582,7 +5713,8 @@ async function refreshFixtures() {
         console.warn('Canlı maç için fikstür bitiş bilgisi ertelendi:', match.id, match.status);
         continue;
       }
-      finishMatch(match);
+      const finalMatch = await fetchFinalMatchEvents(match);
+      finishMatch(finalMatch);
       continue;
     }
     if (!old) {
@@ -5786,12 +5918,13 @@ async function refreshLive() {
           };
 
           if (isOver(summaryMatch) || DEAD.includes(summaryStatus)) {
-            finishMatch({
+            const finalMatch = await fetchFinalMatchEvents({
               ...summaryMatch,
               live: false,
               updatedAt: now(),
               lastProviderCheckAt: now()
             });
+            finishMatch(finalMatch);
             continue;
           }
 
@@ -5906,7 +6039,8 @@ async function refreshLive() {
             }
           }
           terminalStatusChecks.delete(previous.id);
-          finishMatch(next);
+          const finalMatch = await fetchFinalMatchEvents(next);
+          finishMatch(finalMatch);
           continue;
         }
         terminalStatusChecks.delete(previous.id);
@@ -5988,6 +6122,53 @@ function requireAdmin(req, res, next) {
 
 
 const app = express();
+
+// Read-only retrospective measurement. It never changes live predictions,
+// weights, confidence gates, or stored outcomes.
+app.get('/admin/goal-window-shadow/report', requireAdmin, (req, res) => {
+  const requestedHorizon = Number(req.query.horizonMinutes);
+  const horizonMinutes = Number.isFinite(requestedHorizon) &&
+    requestedHorizon >= 1 && requestedHorizon <= 15
+    ? requestedHorizon
+    : 5;
+  const report = buildGoalWindowShadowReport(
+    predictionHistory,
+    resultHistory,
+    horizonMinutes
+  );
+  const modelEvaluation = evaluateGoalWindowShadow(
+    predictionHistory,
+    resultHistory,
+    { horizonMinutes }
+  );
+  return res.json({
+    success: true,
+    report,
+    modelEvaluation,
+    dataQuality: {
+      resultHistoryRows: resultHistory.length,
+      snapshotsInMemory: predictionHistory.length,
+      eventTimelinesMarkedComplete: resultHistory.filter(
+        row => row.eventsComplete === true
+      ).length,
+      pitchApiEventFetches: resultHistory.filter(
+        row => row.eventsFetch?.source === 'pitchapi'
+      ).length,
+      pitchApiEventFetchEmpty: resultHistory.filter(
+        row => row.eventsFetch?.status === 'ok_empty'
+      ).length,
+      pitchApiEventFetchErrors: resultHistory.filter(
+        row => row.eventsFetch?.status === 'error'
+      ).length,
+      observedEventRows: resultHistory.reduce(
+        (sum, row) => sum + (Array.isArray(row.events) ? row.events.length : 0), 0
+      ),
+      warning: 'Başarılı olay endpoint isteği tek başına olay listesinin eksiksiz olduğunu kanıtlamaz. Eksiksizliği doğrulanmayan listeler gol olmadı etiketi üretmez; gözlenen goller pozitif örnek sayılabilir.'
+    },
+    generatedAt: now()
+  });
+});
+
 
 app.get('/admin/providers/bigballsdata/live-stats', requireAdmin, async (req, res) => {
   if (!BBS_API_KEY) {
@@ -7679,7 +7860,13 @@ async function buildMatchDetails(match) {
     try {
       const eventBody = await pitchGet('/matches/' + enc(pitchId) + '/events');
       const fetchedEvents = unwrapEvents(eventBody);
-      if (fetchedEvents.length) events = normalizeMatchEvents(fetchedEvents, match);
+      if (fetchedEvents.length) {
+        events = normalizeMatchEvents(fetchedEvents, match);
+        // Retain the verified provider event payload on the live match object.
+        // When the match is finalized, the canonical result writer persists it.
+        // Empty provider responses never erase previously observed incidents.
+        match.events = events;
+      }
     } catch (error) {
       console.warn('PitchAPI maç olayları alınamadı:', match.id, error.message);
     }
