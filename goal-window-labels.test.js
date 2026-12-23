@@ -212,7 +212,7 @@ test('retrospective report uses live score snapshots when event completeness is 
     half: 2, minute: 75, score: '0-0', createdAt: '2026-01-01T12:05:00.000Z'
   };
   const report = buildGoalWindowShadowReport([start, followup], [
-    { matchId: 'score-report', events: [], eventsComplete: false }
+    { matchId: 'score-report', finishedAt: '2026-01-01T12:10:00.000Z', events: [], eventsComplete: false }
   ]);
   assert.equal(report.eligibleSnapshots, 1);
   assert.equal(report.noGoalWithinWindow, 1);
