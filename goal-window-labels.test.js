@@ -70,6 +70,20 @@ test('ignores non-goal events and accepts normalized first/second-half labels', 
   assert.equal(result.outcome, true);
 });
 
+test('accepts raw provider aliases for half and added-minute clocks', () => {
+  const result = labelFutureGoalWindow(
+    { half: 2, minute: 70, addedMinute: 0 },
+    [{
+      event_type: 'Goal',
+      half_number: 2,
+      minute: 74,
+      minute_added: 2
+    }]
+  );
+  assert.equal(result.eligible, true);
+  assert.equal(result.outcome, true);
+});
+
 test('rejects invalid snapshot clocks and invalid horizons', () => {
   assert.equal(
     labelFutureGoalWindow({ half: 2, minute: 'unknown' }, []).eligible,
