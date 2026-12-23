@@ -1,6 +1,6 @@
 'use strict';
 
-const { evaluateChronologicalEnsemble, evaluateXglessShadow, evaluateLiveDecisionPoints } = require('./prediction-ensemble-backtest');
+const { evaluateChronologicalEnsemble, evaluateXglessShadow, evaluateLiveDecisionPoints, evaluateGoalWindowShadow } = require('./prediction-ensemble-backtest');
 const { calculateVakyrThreat, buildShadowComparison } = require('./vakyr-shadow');
 const { loadOpenFootballMatches } = require('./openfootball-results');
 const { createTeamPressureShadowTracker } = require('./team-pressure-shadow');
@@ -6025,9 +6025,15 @@ app.get('/admin/goal-window-shadow/report', requireAdmin, (req, res) => {
     resultHistory,
     horizonMinutes
   );
+  const modelEvaluation = evaluateGoalWindowShadow(
+    predictionHistory,
+    resultHistory,
+    { horizonMinutes }
+  );
   return res.json({
     success: true,
     report,
+    modelEvaluation,
     dataQuality: {
       resultHistoryRows: resultHistory.length,
       snapshotsInMemory: predictionHistory.length,
