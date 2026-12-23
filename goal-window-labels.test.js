@@ -284,6 +284,12 @@ test('five-minute shadow evaluator splits by match and keeps remaining-match pro
         }
       }
     });
+    // A second same-match snapshot must not double-weight this fixture.
+    observations.push({
+      ...observations[observations.length - 1],
+      id: matchId + ':snapshot-copy',
+      createdAt: new Date(Date.parse(createdAt) + 1000).toISOString()
+    });
     results.push({
       matchId,
       finishedAt,
@@ -303,6 +309,9 @@ test('five-minute shadow evaluator splits by match and keeps remaining-match pro
   assert.equal(report.livePredictionChanged, false);
   assert.equal(report.mode, 'five_minute_goal_window_chronological_shadow');
   assert.equal(market.available, true);
+  assert.equal(market.eligibleSnapshots, 120);
+  assert.equal(market.selectedIndependentSnapshots, 60);
+  assert.equal(market.repeatedSnapshotsExcluded, 60);
   assert.equal(market.trainMatches, 42);
   assert.equal(market.testMatches, 18);
   assert.equal(market.fullFeatureModel.count, 18);
