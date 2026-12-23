@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { labelFutureGoalWindow } = require('./goal-window-labels');
+const { labelFutureGoalWindow, buildGoalWindowShadowReport } = require('./goal-window-labels');
 
 const snapshot = { half: 2, minute: 70, addedMinute: 0 };
 
@@ -82,6 +82,28 @@ test('accepts raw provider aliases for half and added-minute clocks', () => {
   );
   assert.equal(result.eligible, true);
   assert.equal(result.outcome, true);
+});
+
+
+test('retrospective report uses only completed results with explicit event clocks and halves', () => {
+  const report = buildGoalWindowShadowReport([
+    { id: 'snap-a', matchId: 'match-a', predictionType: 'second_half_total', half: 2, minute: 70, addedMinute: 0 },
+    { id: 'snap-b', matchId: 'match-a', predictionType: 'second_half_total', half: 2, minute: 80, addedMinute: 0 },
+    { id: 'snap-c', matchId: 'match-b', predictionType: 'second_half_total', half: 2, minute: 70, addedMinute: 0 },
+    { id: 'snap-d', matchId: 'match-c', predictionType: 'remaining_match', half: 3, minute: 70, addedMinute: 0 }
+  ], [
+    { matchId: 'match-a', events: [{ type: 'Goal', half: 2, minute: 74, addedMinute: 0 }] },
+    { matchId: 'match-b', events: [{ type: 'Goal', minute: 72 }] }
+  ]);
+
+  assert.equal(report.mode, 'retrospective_events_only_shadow');
+  assert.equal(report.totalSnapshots, 3);
+  assert.equal(report.eligibleSnapshots, 2);
+  assert.equal(report.goalWithinWindow, 1);
+  assert.equal(report.noGoalWithinWindow, 1);
+  assert.equal(report.distinctMatches, 1);
+  assert.equal(report.excluded.goal_event_clock_or_half_ambiguous, 1);
+  assert.equal(report.byMarket.second_half_total.eligible, 2);
 });
 
 test('rejects invalid snapshot clocks and invalid horizons', () => {
