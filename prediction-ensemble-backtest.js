@@ -1036,7 +1036,7 @@ function evaluateXglessShadow(history, options = {}) {
  * fixture can never leak snapshots into both sets. This is diagnostics only.
  */
 function evaluateGoalWindowShadow(observations, results, options = {}) {
-  const { labelFutureGoalWindow } = require('./goal-window-labels');
+  const { labelFutureGoalWindow, labelFromScoreSnapshots } = require('./goal-window-labels');
   const horizonMinutes = Math.max(1, Math.min(15, Number(options.horizonMinutes) || 5));
   const minimumTrainMatches = Math.max(30, Math.floor(Number(options.minimumTrainMatches) || 100));
   const minimumTestMatches = Math.max(15, Math.floor(Number(options.minimumTestMatches) || 30));
@@ -1069,15 +1069,20 @@ function evaluateGoalWindowShadow(observations, results, options = {}) {
       excluded.snapshot_or_result_time_missing = (excluded.snapshot_or_result_time_missing || 0) + 1;
       continue;
     }
-    const label = labelFutureGoalWindow({
-      half: row.half, minute: row.minute, addedMinute: row.addedMinute
+    let label = labelFutureGoalWindow({
+      ...row, half: row.half, minute: row.minute, addedMinute: row.addedMinute
     }, result.events, horizonMinutes);
+    if ((!label.eligible || !label.outcome) && result.eventsComplete !== true) {
+      const scoreLabel = labelFromScoreSnapshots(row, observations, horizonMinutes);
+      if (scoreLabel.eligible) label = scoreLabel;
+    }
     if (!label.eligible) {
       const reason = label.reason || 'label_ineligible';
       excluded[reason] = (excluded[reason] || 0) + 1;
       continue;
     }
-    if (!label.outcome && result.eventsComplete !== true) {
+    if (!label.outcome && result.eventsComplete !== true &&
+        label.source !== 'observed_score_snapshots') {
       excluded.event_timeline_not_verified_complete =
         (excluded.event_timeline_not_verified_complete || 0) + 1;
       continue;
