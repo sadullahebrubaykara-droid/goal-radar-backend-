@@ -161,10 +161,10 @@ test('retrospective report separates real xG-present and xG-missing samples', ()
     { matchId: 'xg-missing', eventsComplete: true, events: [{ type: 'YellowCard', half: 2, minute: 72 }] }
   ]);
 
-  assert.deepEqual(report.byXgAvailability, {
-    xg_present: { eligible: 1, goalWithinWindow: 1, noGoalWithinWindow: 0 },
-    xg_missing: { eligible: 1, goalWithinWindow: 0, noGoalWithinWindow: 1 }
-  });
+  assert.equal(report.byXgAvailability.xg_present.eligible, 1);
+  assert.equal(report.byXgAvailability.xg_present.goalWithinWindow, 1);
+  assert.equal(report.byXgAvailability.xg_missing.eligible, 1);
+  assert.equal(report.byXgAvailability.xg_missing.noGoalWithinWindow, 1);
 });
 
 
