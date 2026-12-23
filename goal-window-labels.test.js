@@ -250,3 +250,85 @@ test('scores stored forecast probabilities with Brier score for verified outcome
   assert.ok(Math.abs(report.byXgAvailability.xg_present.brierScore - 0.04) < 1e-9);
   assert.ok(Math.abs(report.byXgAvailability.xg_missing.brierScore - 0.04) < 1e-9);
 });
+
+
+test('five-minute shadow evaluator splits by match and keeps remaining-match probability out', () => {
+  const { evaluateGoalWindowShadow } = require('./prediction-ensemble-backtest');
+  const observations = [];
+  const results = [];
+  for (let index = 0; index < 60; index += 1) {
+    const matchId = 'window-match-' + index;
+    const createdAt = new Date(Date.UTC(2026, 0, 1 + index, 12)).toISOString();
+    const finishedAt = new Date(Date.UTC(2026, 0, 1 + index, 14)).toISOString();
+    const outcome = index % 2 === 0;
+    observations.push({
+      id: matchId + ':snapshot',
+      matchId,
+      predictionType: 'second_half_total',
+      half: 2,
+      minute: 60,
+      addedMinute: 0,
+      score: '0-0',
+      createdAt,
+      modelFeatures: {
+        schemaVersion: 1,
+        metrics: {
+          xg: index % 3 === 0 ? 0.7 : 0.2,
+          xgHome: index % 3 === 0 ? 0.4 : 0.1,
+          xgAway: index % 3 === 0 ? 0.3 : 0.1,
+          shots: 8 + (index % 4),
+          shotsOnTarget: 3 + (index % 2),
+          dangerousAttacks: 20 + index,
+          attacks: 40 + index,
+          possessionHome: 55
+        }
+      }
+    });
+    results.push({
+      matchId,
+      finishedAt,
+      eventsComplete: true,
+      events: outcome
+        ? [{ type: 'Goal', half: 2, minute: 63, addedMinute: 0 }]
+        : []
+    });
+  }
+
+  const report = evaluateGoalWindowShadow(observations, results, {
+    minimumTrainMatches: 30,
+    minimumTestMatches: 15,
+    iterations: 200
+  });
+  const market = report.byMarket.second_half_total;
+  assert.equal(report.livePredictionChanged, false);
+  assert.equal(report.mode, 'five_minute_goal_window_chronological_shadow');
+  assert.equal(market.available, true);
+  assert.equal(market.trainMatches, 42);
+  assert.equal(market.testMatches, 18);
+  assert.equal(market.fullFeatureModel.count, 18);
+  assert.equal(market.xglessModel.count, 18);
+});
+
+test('five-minute shadow evaluator refuses to train without enough independent matches', () => {
+  const { evaluateGoalWindowShadow } = require('./prediction-ensemble-backtest');
+  const observations = [{
+    id: 'one-snapshot',
+    matchId: 'one-match',
+    predictionType: 'second_half_total',
+    half: 2,
+    minute: 60,
+    addedMinute: 0,
+    score: '0-0',
+    createdAt: '2026-01-01T12:00:00.000Z',
+    modelFeatures: { schemaVersion: 1, metrics: { shots: 4, shotsOnTarget: 1 } }
+  }];
+  const results = [{
+    matchId: 'one-match',
+    finishedAt: '2026-01-01T14:00:00.000Z',
+    eventsComplete: true,
+    events: []
+  }];
+  const report = evaluateGoalWindowShadow(observations, results);
+  assert.equal(report.byMarket.second_half_total.available, false);
+  assert.equal(report.byMarket.second_half_total.trainMatches, 0);
+});
