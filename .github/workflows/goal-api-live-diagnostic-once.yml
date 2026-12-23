@@ -1,0 +1,27 @@
+name: One-time GOAL API Live Diagnostic
+
+on:
+  push:
+    branches:
+      - diagnostic/goal-api-live-state-once
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Query protected read-only diagnostic
+        env:
+          ADMIN_KEY: ${{ secrets.ADMIN_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$ADMIN_KEY"
+          curl --fail-with-body --silent --show-error --max-time 90 \
+            -H "x-api-key: ${ADMIN_KEY}" \
+            "https://goal-radar-backend.onrender.com/admin/providers/pitchapi/live-state" \
+            -o diagnostic.json
+          echo "## GOAL API live statistics diagnostic" >> "$GITHUB_STEP_SUMMARY"
+          jq . diagnostic.json | tee -a "$GITHUB_STEP_SUMMARY"
