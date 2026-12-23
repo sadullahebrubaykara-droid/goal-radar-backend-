@@ -6791,6 +6791,22 @@ app.get('/health/pitchapi', requireAdmin, (req, res) => {
         extractStats(data, parsed, '', 0, match);
         return Object.keys(parsed).sort();
       };
+      // Report provider field names only (never values or raw payloads). This
+      // separates "provider did not send it" from "our stat normalizer missed it".
+      const rawTopLevelKeysFor = data => data && typeof data === 'object' && !Array.isArray(data)
+        ? Object.keys(data).sort().slice(0, 80)
+        : [];
+      const rawStatItemKeysFor = data => {
+        if (!data || typeof data !== 'object') return [];
+        const containers = [
+          data.stats, data.statistics, data.data?.stats, data.data?.statistics,
+          data.periods, data.data?.periods
+        ];
+        const rows = containers.flatMap(value => Array.isArray(value) ? value : []);
+        return [...new Set(rows
+          .filter(item => item && typeof item === 'object' && !Array.isArray(item))
+          .flatMap(item => Object.keys(item)))].sort().slice(0, 100);
+      };
       return {
         home: match.home,
         away: match.away,
@@ -6804,12 +6820,16 @@ app.get('/health/pitchapi', requireAdmin, (req, res) => {
         live_snapshot_sufficient: snapshot
           ? hasSufficientPitchStats(snapshot, match, currentHalf(match, true)) : false,
         live_snapshot_metric_keys: metricKeysFor(snapshot),
+        live_snapshot_provider_raw_top_level_keys: rawTopLevelKeysFor(snapshot),
+        live_snapshot_provider_raw_stat_item_keys: rawStatItemKeysFor(snapshot),
         stats_cache_present: Boolean(cache),
         stats_cache_age_ms: cache ? Math.max(0, Date.now() - cache.at) : null,
         stats_cache_recognized: Boolean(cache?.recognized),
         stats_cache_sufficient: cache
           ? hasSufficientPitchStats(cache.data, match, currentHalf(match, true)) : false,
-        stats_cache_metric_keys: metricKeysFor(cache?.data)
+        stats_cache_metric_keys: metricKeysFor(cache?.data),
+        stats_cache_provider_raw_top_level_keys: rawTopLevelKeysFor(cache?.data),
+        stats_cache_provider_raw_stat_item_keys: rawStatItemKeysFor(cache?.data)
       };
     });
   res.json({
