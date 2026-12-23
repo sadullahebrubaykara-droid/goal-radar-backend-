@@ -6775,6 +6775,53 @@ app.get('/health', (req, res) => {
   });
 });
 
+
+app.get('/health/pitchapi', (req, res) => {
+  const liveList = [...matches.values()].filter(isLive);
+  const rows = liveList
+    .filter(match => match.provider === 'pitchapi' || match.providerMatchIds?.pitchapi)
+    .map(match => {
+      const providerId = verifiedPitchApiMatchId(match);
+      const stream = pitchLiveStreams.get(String(match.id));
+      const cache = providerId ? pitchApiStatsCache.get(String(providerId)) : null;
+      const snapshot = stream?.lastSnapshot || null;
+      return {
+        home: match.home,
+        away: match.away,
+        minute: match.minute ?? null,
+        pitchapi_id_verified: Boolean(providerId),
+        stream_connected: Boolean(stream?.connected),
+        stream_age_since_event_ms: stream?.lastEventAt
+          ? Math.max(0, Date.now() - stream.lastEventAt) : null,
+        live_snapshot_present: Boolean(snapshot),
+        live_snapshot_recognized: snapshot ? hasRecognizedPitchStats(snapshot, match) : false,
+        live_snapshot_sufficient: snapshot
+          ? hasSufficientPitchStats(snapshot, match, currentHalf(match, true)) : false,
+        stats_cache_present: Boolean(cache),
+        stats_cache_age_ms: cache ? Math.max(0, Date.now() - cache.at) : null,
+        stats_cache_recognized: Boolean(cache?.recognized),
+        stats_cache_sufficient: cache
+          ? hasSufficientPitchStats(cache.data, match, currentHalf(match, true)) : false
+      };
+    });
+  res.json({
+    success: true,
+    build_id: BUILD_ID,
+    build_sha: process.env.RENDER_GIT_COMMIT || process.env.GITHUB_SHA || null,
+    live_match_count: liveList.length,
+    pitchapi_live_match_count: rows.length,
+    verified_pitchapi_id_count: rows.filter(row => row.pitchapi_id_verified).length,
+    stream_connected_count: rows.filter(row => row.stream_connected).length,
+    live_snapshot_count: rows.filter(row => row.live_snapshot_present).length,
+    recognized_live_snapshot_count: rows.filter(row => row.live_snapshot_recognized).length,
+    sufficient_live_snapshot_count: rows.filter(row => row.live_snapshot_sufficient).length,
+    stats_cache_count: rows.filter(row => row.stats_cache_present).length,
+    recognized_stats_cache_count: rows.filter(row => row.stats_cache_recognized).length,
+    sufficient_stats_cache_count: rows.filter(row => row.stats_cache_sufficient).length,
+    matches: rows.slice(0, 12)
+  });
+});
+
 app.get('/api/matches', (req, res) => {
   const list = [...matches.values()].sort(
     (a, b) => (startOf(a) || 0) - (startOf(b) || 0)
