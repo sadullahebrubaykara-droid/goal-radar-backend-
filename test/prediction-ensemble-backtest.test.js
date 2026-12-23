@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const {
   buildFeatureVector,
   evaluateChronologicalEnsemble,
+  evaluateXglessShadow,
   evaluateLiveDecisionPoints,
   scoreProbabilities
 } = require('../prediction-ensemble-backtest');
@@ -47,6 +48,39 @@ function trainingRow(index, overrides = {}) {
     ...overrides
   };
 }
+
+test('xG-less shadow model excludes the xG-derived team-pressure feature', () => {
+  const makeRows = pressureFor => Array.from({ length: 60 }, (_, index) => {
+    const base = trainingRow(index);
+    return {
+      ...base,
+      modelFeatures: {
+        ...base.modelFeatures,
+        shadow: {
+          teamPressureShadow: {
+            home: { perFiveMinutes: { xg: pressureFor(index) } },
+            away: { perFiveMinutes: { xg: 0 } }
+          }
+        }
+      }
+    };
+  });
+  const positivePressure = evaluateXglessShadow(
+    makeRows(index => index % 4 < 2 ? 8 : 0.1),
+    { marketTypes: ['first_half_home'], minimumTrainMatches: 30, minimumTestMatches: 15 }
+  );
+  const reversedPressure = evaluateXglessShadow(
+    makeRows(index => index % 4 < 2 ? 0.1 : 8),
+    { marketTypes: ['first_half_home'], minimumTrainMatches: 30, minimumTestMatches: 15 }
+  );
+  assert.ok(positivePressure.excludedFeatures.includes('teamPressureXgRate'));
+  assert.ok(positivePressure.excludedFeatures.includes('teamPressureXgRateMissing'));
+  assert.deepEqual(
+    positivePressure.byMarket.first_half_home.xglessCandidate,
+    reversedPressure.byMarket.first_half_home.xglessCandidate
+  );
+});
+
 
 test('total-market possession edge uses home share, not additive possession total', () => {
   const row = trainingRow(0, {
