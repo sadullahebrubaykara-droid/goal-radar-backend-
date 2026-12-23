@@ -4,7 +4,7 @@ const { evaluateChronologicalEnsemble, evaluateXglessShadow, evaluateLiveDecisio
 const { calculateVakyrThreat, buildShadowComparison } = require('./vakyr-shadow');
 const { loadOpenFootballMatches } = require('./openfootball-results');
 const { createTeamPressureShadowTracker } = require('./team-pressure-shadow');
-const { normalizeHalf } = require('./goal-window-labels');
+const { normalizeHalf, buildGoalWindowShadowReport } = require('./goal-window-labels');
 
 const express = require('express');
 const cors = require('cors');
