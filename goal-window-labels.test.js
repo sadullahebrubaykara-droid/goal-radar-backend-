@@ -76,7 +76,7 @@ test('accepts raw provider aliases for half and added-minute clocks', () => {
     [{
       event_type: 'Goal',
       half_number: 2,
-      minute: 74,
+      minute: 73,
       minute_added: 2
     }]
   );
