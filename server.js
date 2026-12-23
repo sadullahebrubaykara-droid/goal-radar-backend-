@@ -4201,7 +4201,13 @@ async function analyze(m, live) {
   }
   const activePrediction = half === 1 ? calibratedFirstHalf.total
     : half === 2 ? calibratedSecondHalf.total : null;
-  const notificationPrediction = activePrediction?.available ? activePrediction : null;
+  // Prediction pushes are recommendations in the user's notification tray.
+  // Do not send them until the market's high-confidence band has passed
+  // the independent 100-match Wilson lower-bound verification.
+  // Goal-event notifications remain available through the scoreChanged fallback.
+  const notificationPrediction = activePrediction?.available &&
+    activePrediction.confidenceVerified === true
+    ? activePrediction : null;
 
   if (
     notificationPrediction &&
