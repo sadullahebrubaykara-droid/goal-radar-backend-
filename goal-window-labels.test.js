@@ -198,10 +198,31 @@ test('does not score remaining-half probability as a five-minute forecast', () =
   ]);
 
   assert.equal(report.eligibleSnapshots, 1);
+  assert.equal(report.probabilityScoring.eligibleSnapshots, 1);
   assert.equal(report.probabilityScoring.scoredSnapshots, 0);
+  assert.equal(report.probabilityScoring.mismatchedHorizonSnapshots, 1);
+  assert.equal(report.probabilityScoring.missingForecastSnapshots, 0);
   assert.equal(report.probabilityScoring.brierScore, null);
 });
 
+
+test('reports eligible outcomes without an explicit short-window forecast', () => {
+  const report = buildGoalWindowShadowReport([
+    {
+      id: 'snap-no-window-forecast', matchId: 'no-window-forecast',
+      predictionType: 'second_half_total', half: 2, minute: 70,
+      probability: 92
+    }
+  ], [
+    { matchId: 'no-window-forecast', eventsComplete: true, events: [{ type: 'Goal', half: 2, minute: 73 }] }
+  ]);
+
+  assert.equal(report.eligibleSnapshots, 1);
+  assert.equal(report.probabilityScoring.eligibleSnapshots, 1);
+  assert.equal(report.probabilityScoring.missingForecastSnapshots, 1);
+  assert.equal(report.probabilityScoring.scoredSnapshots, 0);
+  assert.equal(report.probabilityScoring.brierScore, null);
+});
 
 test('scores stored forecast probabilities with Brier score for verified outcomes', () => {
   const report = buildGoalWindowShadowReport([
