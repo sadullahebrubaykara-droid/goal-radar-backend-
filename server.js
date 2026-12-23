@@ -26,6 +26,7 @@ const API_BASE = 'https://api.pitchapi.dev/v1'; // PitchAPI'nin resmi v1 adresi;
 const GOAL_API_KEY = String(env.GOAL_API_KEY || '').trim();
 const SPORTAPI_KEY = String(env.SPORTAPI_KEY || '').trim();
 const BBS_API_KEY = String(env.BBS_API_KEY || '').trim();
+const API_FOOTBALL_KEY = String(env.APIFOOTBALL_API_KEY || '').trim();
 const ADMIN_KEY = String(env.ADMIN_KEY || '').trim();
 const SUPABASE_URL = String(
   env.SUPABASE_URL || 'https://tqbkdafqozioabjfdutc.supabase.co'
@@ -6108,6 +6109,73 @@ function hasUsableMarkets(analysis) {
     analysis?.remainingMatch?.available
   );
 }
+
+app.get('/admin/providers/apifootball/status', requireAdmin, async (req, res) => {
+  if (!API_FOOTBALL_KEY) {
+    return res.status(503).json({
+      success: false,
+      provider: 'api-football',
+      status: 'missing_key',
+      error: 'APIFOOTBALL_API_KEY ayarlanmamış.'
+    });
+  }
+
+  try {
+    const response = await fetch('https://v3.football.api-sports.io/status', {
+      method: 'GET',
+      headers: { 'x-apisports-key': API_FOOTBALL_KEY, accept: 'application/json' },
+      signal: AbortSignal.timeout(10000)
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) {
+      return res.status(502).json({
+        success: false,
+        provider: 'api-football',
+        status: 'upstream_error',
+        upstreamStatus: response.status
+      });
+    }
+
+    const data = payload && typeof payload === 'object' ? payload.response : null;
+    const subscription = data && typeof data === 'object' ? data.subscription : null;
+    const requests = data && typeof data === 'object' ? data.requests : null;
+    if (!subscription || !requests) {
+      return res.status(502).json({
+        success: false,
+        provider: 'api-football',
+        status: 'unexpected_response',
+        message: 'Sağlayıcı yanıtında abonelik veya istek bilgisi bulunamadı.'
+      });
+    }
+
+    return res.json({
+      success: true,
+      provider: 'api-football',
+      status: 'checked',
+      checkedAt: new Date().toISOString(),
+      subscription: {
+        plan: subscription.plan || null,
+        end: subscription.end || null,
+        active: subscription.active === true
+      },
+      requests: {
+        current: Number.isFinite(Number(requests.current)) ? Number(requests.current) : null,
+        limit: Number.isFinite(Number(requests.limit_day ?? requests.limit))
+          ? Number(requests.limit_day ?? requests.limit)
+          : null
+      }
+    });
+  } catch (error) {
+    return res.status(502).json({
+      success: false,
+      provider: 'api-football',
+      status: 'request_failed',
+      error: error.name === 'TimeoutError' || error.name === 'AbortError'
+        ? 'API-Football status isteği zaman aşımına uğradı.'
+        : 'API-Football status isteği başarısız oldu.'
+    });
+  }
+});
 
 app.get('/health', (req, res) => {
   const list = [...matches.values()];
