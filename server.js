@@ -5150,7 +5150,40 @@ function diagnoseBackupFixtureMatch(candidates, normalized, currentTime = Date.n
     eligible.push(candidate);
   }
 
-  return { eligible, reasons, candidateCount: candidates.length };
+  // For the active match map, retain a small nearest-kickoff sample so
+  // cross-provider team-name differences can be diagnosed without changing
+  // the strict identity decision. Large completed-history scans are omitted.
+  const candidateSample = candidates.length <= 100
+    ? candidates
+      .map(candidate => {
+        const candidateStart = startOf(candidate);
+        return {
+          home: candidate.home || '',
+          away: candidate.away || '',
+          homeKey: teamMatchKey(candidate.home),
+          awayKey: teamMatchKey(candidate.away),
+          kickoff: candidate.kickoff || null,
+          league: candidate.league || '',
+          kickoffDistanceMinutes: start == null || candidateStart == null
+            ? null
+            : Math.round(Math.abs(start - candidateStart) / 60000)
+        };
+      })
+      .sort((a, b) =>
+        (a.kickoffDistanceMinutes ?? Number.MAX_SAFE_INTEGER) -
+        (b.kickoffDistanceMinutes ?? Number.MAX_SAFE_INTEGER)
+      )
+      .slice(0, 5)
+    : [];
+
+  return {
+    eligible, reasons, candidateCount: candidates.length,
+    incomingTeamKeys: {
+      home: teamMatchKey(normalized.home),
+      away: teamMatchKey(normalized.away)
+    },
+    candidateSample
+  };
 }
 
 function findBackupFixtureMatch(candidates, normalized, currentTime = Date.now()) {
@@ -5169,7 +5202,9 @@ function findBackupFixtureMatch(candidates, normalized, currentTime = Date.now()
       result: diagnostic.eligible.length === 1
         ? 'matched'
         : diagnostic.eligible.length > 1 ? 'ambiguous' : 'unmatched',
-      ...diagnostic.reasons
+      ...diagnostic.reasons,
+      incomingTeamKeys: diagnostic.incomingTeamKeys,
+      candidateSample: diagnostic.candidateSample
     });
     if (checks.lastChecks.length > 12) checks.lastChecks.shift();
   }
