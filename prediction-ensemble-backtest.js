@@ -1085,8 +1085,13 @@ function evaluateGoalWindowShadow(observations, results, options = {}) {
       .map((name, index) => ({ name, index }))
       .filter(item => !excludedNames.has(item.name))
       .map(item => item.index);
+    // Remove every direct and derived xG input. In particular,
+    // teamPressureXgRate is an xG-derived delta and must not leak into
+    // the nominally xG-less comparison.
     const noXgNames = new Set([
-      'xgRate', 'xgRateMissing', 'xgPerShot', 'xgPerShotMissing'
+      'xgRate', 'xgRateMissing',
+      'xgPerShot', 'xgPerShotMissing',
+      'teamPressureXgRate', 'teamPressureXgRateMissing'
     ]);
     const noXgIndexes = fullIndexes.filter(index => !noXgNames.has(FEATURE_NAMES[index]));
     const fullModel = fitLogisticRegression(train.map(item => item.vector), labels, {
@@ -1117,6 +1122,8 @@ function evaluateGoalWindowShadow(observations, results, options = {}) {
       available: Boolean(fullMetrics && noXgMetrics),
       fullFeatureModel: fullMetrics,
       xglessModel: noXgMetrics,
+      xglessExcludedFeatures: [...noXgNames],
+      xglessIncludedFeatures: noXgIndexes.map(index => FEATURE_NAMES[index]),
       trainingPositiveRate: Math.round(trainingPositiveRate * 1000) / 1000,
       testPositiveRate: Math.round(testLabels.reduce((sum, value) => sum + value, 0) / testLabels.length * 1000) / 1000,
       baseRateBaseline,
