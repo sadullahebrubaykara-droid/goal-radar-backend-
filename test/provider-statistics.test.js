@@ -8,6 +8,7 @@ const {
   normalizeGoalApiStats,
   summarizeMatchStats,
   hasRecognizedPitchStats,
+  recognizedRawStatTypes,
   hasSufficientPitchStats,
   markCachedStatsFresh,
   freshStatsSources
@@ -168,6 +169,24 @@ test('cached stats with invalid or negative age metadata are rejected', () => {
   assert.equal(freshStatsSources([{ statsAgeMs: 'unknown' }]).length, 0);
 });
 
+
+test('raw provider diagnostics expose only allowlisted statistic categories', () => {
+  const payload = {
+    data: {
+      stats: [
+        { type: { key: 'total_attacks' }, home: { value: '52' }, away: { value: '43' } },
+        { type: { key: 'dangerous_attacks' }, home: { value: '24' }, away: { value: '18' } },
+        { type: { key: 'expected_goals' }, home: { value: '1.25' }, away: { value: '0.65' } },
+        { type: { key: 'provider_internal_private_field' }, value: 'do not expose' }
+      ]
+    }
+  };
+
+  assert.deepEqual(
+    recognizedRawStatTypes(payload),
+    ['attacks', 'dangerousAttacks', 'xg']
+  );
+});
 
 test('PitchAPI documented stat keys and display-string values preserve attacks and dangerous attacks', () => {
   const payload = {
