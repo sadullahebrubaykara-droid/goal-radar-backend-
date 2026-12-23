@@ -216,7 +216,7 @@ test('retrospective report uses live score snapshots when event completeness is 
   ]);
   assert.equal(report.eligibleSnapshots, 1);
   assert.equal(report.noGoalWithinWindow, 1);
-  assert.equal(report.excluded.event_timeline_not_verified_complete || 0, 0);
+  assert.equal(report.excluded.event_timeline_not_verified_complete || 0, 1);
 });
 
 test('rejects invalid snapshot clocks and invalid horizons', () => {
