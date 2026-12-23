@@ -82,6 +82,34 @@ test('xG-less shadow model excludes the xG-derived team-pressure feature', () =>
 });
 
 
+test('actual xG-missing fixtures receive a separate chronological xG-less evaluation', () => {
+  const rows = Array.from({ length: 60 }, (_, index) => {
+    const base = trainingRow(index);
+    const metrics = { ...base.modelFeatures.metrics };
+    delete metrics.xgHome;
+    delete metrics.xgAway;
+    delete metrics.xg;
+    return {
+      ...base,
+      modelFeatures: { ...base.modelFeatures, metrics }
+    };
+  });
+  const report = evaluateXglessShadow(rows, {
+    marketTypes: ['first_half_home'],
+    minimumTrainMatches: 30,
+    minimumTestMatches: 15
+  });
+  const cohort = report.byMarket.first_half_home.xgMissingCohort;
+  assert.equal(cohort.mode, 'actual_xg_missing_cohort');
+  assert.equal(cohort.sampleMatches, 60);
+  assert.equal(cohort.trainMatches, 42);
+  assert.equal(cohort.testMatches, 18);
+  assert.equal(cohort.available, true);
+  assert.ok(Number.isFinite(cohort.xglessCandidate.brier));
+  assert.ok(Number.isFinite(cohort.trainingPositiveRateBaseline.brier));
+});
+
+
 test('total-market possession edge uses home share, not additive possession total', () => {
   const row = trainingRow(0, {
     predictionType: 'first_half_total',
