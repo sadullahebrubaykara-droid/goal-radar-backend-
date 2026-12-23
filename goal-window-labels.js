@@ -135,13 +135,8 @@ function buildGoalWindowShadowReport(observations, results, horizonMinutes = 5) 
       report.excluded.result_or_events_missing = (report.excluded.result_or_events_missing || 0) + 1;
       continue;
     }
-    // An empty or partial event array cannot prove that no goal occurred.
-    // Only a separately verified complete event timeline may label negatives.
-    if (result.eventsComplete !== true) {
-      report.excluded.event_timeline_not_verified_complete =
-        (report.excluded.event_timeline_not_verified_complete || 0) + 1;
-      continue;
-    }
+    // A positively observed goal is valid even if the timeline may be partial.
+    // A negative label requires an independently verified complete timeline.
     const label = labelFutureGoalWindow({
       half: row.half,
       minute: row.minute,
@@ -150,6 +145,11 @@ function buildGoalWindowShadowReport(observations, results, horizonMinutes = 5) 
     if (!label.eligible) {
       const reason = label.reason || 'unknown';
       report.excluded[reason] = (report.excluded[reason] || 0) + 1;
+      continue;
+    }
+    if (!label.outcome && result.eventsComplete !== true) {
+      report.excluded.event_timeline_not_verified_complete =
+        (report.excluded.event_timeline_not_verified_complete || 0) + 1;
       continue;
     }
 
