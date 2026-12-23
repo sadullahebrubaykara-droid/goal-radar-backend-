@@ -33,7 +33,7 @@ test('fetches and caches a season response', async () => {
   let calls = 0;
   const fetchImpl = async url => {
     calls += 1;
-    assert.match(url, /2025-26\\/tr\\.1\\.json$/);
+    assert.match(url, /2025-26\/tr\.1\.json$/);
     return { ok: true, json: async () => ({ matches: [
       { date: '2025-08-01', team1: 'A', team2: 'B', score: { ft: [1, 0] } }
     ] }) };
