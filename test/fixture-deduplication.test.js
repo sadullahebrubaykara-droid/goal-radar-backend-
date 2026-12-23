@@ -88,3 +88,19 @@ test('cross-provider fixture identity rejects kickoff times more than six hours 
   };
   assert.equal(findBackupFixtureMatch([candidate], incoming), null);
 });
+
+
+test('Turkish dotless ı is normalized as i for fixture matching', () => {
+  assert.equal(teamMatchKey('Bandırmaspor'), teamMatchKey('Bandirmaspor'));
+  assert.equal(teamMatchKey('Gençlerbirliği'), teamMatchKey('Genclerbirligi'));
+});
+
+test('Turkish dotless ı does not prevent same-fixture recognition', () => {
+  assert.equal(
+    sameFixtureTeams(
+      { home: 'Bandırmaspor', away: 'Gençlerbirliği' },
+      { home: 'Bandirmaspor', away: 'Genclerbirligi' }
+    ),
+    true
+  );
+});
