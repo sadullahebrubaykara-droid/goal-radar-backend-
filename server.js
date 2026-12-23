@@ -78,6 +78,8 @@ const terminalStatusChecks = new Map();
 const liveRequestTimestamps = [];
 const analyses = new Map();
 const completed = new Map();
+// Deduplicate one final PitchAPI event fetch per fixture during this process.
+const finalEventFetches = new Map();
 const preMatchAnalyses = new Map();
 const predictionHistory = [];
 const resultHistory = [];
@@ -3517,6 +3519,66 @@ function buildSpecialMarketModels(match, history = resultHistory) {
   };
 }
 
+async function fetchFinalMatchEvents(match) {
+  if (!match || typeof match !== 'object') return match;
+  const pitchId = match.providerMatchIds?.pitchapi ||
+    (match.provider === 'pitchapi' ? (match.providerMatchId || match.id) : null);
+  if (!pitchId) {
+    return {
+      ...match,
+      eventsFetch: match.eventsFetch || {
+        status: 'not_available',
+        source: null,
+        fetchedAt: null,
+        fetchedCount: 0
+      }
+    };
+  }
+
+  const key = String(match.id || pitchId);
+  if (finalEventFetches.has(key)) return finalEventFetches.get(key);
+
+  const task = (async () => {
+    const fetchedAt = now();
+    try {
+      const body = await pitchGet('/matches/' + enc(pitchId) + '/events');
+      const rawEvents = unwrapEvents(body);
+      const events = rawEvents.length
+        ? normalizeMatchEvents(rawEvents, match)
+        : normalizeMatchEvents(match.events, match);
+      return {
+        ...match,
+        ...(events.length ? { events } : {}),
+        eventsFetch: {
+          status: rawEvents.length ? 'ok_with_events' : 'ok_empty',
+          source: 'pitchapi',
+          fetchedAt,
+          fetchedCount: rawEvents.length
+        }
+      };
+    } catch (error) {
+      console.warn('Maç bitişinde PitchAPI olayları alınamadı:', key, error.message);
+      return {
+        ...match,
+        eventsFetch: {
+          status: 'error',
+          source: 'pitchapi',
+          fetchedAt,
+          fetchedCount: 0,
+          error: String(error.message || 'event_fetch_failed').slice(0, 180)
+        }
+      };
+    }
+  })();
+
+  finalEventFetches.set(key, task);
+  // Bound bookkeeping for long-running backend processes.
+  while (finalEventFetches.size > 1000) {
+    finalEventFetches.delete(finalEventFetches.keys().next().value);
+  }
+  return task;
+}
+
 function finishMatch(m) {
   stopPitchLiveStream(m.id);
 
@@ -3630,6 +3692,8 @@ function finishMatch(m) {
     statistics: {
       ...(finalStatistics && typeof finalStatistics === 'object' ? finalStatistics : {}),
       _modelMeta: { league: m.league || '', capturedAt: now() },
+      ...(m.eventsFetch && typeof m.eventsFetch === 'object'
+        ? { _eventFetch: { ...m.eventsFetch } } : {}),
       // Keep provider identity and kickoff context with the canonical result.
       // This enables later cross-provider duplicate audits without guessing
       // from team names or changing the primary match_id key.
@@ -5605,7 +5669,8 @@ async function refreshFixtures() {
         console.warn('Canlı maç için fikstür bitiş bilgisi ertelendi:', match.id, match.status);
         continue;
       }
-      finishMatch(match);
+      const finalMatch = await fetchFinalMatchEvents(match);
+      finishMatch(finalMatch);
       continue;
     }
     if (!old) {
@@ -5809,12 +5874,13 @@ async function refreshLive() {
           };
 
           if (isOver(summaryMatch) || DEAD.includes(summaryStatus)) {
-            finishMatch({
+            const finalMatch = await fetchFinalMatchEvents({
               ...summaryMatch,
               live: false,
               updatedAt: now(),
               lastProviderCheckAt: now()
             });
+            finishMatch(finalMatch);
             continue;
           }
 
@@ -5929,7 +5995,8 @@ async function refreshLive() {
             }
           }
           terminalStatusChecks.delete(previous.id);
-          finishMatch(next);
+          const finalMatch = await fetchFinalMatchEvents(next);
+          finishMatch(finalMatch);
           continue;
         }
         terminalStatusChecks.delete(previous.id);
