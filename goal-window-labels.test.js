@@ -184,6 +184,25 @@ test('treats an explicit zero xG metric as available rather than missing', () =>
 });
 
 
+
+test('does not score remaining-half probability as a five-minute forecast', () => {
+  const report = buildGoalWindowShadowReport([
+    {
+      id: 'snap-wrong-horizon', matchId: 'wrong-horizon',
+      predictionType: 'second_half_total', half: 2, minute: 70,
+      probability: 99,
+      goalWindowForecast: { horizonMinutes: 10, probability: 99 }
+    }
+  ], [
+    { matchId: 'wrong-horizon', events: [{ type: 'Goal', half: 2, minute: 73 }] }
+  ]);
+
+  assert.equal(report.eligibleSnapshots, 1);
+  assert.equal(report.probabilityScoring.scoredSnapshots, 0);
+  assert.equal(report.probabilityScoring.brierScore, null);
+});
+
+
 test('scores stored forecast probabilities with Brier score for verified outcomes', () => {
   const report = buildGoalWindowShadowReport([
     {
