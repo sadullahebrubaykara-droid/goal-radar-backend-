@@ -106,7 +106,11 @@ function buildGoalWindowShadowReport(observations, results, horizonMinutes = 5) 
     noGoalWithinWindow: 0,
     distinctMatches: 0,
     excluded: {},
-    byMarket: {}
+    byMarket: {},
+    byXgAvailability: {
+      xg_present: { eligible: 0, goalWithinWindow: 0, noGoalWithinWindow: 0 },
+      xg_missing: { eligible: 0, goalWithinWindow: 0, noGoalWithinWindow: 0 }
+    }
   };
   if (!Array.isArray(observations) || !Array.isArray(results)) {
     report.error = 'observations_or_results_missing';
@@ -155,6 +159,17 @@ function buildGoalWindowShadowReport(observations, results, horizonMinutes = 5) 
 
     report.eligibleSnapshots += 1;
     usedMatches.add(id);
+    // Only provider/model xG metrics count here. Shadow shot-derived xG is
+    // deliberately excluded so it cannot disguise a missing real xG feed.
+    const metrics = row?.modelFeatures?.metrics || {};
+    const xgValues = [metrics.xg, metrics.xgHome, metrics.xgAway]
+      .map(value => finiteNonNegative(value))
+      .filter(value => value != null);
+    const xgBucket = xgValues.some(value => value > 0) ? 'xg_present' : 'xg_missing';
+    const xgSummary = report.byXgAvailability[xgBucket];
+    xgSummary.eligible += 1;
+    if (label.outcome) xgSummary.goalWithinWindow += 1;
+    else xgSummary.noGoalWithinWindow += 1;
     const bucket = report.byMarket[market] || {
       eligible: 0, goalWithinWindow: 0, noGoalWithinWindow: 0
     };
