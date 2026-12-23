@@ -6800,6 +6800,8 @@ app.get('/health/pitchapi', requireAdmin, (req, res) => {
         if (!data || typeof data !== 'object') return [];
         const containers = [
           data.stats, data.statistics, data.data?.stats, data.data?.statistics,
+          data.stats_halves?.first, data.stats_halves?.second,
+          data.data?.stats_halves?.first, data.data?.stats_halves?.second,
           data.periods, data.data?.periods
         ];
         const rows = containers.flatMap(value => Array.isArray(value) ? value : []);
