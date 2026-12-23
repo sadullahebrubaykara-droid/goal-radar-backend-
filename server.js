@@ -7191,6 +7191,8 @@ app.get('/health/sportmonks', (req, res) => {
     provider: 'multi_provider',
     pitchapi_configured: Boolean(API_KEY),
     pitchapi_fixtures: providerStatus.pitchFixtures,
+    // Read-only reason counts for strict cross-provider fixture matching.
+    pitchapi_fixture_matching: providerStatus.pitchFixtureMatching,
     pitchapi_stats: {
       status: providerStatus.pitchStats,
       successful_responses: providerStatus.pitchStatsOk,
