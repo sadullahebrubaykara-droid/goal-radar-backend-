@@ -38,8 +38,8 @@ test('fetches and caches a season response', async () => {
       { date: '2025-08-01', team1: 'A', team2: 'B', score: { ft: [1, 0] } }
     ] }) };
   };
-  const first = await loadOpenFootballMatches({ league: 'tr.1', season: '2025-26', fetchImpl, now: 1000 });
-  const second = await loadOpenFootballMatches({ league: 'tr.1', season: '2025-26', fetchImpl, now: 2000 });
+  const first = await loadOpenFootballMatches({ league: 'tr.1', season: '2025-26', fetchImpl, now: Date.parse('2026-01-01T00:00:00Z') });
+  const second = await loadOpenFootballMatches({ league: 'tr.1', season: '2025-26', fetchImpl, now: Date.parse('2026-01-01T00:00:01Z') });
   assert.equal(first.cached, false);
   assert.equal(second.cached, true);
   assert.equal(calls, 1);
