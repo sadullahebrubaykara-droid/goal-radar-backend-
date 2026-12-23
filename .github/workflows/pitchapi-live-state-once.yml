@@ -1,0 +1,40 @@
+name: One-time PitchAPI Live State Diagnostic
+
+on:
+  push:
+    branches:
+      - diagnostics/run-pitchapi-live-state-once
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check required secret
+        env:
+          ADMIN_KEY: ${{ secrets.ADMIN_KEY }}
+        run: |
+          if [ -z "$ADMIN_KEY" ]; then
+            echo "::error::Repository secret ADMIN_KEY is missing."
+            exit 1
+          fi
+
+      - name: Query deployed read-only diagnostic
+        env:
+          ADMIN_KEY: ${{ secrets.ADMIN_KEY }}
+        run: |
+          set -euo pipefail
+          curl --fail-with-body --silent --show-error \
+            --max-time 90 \
+            -H "x-api-key: ${ADMIN_KEY}" \
+            "https://goal-radar-backend.onrender.com/admin/providers/pitchapi/live-state" \
+            -o diagnostic.json
+          echo "## PitchAPI live state diagnostic" >> "$GITHUB_STEP_SUMMARY"
+          if command -v jq >/dev/null 2>&1; then
+            jq . diagnostic.json | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            cat diagnostic.json | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
