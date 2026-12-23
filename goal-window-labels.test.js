@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { labelFutureGoalWindow } = require('../goal-window-labels');
+const { labelFutureGoalWindow } = require('./goal-window-labels');
 
 const snapshot = { half: 2, minute: 70, addedMinute: 0 };
 
