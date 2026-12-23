@@ -108,6 +108,13 @@ function trackMissingShotXgIdentity(matchId) {
 const pitchLiveStreams = new Map();
 const pitchLiveSnapshots = new Map();
 const goalApiStatsCache = new Map();
+const goalApiStatsDiagnostics = {
+  attempts: 0, successes: 0, emptyResponses: 0, errors: 0,
+  lastAttemptAt: null, lastSuccessAt: null, lastStatus: 'not_checked',
+  lastHttpStatus: null, lastFixtureId: null, lastResponseKeys: [],
+  lastDataType: null, lastDataKeys: [], lastArrayLength: null,
+  lastFirstItemKeys: [], lastStatCount: null
+};
 const matchDetailsCache = new Map();
 const matchSquadCache = new Map();
 const goalLeagueLookupCache = new Map();
@@ -4989,6 +4996,9 @@ async function fetchGoalApiStats(match) {
       : null;
   }
   goalApiStatsCalls++;
+  goalApiStatsDiagnostics.attempts += 1;
+  goalApiStatsDiagnostics.lastAttemptAt = now();
+  goalApiStatsDiagnostics.lastFixtureId = providerId;
   try {
     const query = halfParam ? '?half=' + halfParam : '';
     const body = await backupRequest(
@@ -4996,11 +5006,36 @@ async function fetchGoalApiStats(match) {
       { Authorization: 'Bearer ' + GOAL_API_KEY },
       'GOAL API statistics'
     );
-    const data = normalizeGoalApiStats(unwrap(body), match, half);
+    const unwrapped = unwrap(body);
+    const safeKeys = value => value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.keys(value).filter(key => !/token|key|secret|authorization/i.test(key)).slice(0, 60)
+      : [];
+    goalApiStatsDiagnostics.lastResponseKeys = safeKeys(body);
+    goalApiStatsDiagnostics.lastDataType = Array.isArray(unwrapped) ? 'array'
+      : unwrapped === null ? 'null' : typeof unwrapped;
+    goalApiStatsDiagnostics.lastDataKeys = safeKeys(unwrapped);
+    goalApiStatsDiagnostics.lastArrayLength = Array.isArray(unwrapped) ? unwrapped.length : null;
+    goalApiStatsDiagnostics.lastFirstItemKeys = Array.isArray(unwrapped)
+      ? safeKeys(unwrapped[0]) : [];
+    const data = normalizeGoalApiStats(unwrapped, match, half);
     goalApiStatsCache.set(cacheKey, { at: Date.now(), data });
-    providerStatus.goalStats = data?.stats?.length ? 'ok' : 'not_available_for_fixture';
+    goalApiStatsDiagnostics.lastStatCount = Array.isArray(data?.stats) ? data.stats.length : 0;
+    if (data?.stats?.length) {
+      goalApiStatsDiagnostics.successes += 1;
+      goalApiStatsDiagnostics.lastSuccessAt = now();
+      goalApiStatsDiagnostics.lastStatus = 'stats_received';
+      providerStatus.goalStats = 'ok';
+    } else {
+      goalApiStatsDiagnostics.emptyResponses += 1;
+      goalApiStatsDiagnostics.lastStatus = 'empty_or_unrecognized_response';
+      providerStatus.goalStats = 'not_available_for_fixture';
+    }
     return data;
   } catch (error) {
+    goalApiStatsDiagnostics.errors += 1;
+    goalApiStatsDiagnostics.lastStatus = 'request_error';
+    goalApiStatsDiagnostics.lastHttpStatus = Number(error.status) || null;
+    goalApiStatsDiagnostics.lastStatCount = null;
     providerStatus.goalStats = 'error';
     providerStatus.goalStatsError = error.message;
     console.warn('GOAL API maç istatistiği alınamadı:', providerId, error.message);
@@ -6104,6 +6139,11 @@ app.get('/admin/providers/pitchapi/live-state', requireAdmin, (req, res) => {
     recognized_snapshot_count: rows.filter(row => row.live_snapshot.recognized_stats).length,
     sufficient_snapshot_count: rows.filter(row => row.live_snapshot.sufficient_for_model).length,
     stats_cache_count: rows.filter(row => row.stats_cache).length,
+    goal_api_stats_diagnostics: {
+      ...goalApiStatsDiagnostics,
+      calls_today: goalApiStatsCalls,
+      daily_cap: 150
+    },
     matches: rows.slice(0, 25)
   });
 });
