@@ -8,6 +8,7 @@ const {
   normalizeGoalApiStats,
   summarizeMatchStats,
   hasRecognizedPitchStats,
+  recognizedRawStatTypes,
   hasSufficientPitchStats,
   markCachedStatsFresh,
   freshStatsSources
@@ -166,6 +167,48 @@ test('cached stats with an explicit age beyond five minutes are rejected even wi
 test('cached stats with invalid or negative age metadata are rejected', () => {
   assert.equal(freshStatsSources([{ statsAgeMs: -1 }]).length, 0);
   assert.equal(freshStatsSources([{ statsAgeMs: 'unknown' }]).length, 0);
+});
+
+
+test('raw provider diagnostics expose only allowlisted statistic categories', () => {
+  const payload = {
+    data: {
+      stats: [
+        { type: { key: 'total_attacks' }, home: { value: '52' }, away: { value: '43' } },
+        { type: { key: 'dangerous_attacks' }, home: { value: '24' }, away: { value: '18' } },
+        { type: { key: 'expected_goals' }, home: { value: '1.25' }, away: { value: '0.65' } },
+        { type: { key: 'provider_internal_private_field' }, value: 'do not expose' }
+      ]
+    }
+  };
+
+  assert.deepEqual(
+    recognizedRawStatTypes(payload),
+    ['attacks', 'dangerousAttacks', 'xg']
+  );
+});
+
+test('PitchAPI documented stat keys and display-string values preserve attacks and dangerous attacks', () => {
+  const payload = {
+    data: {
+      stats: [
+        { type: { key: 'total_attacks' }, home: { value: '52' }, away: { value: '43' }, format_type: 'integer' },
+        { type: { key: 'dangerous_attacks' }, home: { value: '24' }, away: { value: '18' }, format_type: 'integer' },
+        { type: { key: 'ball_possession' }, home: { value: '57%' }, away: { value: '43%' }, format_type: 'integerWithPercentage' },
+        { type: { key: 'expected_goals' }, home: { value: '1.25' }, away: { value: '0.65' }, format_type: 'double' }
+      ]
+    }
+  };
+
+  assert.equal(hasRecognizedPitchStats(payload, match), true);
+  const stats = summarizeMatchStats([payload], match);
+  assert.equal(stats.attacksHome, 52);
+  assert.equal(stats.attacksAway, 43);
+  assert.equal(stats.dangerousAttacksHome, 24);
+  assert.equal(stats.dangerousAttacksAway, 18);
+  assert.equal(stats.possessionHome, 57);
+  assert.equal(stats.possessionAway, 43);
+  assert.ok(Math.abs(stats.xg - 1.9) < 1e-9);
 });
 
 

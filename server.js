@@ -4328,6 +4328,54 @@ async function backupRequest(url, headers, label) {
   return body;
 }
 
+function recognizedRawStatTypes(data) {
+  const found = new Set();
+  const seen = new WeakSet();
+  const stack = [{ value: data, depth: 0 }];
+  let visited = 0;
+
+  while (stack.length && visited < 500) {
+    const current = stack.pop();
+    const value = current?.value;
+    if (!value || typeof value !== 'object' || seen.has(value)) continue;
+    seen.add(value);
+    visited += 1;
+
+    if (Array.isArray(value)) {
+      if (current.depth < 8) {
+        for (const item of value.slice(0, 100)) {
+          if (item && typeof item === 'object') {
+            stack.push({ value: item, depth: current.depth + 1 });
+          }
+        }
+      }
+      continue;
+    }
+
+    const type = value.type && typeof value.type === 'object'
+      ? [value.type.key, value.type.name, value.type.label, value.type.type]
+      : [value.type];
+    const labels = [
+      value.key, value.stat_name, ...type, value.name, value.label,
+      value.statistic, value.description
+    ].filter(item => typeof item === 'string').map(squash);
+
+    for (const [stat, aliases] of Object.entries(STAT_NAMES)) {
+      if (labels.some(label => aliases.includes(label))) found.add(stat);
+    }
+
+    if (current.depth < 8) {
+      for (const child of Object.values(value)) {
+        if (child && typeof child === 'object') {
+          stack.push({ value: child, depth: current.depth + 1 });
+        }
+      }
+    }
+  }
+
+  return [...found].sort();
+}
+
 function hasRecognizedPitchStats(data, match = null) {
   const parsed = {};
   extractStats(data, parsed, '', 0, match);
@@ -5969,6 +6017,10 @@ async function refreshLive() {
 }
 
 function requireAdmin(req, res, next) {
+  // Admin diagnostics can expose operational metadata. Prevent browser or
+  // intermediary caches from retaining either successful or rejected replies.
+  res.set('Cache-Control', 'no-store');
+
   if (!ADMIN_KEY) {
     return res.status(503).json({
       success: false,
@@ -6772,6 +6824,108 @@ app.get('/health', (req, res) => {
       fixture: state.lastFixtureError,
       live: state.lastLiveError
     }
+  });
+});
+
+
+app.get('/health/pitchapi', requireAdmin, (req, res) => {
+  const liveList = [...matches.values()].filter(isLive);
+  const rows = liveList
+    .filter(match => match.provider === 'pitchapi' || match.providerMatchIds?.pitchapi)
+    .map(match => {
+      const providerId = verifiedPitchApiMatchId(match);
+      const stream = pitchLiveStreams.get(String(match.id));
+      const cache = providerId ? pitchApiStatsCache.get(String(providerId)) : null;
+      const snapshot = stream?.lastSnapshot || null;
+      const metricKeysFor = data => {
+        if (!data) return [];
+        const parsed = {};
+        extractStats(data, parsed, '', 0, match);
+        return Object.keys(parsed).sort();
+      };
+      // Report provider field names only (never values or raw payloads). This
+      // separates "provider did not send it" from "our stat normalizer missed it".
+      const isSensitiveProviderKey = key => /token|api[_-]?key|secret|authorization|password|credential|cookie/i.test(String(key));
+      const rawTopLevelKeysFor = data => data && typeof data === 'object' && !Array.isArray(data)
+        ? Object.keys(data).filter(key => !isSensitiveProviderKey(key)).sort().slice(0, 80)
+        : [];
+      const rawStatItemKeysFor = data => {
+        if (!data || typeof data !== 'object') return [];
+        // Provider payloads may wrap statistics in additional envelope objects.
+        // Walk a bounded number of nodes/depths and expose field names only.
+        const keys = new Set();
+        const stack = [{ value: data, depth: 0 }];
+        const seen = new WeakSet();
+        let visited = 0;
+        while (stack.length && visited < 500 && keys.size < 100) {
+          const current = stack.pop();
+          const value = current?.value;
+          if (!value || typeof value !== 'object' || seen.has(value)) continue;
+          seen.add(value);
+          visited += 1;
+          if (Array.isArray(value)) {
+            if (current.depth < 8) {
+              for (const item of value.slice(0, 100)) {
+                if (item && typeof item === 'object') {
+                  stack.push({ value: item, depth: current.depth + 1 });
+                }
+              }
+            }
+            continue;
+          }
+          for (const [key, child] of Object.entries(value)) {
+            if (isSensitiveProviderKey(key)) continue;
+            keys.add(key);
+            if (keys.size >= 100) break;
+            if (child && typeof child === 'object' && current.depth < 8) {
+              stack.push({ value: child, depth: current.depth + 1 });
+            }
+          }
+        }
+        return [...keys].sort().slice(0, 100);
+      };
+      return {
+        home: match.home,
+        away: match.away,
+        minute: match.minute ?? null,
+        pitchapi_id_verified: Boolean(providerId),
+        stream_connected: Boolean(stream?.connected),
+        stream_age_since_event_ms: stream?.lastEventAt
+          ? Math.max(0, Date.now() - stream.lastEventAt) : null,
+        live_snapshot_present: Boolean(snapshot),
+        live_snapshot_recognized: snapshot ? hasRecognizedPitchStats(snapshot, match) : false,
+        live_snapshot_sufficient: snapshot
+          ? hasSufficientPitchStats(snapshot, match, currentHalf(match, true)) : false,
+        live_snapshot_metric_keys: metricKeysFor(snapshot),
+        live_snapshot_provider_raw_top_level_keys: rawTopLevelKeysFor(snapshot),
+        live_snapshot_provider_raw_stat_item_keys: rawStatItemKeysFor(snapshot),
+        live_snapshot_provider_stat_types: recognizedRawStatTypes(snapshot),
+        stats_cache_present: Boolean(cache),
+        stats_cache_age_ms: cache ? Math.max(0, Date.now() - cache.at) : null,
+        stats_cache_recognized: Boolean(cache?.recognized),
+        stats_cache_sufficient: cache
+          ? hasSufficientPitchStats(cache.data, match, currentHalf(match, true)) : false,
+        stats_cache_metric_keys: metricKeysFor(cache?.data),
+        stats_cache_provider_raw_top_level_keys: rawTopLevelKeysFor(cache?.data),
+        stats_cache_provider_raw_stat_item_keys: rawStatItemKeysFor(cache?.data),
+        stats_cache_provider_stat_types: recognizedRawStatTypes(cache?.data)
+      };
+    });
+  res.json({
+    success: true,
+    build_id: BUILD_ID,
+    build_sha: process.env.RENDER_GIT_COMMIT || process.env.GITHUB_SHA || null,
+    live_match_count: liveList.length,
+    pitchapi_live_match_count: rows.length,
+    verified_pitchapi_id_count: rows.filter(row => row.pitchapi_id_verified).length,
+    stream_connected_count: rows.filter(row => row.stream_connected).length,
+    live_snapshot_count: rows.filter(row => row.live_snapshot_present).length,
+    recognized_live_snapshot_count: rows.filter(row => row.live_snapshot_recognized).length,
+    sufficient_live_snapshot_count: rows.filter(row => row.live_snapshot_sufficient).length,
+    stats_cache_count: rows.filter(row => row.stats_cache_present).length,
+    recognized_stats_cache_count: rows.filter(row => row.stats_cache_recognized).length,
+    sufficient_stats_cache_count: rows.filter(row => row.stats_cache_sufficient).length,
+    matches: rows.slice(0, 12)
   });
 });
 
@@ -8048,6 +8202,7 @@ module.exports = {
   predictHalfMarkets,
   enforceMarketCoherence,
   hasRecognizedPitchStats,
+  recognizedRawStatTypes,
   hasSufficientPitchStats,
   verifiedPitchApiMatchId,
   diagnoseBackupFixtureMatch,
