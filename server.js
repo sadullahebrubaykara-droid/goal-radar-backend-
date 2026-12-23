@@ -6665,6 +6665,43 @@ app.get('/health', (req, res) => {
     analyzed_count: analyses.size,
     usable_prediction_count: usable.length,
     live_prediction_diagnostics: livePredictionDiagnostics,
+    // Read-only provider-pipeline summary: separates live SSE snapshots from /stats cache.
+    pitchapi_live_pipeline: (() => {
+      const rows = liveList.map(match => {
+        const providerId = verifiedPitchApiMatchId(match);
+        const stream = pitchLiveStreams.get(String(match.id));
+        const cache = providerId ? pitchApiStatsCache.get(String(providerId)) : null;
+        const snapshot = stream?.lastSnapshot || null;
+        return {
+          home: match.home,
+          away: match.away,
+          minute: match.minute,
+          provider: match.provider || null,
+          pitchapi_id_verified: Boolean(providerId),
+          stream_connected: Boolean(stream?.connected),
+          stream_age_since_event_ms: stream?.lastEventAt ? Math.max(0, Date.now() - stream.lastEventAt) : null,
+          live_snapshot_present: Boolean(snapshot),
+          live_snapshot_recognized: snapshot ? hasRecognizedPitchStats(snapshot, match) : false,
+          live_snapshot_sufficient: snapshot ? hasSufficientPitchStats(snapshot, match, currentHalf(match, true)) : false,
+          stats_cache_present: Boolean(cache),
+          stats_cache_age_ms: cache ? Math.max(0, Date.now() - cache.at) : null,
+          stats_cache_recognized: Boolean(cache?.recognized),
+          stats_cache_sufficient: cache ? hasSufficientPitchStats(cache.data, match, currentHalf(match, true)) : false
+        };
+      });
+      return {
+        live_match_count: rows.length,
+        verified_pitchapi_id_count: rows.filter(row => row.pitchapi_id_verified).length,
+        stream_connected_count: rows.filter(row => row.stream_connected).length,
+        live_snapshot_count: rows.filter(row => row.live_snapshot_present).length,
+        recognized_live_snapshot_count: rows.filter(row => row.live_snapshot_recognized).length,
+        sufficient_live_snapshot_count: rows.filter(row => row.live_snapshot_sufficient).length,
+        stats_cache_count: rows.filter(row => row.stats_cache_present).length,
+        recognized_stats_cache_count: rows.filter(row => row.stats_cache_recognized).length,
+        sufficient_stats_cache_count: rows.filter(row => row.stats_cache_sufficient).length,
+        matches: rows.slice(0, 12)
+      };
+    })(),
     prediction_history_count: predictionHistory.length,
     completed_count: completed.size,
     completed_statistics_count: resultHistory.filter(row => row.statistics && Object.keys(row.statistics).length > 0).length,
