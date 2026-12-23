@@ -7702,7 +7702,13 @@ async function buildMatchDetails(match) {
     try {
       const eventBody = await pitchGet('/matches/' + enc(pitchId) + '/events');
       const fetchedEvents = unwrapEvents(eventBody);
-      if (fetchedEvents.length) events = normalizeMatchEvents(fetchedEvents, match);
+      if (fetchedEvents.length) {
+        events = normalizeMatchEvents(fetchedEvents, match);
+        // Retain the verified provider event payload on the live match object.
+        // When the match is finalized, the canonical result writer persists it.
+        // Empty provider responses never erase previously observed incidents.
+        match.events = events;
+      }
     } catch (error) {
       console.warn('PitchAPI maç olayları alınamadı:', match.id, error.message);
     }
