@@ -3836,6 +3836,18 @@ async function sendPushNotification(title, body, data = {}, targetToken = null) 
       // device token. Remove a token only when FCM explicitly says UNREGISTERED.
       if (fcmErrorCode === 'UNREGISTERED' || result.error?.status === 'UNREGISTERED') {
         notificationTokens.delete(token);
+        // Keep the durable device registry in sync; otherwise an app restart
+        // restores the same dead token and retries it for every notification.
+        if (supabaseConfigured()) {
+          try {
+            await supabaseRequest(
+              'goal_radar_notification_devices?token=eq.' + encodeURIComponent(token),
+              { method: 'DELETE', prefer: 'return=minimal' }
+            );
+          } catch (cleanupError) {
+            console.warn('[FCM] Geçersiz cihaz kaydı veritabanından silinemedi:', cleanupError.message);
+          }
+        }
       }
       const errorMessage = String(result.error?.message || '').slice(0, 180);
       console.warn(
