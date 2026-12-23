@@ -307,6 +307,12 @@ test('five-minute shadow evaluator splits by match and keeps remaining-match pro
   assert.equal(market.testMatches, 18);
   assert.equal(market.fullFeatureModel.count, 18);
   assert.equal(market.xglessModel.count, 18);
+  assert.ok(!market.xglessIncludedFeatures.includes('xgRate'));
+  assert.ok(!market.xglessIncludedFeatures.includes('xgRateMissing'));
+  assert.ok(!market.xglessIncludedFeatures.includes('xgPerShot'));
+  assert.ok(!market.xglessIncludedFeatures.includes('teamPressureXgRate'));
+  assert.ok(!market.xglessIncludedFeatures.includes('teamPressureXgRateMissing'));
+  assert.ok(market.xglessIncludedFeatures.includes('teamPressureShotsRate'));
 });
 
 test('five-minute shadow evaluator refuses to train without enough independent matches', () => {
