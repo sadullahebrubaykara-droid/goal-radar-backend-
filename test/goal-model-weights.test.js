@@ -36,15 +36,28 @@ test('missing xG redistributes its 40 percent proportionally across the other ei
   assert.ok(result.value > 0);
 });
 
-test('missing non-xG metrics are not fabricated and reduce coverage', () => {
+test('missing non-xG metrics redistribute only across available metrics without inflating coverage', () => {
   const result = buildWeightedSignal({
     shotsOnTarget: 4, shots: 10, dangerousAttacks: 40
   });
   assert.equal(result.hasRealXg, false);
   assert.deepEqual(result.availableMetrics, ['shotsOnTarget', 'shots', 'dangerousAttacks']);
-  assert.ok(result.coverage > 0.75);
+  assert.ok(Math.abs(result.coverage - (0.25 + 0.40 * 0.25 / 0.60 + 0.15 + 0.40 * 0.15 / 0.60 + 0.07 + 0.40 * 0.07 / 0.60)) < 1e-12);
   assert.equal(result.missingMetrics.includes('foulPressure'), true);
-  assert.ok(result.effectiveWeights.foulPressure > 0);
+  assert.equal(result.effectiveWeights.foulPressure, 0);
+  const effectiveTotal = result.availableMetrics.reduce(
+    (sum, key) => sum + result.effectiveWeights[key], 0
+  );
+  assert.ok(Math.abs(effectiveTotal - 1) < 1e-12);
+  assert.ok(result.value > 0);
+});
+
+test('a partial feed with real xG redistributes absent metrics but retains original coverage', () => {
+  const result = buildWeightedSignal({ xg: 0.8, shotsOnTarget: 3 });
+  assert.ok(Math.abs(result.coverage - 0.65) < 1e-12);
+  assert.equal(result.effectiveWeights.xg, 0.40 / 0.65);
+  assert.equal(result.effectiveWeights.shotsOnTarget, 0.25 / 0.65);
+  assert.equal(result.effectiveWeights.shots, 0);
 });
 
 test('no usable statistics yields no weighted signal', () => {
