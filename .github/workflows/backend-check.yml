@@ -117,7 +117,18 @@ jobs:
             process.exit(1);
           }
           if (!h.pitchapi_configured) process.exit(1);
-          if (!live.length || coverage.some(m => m.primaryPitchAPI && m.metricsPresent.length)) process.exit(0);
+          if (!live.length) {
+            const message = 'No live primary PitchAPI fixture was available; live-stat validation was NOT exercised in this run.';
+            console.log('::notice::' + message);
+            require('fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+              '### Live statistics validation\\n\\n- Status: **Not exercised**\\n- Reason: No live primary PitchAPI fixture was available during this run.\\n');
+            process.exit(0);
+          }
+          if (coverage.some(m => m.primaryPitchAPI && m.metricsPresent.length)) {
+            require('fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+              '### Live statistics validation\\n\\n- Status: **Observed**\\n- At least one live primary PitchAPI fixture returned recognized statistics.\\n');
+            process.exit(0);
+          }
           process.exit(2);
           NODE
             then
