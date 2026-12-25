@@ -1933,8 +1933,8 @@ test('korner ve kart olayları ilk ve ikinci yarının ev/deplasman pazarlarına
     assert.equal(plain.home.available, true);
     assert.equal(plain.away.available, true);
     assert.ok(homePressure.home.teamShare > plain.home.teamShare);
-    assert.ok(homeRedCard.home.olur < plain.home.olur);
-    assert.ok(awayRedCard.home.olur > plain.home.olur);
+    assert.ok(homeRedCard.home.teamShare < plain.home.teamShare);
+    assert.ok(awayRedCard.home.teamShare > plain.home.teamShare);
     for (const result of [homePressure, homeRedCard, awayRedCard]) {
       for (const market of [result.total, result.home, result.away]) {
         assert.equal(market.half, half);
