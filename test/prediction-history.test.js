@@ -266,11 +266,11 @@ test('takım payında eksik eşleşmiş metrikler nötr kabul edilir ve ağırl�
   const prediction = predictHalfMarkets(stats, match('fixed-team-share', 0, 0, 30), 1);
   assert.equal(prediction.home.available, true);
   assert.equal(prediction.away.available, true);
-  assert.equal(prediction.home.metricCoverage, 75);
+  assert.equal(prediction.home.metricCoverage, 65);
   assert.ok(prediction.home.olur > prediction.away.olur);
 });
 
-test('gerçek xG yoksa toplam gol pazarı kapanır, takım payları mevcut baskı verisiyle korunur', () => {
+test('gerçek xG yoksa diğer istatistikler xG ağırlığını devralır', () => {
   const { predictHalfMarkets } = require('../server');
   const stats = {
     shots: 18,
@@ -290,10 +290,11 @@ test('gerçek xG yoksa toplam gol pazarı kapanır, takım payları mevcut bask�
     possessionAway: 44
   };
   const result = predictHalfMarkets(stats, match('missing-real-xg'), 1);
-  assert.equal(result.total.available, false);
+  assert.equal(result.total.available, true);
+  assert.equal(result.total.hasRealXg, false);
+  assert.equal(result.total.redistributedForMissingXg, true);
   assert.equal(result.home.available, true);
   assert.equal(result.away.available, true);
-  assert.match(result.total.reason, /xG/);
   assert.equal(result.home.independentMarket, true);
   assert.equal(result.away.independentMarket, true);
 });
@@ -716,14 +717,15 @@ test('PitchAPI fikstür sağlayıcı kimliklerini takım ve lig detayları için
   assert.equal(normalized.providerTeamIds.pitchapi.away, 'away-team-1');
 });
 
-test('eski devre tahmini gerçek xG olmadan şutlardan sahte xG üretmez', () => {
+test('eski devre yardımcısı xG yokken yeterli diğer veri olmadan tahmin üretmez', () => {
   const { predict } = require('../server');
   const result = predict({
     shots: 16,
     shotsOnTarget: 6
   }, match('legacy-half-no-xg', 0, 0, 35), 1);
   assert.equal(result.available, false);
-  assert.match(result.reason, /Gerçek xG/);
+  assert.equal(result.hasRealXg, false);
+  assert.match(result.reason, /kapsamı düşük/);
 
   const zeroXg = predict({ xg: 0 }, match('legacy-half-zero-xg', 0, 0, 35), 1);
   assert.equal(zeroXg.available, true);
@@ -870,7 +872,7 @@ test('önbellekten gelen eski istatistikler canlı tahmin kaynaklarından çıka
   assert.ok(cached.statsAgeMs >= 5 * 60 * 1000);
 });
 
-test('kalan maç tahmini gerçek xG olmadan şutlardan sahte xG üretmez', () => {
+test('kalan maç tahmini gerçek xG yoksa diğer istatistiklerin ağırlığını yeniden dağıtır', () => {
   const { predictRemainingMatch } = require('../server');
   const result = predictRemainingMatch({
     shots: 18,
@@ -879,8 +881,9 @@ test('kalan maç tahmini gerçek xG olmadan şutlardan sahte xG üretmez', () =>
     attacks: 100,
     possession: 58
   }, match('remaining-no-xg', 0, 0, 62));
-  assert.equal(result.available, false);
-  assert.match(result.reason, /Gerçek xG/);
+  assert.equal(result.available, true);
+  assert.equal(result.hasRealXg, false);
+  assert.equal(result.redistributedForMissingXg, true);
 });
 
 test('kalan maç tahmini altı sabit ağırlığı korur ve düşük kapsamda kapanır', () => {
@@ -889,7 +892,7 @@ test('kalan maç tahmini altı sabit ağırlığı korur ve düşük kapsamda ka
     xg: 1.2
   }, match('remaining-low-coverage', 0, 0, 62));
   assert.equal(lowCoverage.available, false);
-  assert.equal(lowCoverage.metricCoverage, 50);
+  assert.equal(lowCoverage.metricCoverage, 40);
 
   const sufficient = predictRemainingMatch({
     xg: 1.2,
@@ -900,7 +903,7 @@ test('kalan maç tahmini altı sabit ağırlığı korur ve düşük kapsamda ka
     possession: 58
   }, match('remaining-sufficient', 0, 0, 62));
   assert.equal(sufficient.available, true);
-  assert.equal(sufficient.metricCoverage, 100);
+  assert.equal(sufficient.metricCoverage, 90);
   assert.equal(sufficient.olur + sufficient.olmaz, 100);
 });
 
