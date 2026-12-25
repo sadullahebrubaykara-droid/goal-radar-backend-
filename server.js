@@ -26,6 +26,9 @@ const BUILD_ID = 'gp-2026-12-21-retrospective-shot-xg-link-v1';
 const API_KEY = String(env.PITCHAPI_KEY || env.PITCHAPI_API_KEY || '').trim();
 const API_BASE = 'https://api.pitchapi.dev/v1'; // PitchAPI'nin resmi v1 adresi; Render ortam değişkenindeki hatalı base URL 404 üretmesin.
 const GOAL_API_KEY = String(env.GOAL_API_KEY || '').trim();
+// GOAL API is disabled by default while its account quota is exhausted.
+// Re-enable only deliberately with GOAL_API_ENABLED=true after quota recovery.
+const GOAL_API_ENABLED = Boolean(GOAL_API_KEY) && String(env.GOAL_API_ENABLED || '').toLowerCase() === 'true';
 const SPORTAPI_KEY = String(env.SPORTAPI_KEY || '').trim();
 const BBS_API_KEY = String(env.BBS_API_KEY || '').trim();
 const API_FOOTBALL_KEY = String(env.APIFOOTBALL_API_KEY || '').trim();
@@ -3959,7 +3962,7 @@ async function analyze(m, live) {
     if (sportStats) sources = [...sources, sportStats];
   }
 
-  if (GOAL_API_KEY &&
+  if (GOAL_API_ENABLED &&
       (provider === 'goal' || m.providerMatchIds?.goal)) {
     goalStats = await fetchGoalApiStats(m);
     if (goalStats) sources = [...sources, goalStats];
@@ -5108,7 +5111,7 @@ function normalizeGoalApiStats(payload, match, requestedHalf = 0) {
 async function fetchGoalApiStats(match) {
   const providerId = String(match.providerMatchIds?.goal ||
     (match.provider === 'goal' ? match.providerMatchId : '') || '');
-  if (!providerId || !GOAL_API_KEY || backupProviderCoolingDown('goal')) return null;
+  if (!providerId || !GOAL_API_ENABLED || backupProviderCoolingDown('goal')) return null;
   const today = new Date().toISOString().slice(0, 10);
   if (goalApiStatsDay !== today) { goalApiStatsDay = today; goalApiStatsCalls = 0; }
   const half = currentHalf(match, match);
@@ -5522,7 +5525,7 @@ async function refreshBackupProviders() {
   const date = new Date().toISOString().slice(0, 10);
   const errors = [];
 
-  if (GOAL_API_KEY && !backupProviderCoolingDown('goal', time) && time-providerPollAt.goal >= 300000) {
+  if (GOAL_API_ENABLED && !backupProviderCoolingDown('goal', time) && time-providerPollAt.goal >= 300000) {
     providerPollAt.goal = time;
     try {
       const body = await backupRequest('https://api.goal-api.com/v1/fixtures/live',
@@ -5546,7 +5549,7 @@ async function refreshBackupProviders() {
       providerStatus.goal = 'error:' + error.message;
       errors.push('GOAL API: ' + error.message);
     }
-  } else if (!GOAL_API_KEY) providerStatus.goal = 'missing_key';
+  } else providerStatus.goal = GOAL_API_ENABLED ? 'ready' : (GOAL_API_KEY ? 'disabled_quota' : 'missing_key');
 
   // Fifteen-minute fixture polling uses about 96 requests/day; detailed stats
   // use a separate cached per-fixture endpoint.
@@ -7683,7 +7686,7 @@ async function fetchGoalLeagues() {
 async function resolveGoalLeagueId(match) {
   const known = match.providerLeagueIds?.goal;
   if (known) return String(known);
-  if (!GOAL_API_KEY || !match.league) return null;
+  if (!GOAL_API_ENABLED || !match.league) return null;
 
   const cacheKey = (match.country + '|' + match.league).toLocaleLowerCase('tr-TR');
   const cached = goalLeagueLookupCache.get(cacheKey);
@@ -7895,7 +7898,7 @@ async function buildMatchDetails(match) {
     }
   }
 
-  if (!squadFresh && !lineups && goalId && GOAL_API_KEY) {
+  if (!squadFresh && !lineups && goalId && GOAL_API_ENABLED) {
     try {
       const body = await backupRequest(
         'https://api.goal-api.com/v1/fixtures/' + enc(goalId) + '/lineups',
@@ -7926,7 +7929,7 @@ async function buildMatchDetails(match) {
   let standings = null;
   let form = null;
   let standingsSource = null;
-  if (GOAL_API_KEY) {
+  if (GOAL_API_ENABLED) {
     const leagueId = await resolveGoalLeagueId(match);
     if (leagueId) {
       const leagueCache = goalLeagueDetailsCache.get(leagueId);
@@ -8213,7 +8216,7 @@ async function start() {
   });
 
   if (!API_KEY) console.error('PitchAPI anahtarı eksik.');
-  if (!GOAL_API_KEY) console.warn('GOAL_API_KEY yedek kaynağı yapılandırılmamış.');
+  if (!GOAL_API_ENABLED) console.warn(GOAL_API_KEY ? 'GOAL API devre dışı (kota/operasyon tercihi).' : 'GOAL_API_KEY yedek kaynağı yapılandırılmamış.');
   if (!SPORTAPI_KEY) console.warn('SPORTAPI_KEY yedek kaynağı yapılandırılmamış.');
 
   await restorePersistentState();
