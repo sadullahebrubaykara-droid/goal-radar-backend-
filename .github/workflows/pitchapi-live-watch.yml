@@ -52,8 +52,8 @@ jobs:
           if (usable.length) process.exit(0);
           process.exit(2);
           NODE
-          ) || STATUS=$?
-            STATUS=${STATUS:-0}
+            STATUS=$?
+            set -e
             if [ "$STATUS" -eq 0 ]; then
               echo "A fresh primary PitchAPI live match has a usable market and >=75% weighted coverage."
               echo "### PitchAPI live prediction watch" >> "$GITHUB_STEP_SUMMARY"
