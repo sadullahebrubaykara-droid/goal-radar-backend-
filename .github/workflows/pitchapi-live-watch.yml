@@ -1,0 +1,80 @@
+name: PitchAPI Live Prediction Watch
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  watch-live-predictions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check production live prediction readiness
+        run: |
+          set -euo pipefail
+          BASE_URL="https://goal-radar-backend.onrender.com"
+          READY=0
+          for attempt in $(seq 1 6); do
+            echo "Checking production PitchAPI live prediction readiness ($attempt/6)"
+            curl --retry 2 --retry-delay 3 --retry-max-time 30 --retry-all-errors -fsS "$BASE_URL/health" -o /tmp/health.json
+            STATUS=$(node <<'NODE'
+          const h = require('/tmp/health.json');
+          const diagnostics = Array.isArray(h.live_prediction_diagnostics)
+            ? h.live_prediction_diagnostics
+            : [];
+          const primaryLive = diagnostics.filter(m =>
+            m.provider === 'pitchapi' && m.backupOnly !== true
+          );
+          const usable = primaryLive.filter(m =>
+            m.usableMarket === true &&
+            Number(m.weightedCoveragePercent) >= 75 &&
+            m.statisticsStale !== true &&
+            m.dataFreshness === 'current'
+          );
+          console.log('Production state:', JSON.stringify({
+            build: h.build_sha,
+            pitchapiConfigured: h.pitchapi_configured,
+            fixtureStatus: h.pitchapi_fixtures?.status,
+            fixtureCount: h.pitchapi_fixtures?.matchCount,
+            liveCount: h.live_count,
+            primaryLiveCount: primaryLive.length,
+            usablePredictionCount: h.usable_prediction_count,
+            pipeline: h.pitchapi_live_pipeline,
+            diagnostics: primaryLive
+          }));
+          if (h.success !== true || !h.pitchapi_configured || !Number(h.match_count)) process.exit(1);
+          if (!primaryLive.length) process.exit(3);
+          if (usable.length) process.exit(0);
+          process.exit(2);
+          NODE
+          ) || STATUS=$?
+            STATUS=${STATUS:-0}
+            if [ "$STATUS" -eq 0 ]; then
+              echo "A fresh primary PitchAPI live match has a usable market and >=75% weighted coverage."
+              echo "### PitchAPI live prediction watch" >> "$GITHUB_STEP_SUMMARY"
+              echo "- Status: **Observed**" >> "$GITHUB_STEP_SUMMARY"
+              echo "- A primary live match has fresh statistics, >=75% weighted coverage, and an available prediction market." >> "$GITHUB_STEP_SUMMARY"
+              READY=1
+              break
+            elif [ "$STATUS" -eq 3 ]; then
+              echo "::notice::No primary PitchAPI live fixture is currently available; live prediction validation was not exercised."
+              echo "### PitchAPI live prediction watch" >> "$GITHUB_STEP_SUMMARY"
+              echo "- Status: **Not exercised**" >> "$GITHUB_STEP_SUMMARY"
+              echo "- No primary PitchAPI live fixture was available at this check." >> "$GITHUB_STEP_SUMMARY"
+              READY=1
+              break
+            elif [ "$STATUS" -ne 2 ]; then
+              echo "::error::Production health or PitchAPI fixture feed is unavailable."
+              exit "$STATUS"
+            fi
+            echo "A primary live fixture exists, but fresh stats or a usable prediction are not ready yet."
+            sleep 20
+          done
+          if [ "$READY" -ne 1 ]; then
+            echo "::error::A live primary PitchAPI fixture did not reach fresh >=75% coverage and a usable market within the watch window."
+            exit 1
+          fi
