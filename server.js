@@ -1933,16 +1933,17 @@ function predictRemainingMatch(stats, m) {
 }
 
 function predict(stats, m, half) {
-  // This legacy half-market helper must never synthesize xG from shots.
-  // The six-weight market model is handled by predictHalfMarkets().
-  const rawXg = stats?.xg;
-  const xg = rawXg == null || rawXg === '' ? null : Number(rawXg);
-  if (xg == null || !Number.isFinite(xg) || xg < 0) {
+  const weighted = buildWeightedSignal(modelMetricValues(stats));
+  if (weighted.value == null || weighted.coverage < 0.75) {
     return {
       available: false,
-      reason: 'Gerçek xG verisi gelmediği için devre gol tahmini üretilemiyor.'
+      reason: 'Canlı istatistik kapsamı düşük; devre gol tahmini için daha fazla veri bekleniyor.',
+      metricCoverage: Math.round(weighted.coverage * 100),
+      hasRealXg: weighted.hasRealXg,
+      redistributedForMissingXg: weighted.redistributedForMissingXg
     };
   }
+  const xg = weighted.value;
 
   const minute = Math.max(0, Number(m.minute || 0));
   const addedMinute = Math.max(0, Number(m.addedMinute || 0));
@@ -1978,7 +1979,11 @@ function predict(stats, m, half) {
     olmaz: Math.round((100 - olur) * 10) / 10,
     raw: probability,
     remainingMinutes: remaining,
-    method: 'Gerçek xG',
+    method: 'Dokuz ağırlıklı canlı istatistik modeli' +
+      (weighted.redistributedForMissingXg ? ' • xG payı mevcut istatistiklere dağıtıldı' : ''),
+    metricCoverage: Math.round(weighted.coverage * 100),
+    hasRealXg: weighted.hasRealXg,
+    redistributedForMissingXg: weighted.redistributedForMissingXg,
     provisional: true,
     calibrated: false
   };
@@ -6654,23 +6659,9 @@ app.get('/health', (req, res) => {
           ? Number(home) + Number(away)
           : null;
     };
-    const weightedMetrics = [
-      ['xg', 0.50],
-      ['shotsOnTarget', 0.25],
-      ['shots', 0.15],
-      ['dangerousAttacks', 0.07],
-      ['attacks', 0.02],
-      ['possession', 0.01]
-    ];
-    const presentMetrics = weightedMetrics
-      .filter(([metric]) => {
-        const value = metricValue(metric);
-        return value != null && Number.isFinite(Number(value)) && Number(value) >= 0;
-      })
-      .map(([metric]) => metric);
-    const coverage = Math.round(weightedMetrics
-      .filter(([metric]) => presentMetrics.includes(metric))
-      .reduce((sum, [, weight]) => sum + weight, 0) * 100);
+    const weighted = buildWeightedSignal(modelMetricValues(statistics));
+    const presentMetrics = weighted.availableMetrics;
+    const coverage = Math.round(weighted.coverage * 100);
     const updatedAtMs = Date.parse(analysis?.updatedAt || '');
     const ageMs = Number.isFinite(updatedAtMs)
       ? Math.max(0, Date.now() - updatedAtMs)
@@ -6692,7 +6683,6 @@ app.get('/health', (req, res) => {
     else if (match.backupOnly === true) blocker = 'backup_only_clock_unverified';
     else if (analysis.dataFreshness === 'clock_unverified') blocker = 'clock_unverified';
     else if (analysis.statisticsStale === true || analysis.dataFreshness === 'provider_stale') blocker = 'statistics_stale';
-    else if (metricValue('xg') == null) blocker = 'xg_missing';
     else if (coverage < 75) blocker = 'weighted_coverage_below_75';
     else if (analysis.currentHalf === 2 && analysis.predictionDiagnostics?.halftimeStatsAvailable !== true) blocker = 'second_half_baseline_or_stats_missing';
     else if (selectedMarketUsable) blocker = 'usable_market';
@@ -6714,6 +6704,8 @@ app.get('/health', (req, res) => {
       presentMetrics,
       weightedCoveragePercent: coverage,
       xgPresent: metricValue('xg') != null,
+      redistributedForMissingXg: weighted.redistributedForMissingXg,
+      effectiveWeights: weighted.effectiveWeights,
       halftimeBaselineAvailable: analysis?.predictionDiagnostics?.halftimeBaselineAvailable === true,
       halftimeStatsAvailable: analysis?.predictionDiagnostics?.halftimeStatsAvailable === true,
       marketType,
