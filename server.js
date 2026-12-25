@@ -1846,13 +1846,18 @@ function modelMetricValues(stats, match = null) {
   };
 
   const statRedCards = partialTotal('redCards');
+  const currentMinute = Math.max(0, Number(match?.minute || 0) +
+    Number(match?.addedMinute || 0));
   const eventRedCards = normalizeMatchEvents(match?.events || [], match || {})
     .filter(event => {
       const type = [
         event?.type?.name, event?.type?.key, event?.type,
         event?.kind, event?.incident, event?.detail, event?.description
       ].filter(Boolean).join(' ').toLowerCase();
-      return /(red[ _-]*card|second[ _-]*yellow|sent[ _-]*off)/.test(type);
+      if (!/(red[ _-]*card|second[ _-]*yellow|sent[ _-]*off)/.test(type)) return false;
+      const rawMinute = event?.minute ?? event?.elapsed ?? event?.time?.minute;
+      const minuteMatch = String(rawMinute ?? '').match(/[0-9]+/);
+      return !minuteMatch || Number(minuteMatch[0]) <= currentMinute;
     }).length;
   // If the same dismissal is present in both statistics and the event feed,
   // count it once. Event-only dismissals still contribute to the 3% card factor.
