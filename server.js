@@ -2231,7 +2231,7 @@ function predictHalfMarkets(stats, m, half) {
     elapsedMinutes: elapsed,
     remainingMinutes: remaining,
     hasRealXg,
-    xg: metricTotal('xg'),
+    xg: modelMetricValues(stats).xg,
     metricCoveragePercent: Math.round(metricCoverage * 100),
     requiredCoveragePercent: 75,
     redistributedForMissingXg: weighted.redistributedForMissingXg,
