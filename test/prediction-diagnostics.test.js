@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { predictHalfMarkets } = require('../server');
 
-test('second-half diagnostics identify missing real xG without changing availability rules', () => {
+test('second-half diagnostics allow the other factors to replace missing xG', () => {
   const result = predictHalfMarkets({
     shotsOnTarget: 5,
     shots: 10,
@@ -13,8 +13,8 @@ test('second-half diagnostics identify missing real xG without changing availabi
     possession: 55
   }, { id: 'diagnostic-missing-xg', minute: 60, addedMinute: 0 }, 2);
 
-  assert.equal(result.total.available, false);
-  assert.equal(result.diagnostics.reasonCode, 'missing_xg');
+  assert.equal(result.total.available, true);
+  assert.equal(result.diagnostics.reasonCode, 'prediction_created_without_xg');
   assert.equal(result.diagnostics.hasRealXg, false);
   assert.equal(result.diagnostics.missingMetrics.includes('xg'), true);
 });
@@ -27,9 +27,10 @@ test('second-half diagnostics report low coverage when xG exists but supporting 
   assert.equal(result.total.available, false);
   assert.equal(result.diagnostics.reasonCode, 'low_coverage');
   assert.equal(result.diagnostics.hasRealXg, true);
-  assert.equal(result.diagnostics.metricCoveragePercent, 50);
+  assert.equal(result.diagnostics.metricCoveragePercent, 40);
   assert.deepEqual(result.diagnostics.missingMetrics, [
-    'shotsOnTarget', 'shots', 'dangerousAttacks', 'attacks', 'possession'
+    'shotsOnTarget', 'shots', 'dangerousAttacks', 'attacks', 'possession',
+    'corners', 'cardEffect', 'foulPressure'
   ]);
 });
 
@@ -45,7 +46,7 @@ test('second-half diagnostics report successful creation when existing coverage 
 
   assert.equal(result.total.available, true);
   assert.equal(result.diagnostics.reasonCode, 'prediction_created');
-  assert.equal(result.diagnostics.metricCoveragePercent, 100);
+  assert.equal(result.diagnostics.metricCoveragePercent, 90);
   assert.equal(result.diagnostics.remainingMinutes, 32);
 });
 

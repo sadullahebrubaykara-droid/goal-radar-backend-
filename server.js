@@ -11,6 +11,7 @@ const { shouldPruneMissingFixture } = require('./fixture-retention');
 const { estimateHistoricalGoalProbability, estimateHistoricalIntervalGoalProbability } = require('./historical-baseline');
 const { resolveClockTimestamp, applyEstimatedClock, unwrapLiveSnapshot, extractClock, hasScoreClockContradiction } = require('./live-clock');
 const { aggregatePitchShotXg } = require('./pitchapi-shots');
+const { MODEL_METRICS, buildWeightedSignal } = require('./goal-model-weights');
 const {
   buildPitchApiPostMatchContext,
   mergePostMatchShotXg,
@@ -1815,22 +1816,76 @@ function eventAdjustedMetricValue(metric, value, stats, side = null) {
     return home != null && away != null ? home + away : null;
   };
   let adjusted = Number(value);
-  if (metric === 'dangerousAttacks') {
-    const corners = side ? read('corners') : readEventTotal('corners');
-    // Corners are a bounded contribution to the existing pressure metric,
-    // not a seventh independent factor.
-    if (corners != null) adjusted += Math.min(6, corners * 0.75);
-  }
-  if (metric === 'attacks') {
-    // Red cards are handled once by redCardShareAdjustment(), which has
-    // event timing and side-aware pressure context. Applying a second
-    // attacks multiplier here would count the same dismissal twice.
-    const yellows = side ? read('yellowCards') : readEventTotal('yellowCards');
-    if (yellows != null) {
-      adjusted *= Math.max(0.95, 1 - Math.min(0.05, Math.max(0, yellows - 3) * 0.01));
-    }
-  }
+  // Corners, cards and fouls are independent weighted inputs in the
+  // nine-factor model below. Do not fold them into attacks/dangerous attacks
+  // a second time.
   return Math.max(0, adjusted);
+}
+
+function modelMetricValues(stats, match = null) {
+  const finiteNonNegative = value => {
+    if (value == null || value === '') return null;
+    const number = Number(value);
+    return Number.isFinite(number) && number >= 0 ? number : null;
+  };
+  const totalMetric = metric => {
+    const direct = finiteNonNegative(stats?.[metric]);
+    if (direct != null) return direct;
+    const home = finiteNonNegative(stats?.[metric + 'Home']);
+    const away = finiteNonNegative(stats?.[metric + 'Away']);
+    return home != null && away != null ? home + away : null;
+  };
+  const partialTotal = metric => {
+    const direct = finiteNonNegative(stats?.[metric]);
+    if (direct != null) return direct;
+    const values = [
+      finiteNonNegative(stats?.[metric + 'Home']),
+      finiteNonNegative(stats?.[metric + 'Away'])
+    ].filter(value => value != null);
+    return values.length ? values.reduce((sum, value) => sum + value, 0) : null;
+  };
+
+  const statRedCards = partialTotal('redCards');
+  const currentMinute = Math.max(0, Number(match?.minute || 0) +
+    Number(match?.addedMinute || 0));
+  const eventRedCards = normalizeMatchEvents(match?.events || [], match || {})
+    .filter(event => {
+      const type = [
+        event?.type?.name, event?.type?.key, event?.type,
+        event?.kind, event?.incident, event?.detail, event?.description
+      ].filter(Boolean).join(' ').toLowerCase();
+      if (!/(red[ _-]*card|second[ _-]*yellow|sent[ _-]*off)/.test(type)) return false;
+      if (event?.side !== 'home' && event?.side !== 'away') return false;
+      const rawMinute = event?.minute ?? event?.elapsed ?? event?.time?.minute;
+      const minuteMatch = String(rawMinute ?? '').match(/[0-9]+/);
+      return !minuteMatch || Number(minuteMatch[0]) <= currentMinute;
+    }).length;
+  // If the same dismissal is present in both statistics and the event feed,
+  // count it once. Event-only dismissals still contribute to the 3% card factor.
+  const redCards = statRedCards == null
+    ? eventRedCards
+    : Math.max(statRedCards, eventRedCards);
+  const yellowCards = partialTotal('yellowCards');
+  const hasCardData = statRedCards != null || eventRedCards > 0 || yellowCards != null;
+  const cardEffect = !hasCardData
+    ? null
+    : Math.min(1, redCards * 0.65 + (yellowCards || 0) * 0.08);
+  const fouls = totalMetric('fouls');
+  const foulPressure = fouls == null
+    ? null
+    : Math.max(0, 1 - Math.min(30, fouls) / 30);
+
+  return {
+    xg: totalMetric('xg'),
+    shotsOnTarget: totalMetric('shotsOnTarget'),
+    shots: totalMetric('shots'),
+    dangerousAttacks: totalMetric('dangerousAttacks'),
+    attacks: totalMetric('attacks'),
+    possession: totalMetric('possession'),
+    corners: totalMetric('corners'),
+    cardEffect,
+    foulPressure
+  };
 }
 
 function predictRemainingMatch(stats, m) {
@@ -1847,34 +1902,10 @@ function predictRemainingMatch(stats, m) {
     return home != null && away != null ? home + away : null;
   };
 
-  // Preserve the original six weights exactly. Missing provider fields never
-  // cause the remaining weights to be redistributed, and shots never become xG.
-  const weightedMetrics = [
-    ['xg', 0.50, 1.00],
-    ['shotsOnTarget', 0.25, 0.30],
-    ['shots', 0.15, 0.10],
-    ['dangerousAttacks', 0.07, 0.03],
-    ['attacks', 0.02, 0.013],
-    ['possession', 0.01, 0.013]
-  ];
-  const xg = totalMetric('xg');
-  if (xg == null) {
-    return {
-      available: false,
-      reason: 'Gerçek xG verisi gelmediği için kalan maç gol tahmini üretilemiyor.'
-    };
-  }
-
-  let weightedSignal = 0;
-  let coverage = 0;
-  for (const [metric, weight, conversion] of weightedMetrics) {
-    const rawValue = totalMetric(metric);
-    if (rawValue == null) continue;
-    const value = eventAdjustedMetricValue(metric, rawValue, stats);
-    weightedSignal += value * conversion * weight;
-    coverage += weight;
-  }
-  if (coverage < 0.75) {
+  const weighted = buildWeightedSignal(modelMetricValues(stats, m));
+  const weightedSignal = weighted.value;
+  const coverage = weighted.coverage;
+  if (weightedSignal == null || coverage < 0.75) {
     return {
       available: false,
       reason: 'Canlı istatistik kapsamı düşük; kalan maç tahmini için daha fazla veri bekleniyor.',
@@ -1891,7 +1922,7 @@ function predictRemainingMatch(stats, m) {
     return { available: false, reason: 'Normal maç süresi tamamlandı.' };
   }
 
-  const xgEquivalent = weightedSignal; // fixed weights; no renormalization
+  const xgEquivalent = weightedSignal; // xG is redistributed only when real xG is absent
   const rate = (xgEquivalent + 1.3 * 15 / 45) / (elapsed + 15);
   const baseProbability = Math.max(0.01, Math.min(0.99,
     1 - Math.exp(-rate * remaining)
@@ -1910,24 +1941,29 @@ function predictRemainingMatch(stats, m) {
     olmaz: Math.round((100 - olur) * 10) / 10,
     raw: probability,
     remainingMinutes: remaining,
-    method: 'Altı sabit ağırlıklı canlı istatistik modeli',
+    method: 'Dokuz ağırlıklı canlı istatistik modeli' +
+      (weighted.redistributedForMissingXg ? ' • xG payı mevcut istatistiklere dağıtıldı' : ''),
     metricCoverage: Math.round(coverage * 100),
+    hasRealXg: weighted.hasRealXg,
+    redistributedForMissingXg: weighted.redistributedForMissingXg,
+    effectiveWeights: weighted.effectiveWeights,
     provisional: true,
     calibrated: false
   };
 }
 
 function predict(stats, m, half) {
-  // This legacy half-market helper must never synthesize xG from shots.
-  // The six-weight market model is handled by predictHalfMarkets().
-  const rawXg = stats?.xg;
-  const xg = rawXg == null || rawXg === '' ? null : Number(rawXg);
-  if (xg == null || !Number.isFinite(xg) || xg < 0) {
+  const weighted = buildWeightedSignal(modelMetricValues(stats, m));
+  if (weighted.value == null || (!weighted.hasRealXg && weighted.coverage < 0.75)) {
     return {
       available: false,
-      reason: 'Gerçek xG verisi gelmediği için devre gol tahmini üretilemiyor.'
+      reason: 'Canlı istatistik kapsamı düşük; devre gol tahmini için daha fazla veri bekleniyor.',
+      metricCoverage: Math.round(weighted.coverage * 100),
+      hasRealXg: weighted.hasRealXg,
+      redistributedForMissingXg: weighted.redistributedForMissingXg
     };
   }
+  const xg = weighted.value;
 
   const minute = Math.max(0, Number(m.minute || 0));
   const addedMinute = Math.max(0, Number(m.addedMinute || 0));
@@ -1963,7 +1999,11 @@ function predict(stats, m, half) {
     olmaz: Math.round((100 - olur) * 10) / 10,
     raw: probability,
     remainingMinutes: remaining,
-    method: 'Gerçek xG',
+    method: 'Dokuz ağırlıklı canlı istatistik modeli' +
+      (weighted.redistributedForMissingXg ? ' • xG payı mevcut istatistiklere dağıtıldı' : ''),
+    metricCoverage: Math.round(weighted.coverage * 100),
+    hasRealXg: weighted.hasRealXg,
+    redistributedForMissingXg: weighted.redistributedForMissingXg,
     provisional: true,
     calibrated: false
   };
@@ -2003,8 +2043,9 @@ function predictHalfMarkets(stats, m, half) {
         requiredCoveragePercent: 75,
         metricCoveragePercent: 0,
         availableMetrics: [],
-        missingMetrics: ['xg', 'shotsOnTarget', 'shots', 'dangerousAttacks', 'attacks', 'possession'],
-        hasRealXg: false
+        missingMetrics: ['xg', 'shotsOnTarget', 'shots', 'dangerousAttacks', 'attacks', 'possession', 'corners', 'cardEffect', 'foulPressure'],
+        hasRealXg: false,
+        redistributedForMissingXg: true
       }
     };
   }
@@ -2031,55 +2072,19 @@ function predictHalfMarkets(stats, m, half) {
   const shotsOnTarget = finiteNonNegative(stats.shotsOnTarget) ?? splitShotsOnTarget;
   const shots = finiteNonNegative(stats.shots) ?? splitShots;
 
-  // The six original weights apply to the total "goal yes/no" market too,
-  // not only to the home/away split. Convert each live metric to a common
-  // xG-equivalent scale, then average only metrics actually supplied.
-  const metricTotal = metric => {
-    const direct = finiteNonNegative(stats[metric]);
-    if (direct != null) return direct;
-    const home = finiteNonNegative(stats[metric + 'Home']);
-    const away = finiteNonNegative(stats[metric + 'Away']);
-    return home != null && away != null ? home + away : null;
-  };
-  // xG is the primary signal (50%). Never manufacture xG from shots.
-  // Without real xG, the overall total-goal market is withheld. The separate
-  // home/away share markets may still use the existing pressure-based fallback.
-  const hasRealXg = metricTotal('xg') != null;
+  // Total Gol Olur/Olmaz uses the approved nine-factor weighting.
+  // If real xG is absent, its 40% is redistributed proportionally across
+  // the other available model factors; shots never fabricate xG.
+  const weighted = buildWeightedSignal(modelMetricValues(stats, m));
+  const hasRealXg = weighted.hasRealXg;
+  const weightedGoalValue = weighted.value;
+  const metricCoverage = weighted.coverage;
+  const availableMetrics = weighted.availableMetrics;
+  const missingMetrics = weighted.missingMetrics;
 
-  const weightedGoalMetrics = [
-    ['xg', 0.50, 1.00],
-    ['shotsOnTarget', 0.25, 0.30],
-    ['shots', 0.15, 0.10],
-    ['dangerousAttacks', 0.07, 0.03],
-    ['attacks', 0.02, 0.013],
-    ['possession', 0.01, 0.013]
-  ];
-  let weightedGoalValue = 0;
-  let availableGoalWeight = 0;
-  for (const [metric, weight, conversion] of weightedGoalMetrics) {
-    const rawValue = metricTotal(metric);
-    if (rawValue == null) continue;
-    const value = eventAdjustedMetricValue(metric, rawValue, stats);
-    weightedGoalValue += value * conversion * weight;
-    availableGoalWeight += weight;
-  }
-  // Never renormalize the remaining metrics when a provider omits a field.
-  // That would silently change the user's 50/25/15/7/2/1 weighting.
-  // Missing metrics contribute no invented signal; coverage is exposed so
-  // low-coverage estimates can be withheld rather than presented as strong.
-  const totalWeight = weightedGoalMetrics.reduce((sum, item) => sum + item[1], 0);
-  const metricCoverage = availableGoalWeight / totalWeight;
-  const totalXg = weightedGoalValue / totalWeight;
-  const availableMetrics = weightedGoalMetrics
-    .filter(([metric]) => metricTotal(metric) != null)
-    .map(([metric]) => metric);
-  const missingMetrics = weightedGoalMetrics
-    .filter(([metric]) => metricTotal(metric) == null)
-    .map(([metric]) => metric);
-
-  const baseTotalProbability = totalXg == null
+  const baseTotalProbability = weightedGoalValue == null
     ? null
-    : poissonGoalProbability(totalXg, elapsed, remaining);
+    : poissonGoalProbability(weightedGoalValue, elapsed, remaining);
   const totalContextAdjustment = contextualTotalGoalAdjustment(stats);
   const momentum = liveMomentumAdjustment(stats, m, half);
   // Recent 4-10 minute tempo is a bounded context adjustment, not a seventh
@@ -2092,9 +2097,7 @@ function predictHalfMarkets(stats, m, half) {
         -(-Math.log(Math.max(1e-9, 1 - baseTotalProbability))) *
           totalHazardMultiplier
       );
-  const total = !hasRealXg
-    ? unavailable('Gerçek xG verisi gelmediği için toplam gol tahmini üretilemiyor.')
-    : metricCoverage < 0.75
+  const total = metricCoverage < 0.75
       ? unavailable('Canlı istatistik kapsamı düşük; güvenilir tahmin için daha fazla veri bekleniyor.')
       : totalProbability == null
         ? unavailable('Bu devre için yeterli canlı istatistik verisi yok.')
@@ -2107,8 +2110,12 @@ function predictHalfMarkets(stats, m, half) {
           olmaz: Math.round((100 - olur) * 10) / 10,
           raw: totalProbability,
           remainingMinutes: remaining,
-          method: 'Altı ağırlıklı canlı istatistik modeli' +
+          method: 'Dokuz ağırlıklı canlı istatistik modeli' +
+            (weighted.redistributedForMissingXg ? ' • xG payı mevcut istatistiklere dağıtıldı' : '') +
             (momentum.adjustment !== 0 ? ' + son dakika tempo' : ''),
+          hasRealXg,
+          redistributedForMissingXg: weighted.redistributedForMissingXg,
+          effectiveWeights: weighted.effectiveWeights,
           momentumAdjustment: momentum.adjustment,
           momentumWindowMinutes: momentum.windowMinutes,
           provisional: true,
@@ -2117,35 +2124,48 @@ function predictHalfMarkets(stats, m, half) {
         };
       })();
 
-  // Aynı maç için iki bağımsız takım gol pazarı üret. Eski modeldeki
-  // ağırlıklar aynen korunur; baskı/atak verileri takımın toplam gol
-  // yoğunluğundaki payını belirler. Toplam gol yoğunluğu bu paya bölünür.
-  const metrics = [
-    ['xg', 0.50],
-    ['shotsOnTarget', 0.25],
-    ['shots', 0.15],
-    ['dangerousAttacks', 0.07],
-    ['attacks', 0.02],
-    ['possession', 0.01]
-  ];
+  // Team-level markets split the same approved nine-factor goal intensity.
+  // The effective xG fallback weights are shared with the total Gol Olur/Olmaz model.
+  const metrics = MODEL_METRICS.map(metric => [
+    metric.key,
+    weighted.effectiveWeights[metric.key]
+  ]);
+  const sideMetricValue = (metric, side) => {
+    const suffix = side === 'home' ? 'Home' : 'Away';
+    if (metric === 'cardEffect') {
+      const yellow = finiteNonNegative(stats['yellowCards' + suffix]);
+      if (yellow == null) return null;
+      // Red cards are handled once by the event-time-aware
+      // redCardShareAdjustment(); this share feature only reflects yellows.
+      return Math.max(0, 1 - Math.min(1, yellow * 0.08));
+    }
+    if (metric === 'foulPressure') {
+      const fouls = finiteNonNegative(stats['fouls' + suffix]);
+      return fouls == null ? null : Math.max(0, 1 - Math.min(30, fouls) / 30);
+    }
+    return finiteNonNegative(stats[metric + suffix]);
+  };
   let weightedHome = 0;
   let weightTotal = 0;
   let availableShareWeight = 0;
   const usedMetrics = [];
 
   for (const [metric, weight] of metrics) {
-    const rawHome = stats[metric + 'Home'];
-    const rawAway = stats[metric + 'Away'];
+    if (weight <= 0) continue;
+    const rawHome = sideMetricValue(metric, 'home');
+    const rawAway = sideMetricValue(metric, 'away');
     // Eksik takım verisini Number(null) ile sıfıra çevirmeyin.
-    if (rawHome == null || rawHome === '' || rawAway == null || rawAway === '') {
-      // Missing paired team data is neutral, not a reason to redistribute
-      // its weight to whichever provider fields happened to arrive.
+    if (rawHome == null || rawAway == null) {
       weightedHome += 0.5 * weight;
       weightTotal += weight;
       continue;
     }
-    const homeValue = Number(eventAdjustedMetricValue(metric, Number(rawHome), stats, 'home'));
-    const awayValue = Number(eventAdjustedMetricValue(metric, Number(rawAway), stats, 'away'));
+    const homeValue = metric === 'cardEffect' || metric === 'foulPressure'
+      ? rawHome
+      : Number(eventAdjustedMetricValue(metric, rawHome, stats, 'home'));
+    const awayValue = metric === 'cardEffect' || metric === 'foulPressure'
+      ? rawAway
+      : Number(eventAdjustedMetricValue(metric, rawAway, stats, 'away'));
     if (!Number.isFinite(homeValue) || !Number.isFinite(awayValue) ||
         homeValue < 0 || awayValue < 0 || homeValue + awayValue <= 0) {
       weightedHome += 0.5 * weight;
@@ -2164,8 +2184,8 @@ function predictHalfMarkets(stats, m, half) {
   const shareCoverage = weightTotal > 0 ? availableShareWeight / weightTotal : 0;
   if (baseTotalProbability != null && weightTotal > 0 && shareCoverage >= 0.25) {
     const baseHomeShare = Math.max(0, Math.min(1, weightedHome / weightTotal));
-    // Existing six weights remain the base. Live event context is a separate,
-    // tightly bounded adjustment and never invents missing event values.
+    // Nine approved weights determine the team share. Live event context is
+    // a separate, tightly bounded adjustment and never invents missing values.
     const eventAdjustment = liveEventShareAdjustment(stats) + redCardShareAdjustment(stats, m);
     const leagueShareAdjustment = Number.isFinite(Number(stats.leagueStrengthShareAdjustment))
       ? Math.max(-0.04, Math.min(0.04, Number(stats.leagueStrengthShareAdjustment)))
@@ -2183,7 +2203,10 @@ function predictHalfMarkets(stats, m, half) {
       shots: 'şut',
       dangerousAttacks: 'tehlikeli atak',
       attacks: 'atak',
-      possession: 'topa sahip olma'
+      possession: 'topa sahip olma',
+      corners: 'korner',
+      cardEffect: 'kart etkisi',
+      foulPressure: 'faul etkisi'
     })[key]).join(' + ');
 
     const makeMarket = (probability, sideLabel) => {
@@ -2211,12 +2234,12 @@ function predictHalfMarkets(stats, m, half) {
     away = makeMarket(awayProbability, 'Deplasman');
   }
 
-  const reasonCode = !hasRealXg
-    ? 'missing_xg'
-    : metricCoverage < 0.75
-      ? 'low_coverage'
-      : baseTotalProbability == null
-        ? 'insufficient_data'
+  const reasonCode = metricCoverage < 0.75
+    ? 'low_coverage'
+    : baseTotalProbability == null
+      ? 'insufficient_data'
+      : !hasRealXg
+        ? 'prediction_created_without_xg'
         : 'prediction_created';
   const diagnostics = {
     half,
@@ -2227,9 +2250,11 @@ function predictHalfMarkets(stats, m, half) {
     elapsedMinutes: elapsed,
     remainingMinutes: remaining,
     hasRealXg,
-    xg: metricTotal('xg'),
+    xg: modelMetricValues(stats).xg,
     metricCoveragePercent: Math.round(metricCoverage * 100),
     requiredCoveragePercent: 75,
+    redistributedForMissingXg: weighted.redistributedForMissingXg,
+    effectiveWeights: weighted.effectiveWeights,
     availableMetrics,
     missingMetrics
   };
@@ -2504,9 +2529,9 @@ function leagueStrengthTotalAdjustment(standings, homeName, awayName) {
 
 
 function liveEventShareAdjustment() {
-  // Corners and cards already contribute to the six base metrics.
-  // Red-card game-state context is handled separately below to avoid
-  // counting the same event twice.
+  // Corners, card effect and foul pressure are already included in the
+  // nine-factor base model. Red-card game-state context is separately bounded
+  // below because its team-side and event-time information is more specific.
   return 0;
 }
 
@@ -3904,9 +3929,9 @@ async function analyze(m, live) {
     providerStatus.pitchLiveStatsOk += 1;
     providerStatus.pitchStats = 'ok_live_snapshot';
   } else if (pitchApiProviderId) {
-    // A few recognized fields (for example possession or corners alone)
-    // must not suppress the dedicated stats request. Fetch the fuller
-    // PitchAPI stats payload until xG and the model's coverage gate are met.
+    // A few recognized fields must not suppress the dedicated stats request.
+    // Fetch the fuller PitchAPI payload until the weighted model coverage gate is met;
+    // xG may be absent when the other approved factors provide sufficient coverage.
     stats = await fetchPitchApiStats({
       ...m,
       providerMatchIds: {
@@ -4408,38 +4433,19 @@ function hasSufficientPitchStats(data, match = null, half = 0) {
   if (!hasRecognizedPitchStats(data, match)) return false;
 
   const summary = summarizeMatchStats([data], match);
-  const weightedMetrics = [
-    ['xg', 0.50],
-    ['shotsOnTarget', 0.25],
-    ['shots', 0.15],
-    ['dangerousAttacks', 0.07],
-    ['attacks', 0.02],
-    ['possession', 0.01]
-  ];
-  let coverage = 0;
+  const weighted = buildWeightedSignal(modelMetricValues(summary, match));
 
-  for (const [metric, weight] of weightedMetrics) {
-    const direct = summary[metric];
-    const home = summary[metric + 'Home'];
-    const away = summary[metric + 'Away'];
-    const value = direct != null
-      ? direct
-      : home != null && away != null
-        ? Number(home) + Number(away)
-        : null;
-    if (value != null && Number.isFinite(Number(value)) && Number(value) >= 0) {
-      coverage += weight;
-    }
-  }
-
-  // xG is mandatory and the same 75% coverage gate used by the live model
-  // must be met before a snapshot can suppress the dedicated /stats fallback.
-  if (summary.xg == null || coverage < 0.75) return false;
+  // A provider snapshot is sufficient when the approved model's effective
+  // weights reach the 75% coverage gate. Real xG is not mandatory: if absent,
+  // its 40% is redistributed across the other factors.
+  if (weighted.coverage < 0.75) return false;
 
   // In the second half, cumulative full-match values are not a substitute
   // for second-half data unless a halftime baseline has been recorded.
-  if (half === 2 && marketStatsForHalf([data], match, 2).xg == null) {
-    return false;
+  if (half === 2) {
+    const secondHalf = marketStatsForHalf([data], match, 2);
+    const secondHalfCoverage = buildWeightedSignal(modelMetricValues(secondHalf, match));
+    if (secondHalfCoverage.coverage < 0.75) return false;
   }
 
   return true;
@@ -6689,23 +6695,9 @@ app.get('/health', (req, res) => {
           ? Number(home) + Number(away)
           : null;
     };
-    const weightedMetrics = [
-      ['xg', 0.50],
-      ['shotsOnTarget', 0.25],
-      ['shots', 0.15],
-      ['dangerousAttacks', 0.07],
-      ['attacks', 0.02],
-      ['possession', 0.01]
-    ];
-    const presentMetrics = weightedMetrics
-      .filter(([metric]) => {
-        const value = metricValue(metric);
-        return value != null && Number.isFinite(Number(value)) && Number(value) >= 0;
-      })
-      .map(([metric]) => metric);
-    const coverage = Math.round(weightedMetrics
-      .filter(([metric]) => presentMetrics.includes(metric))
-      .reduce((sum, [, weight]) => sum + weight, 0) * 100);
+    const weighted = buildWeightedSignal(modelMetricValues(statistics, match));
+    const presentMetrics = weighted.availableMetrics;
+    const coverage = Math.round(weighted.coverage * 100);
     const updatedAtMs = Date.parse(analysis?.updatedAt || '');
     const ageMs = Number.isFinite(updatedAtMs)
       ? Math.max(0, Date.now() - updatedAtMs)
@@ -6727,7 +6719,6 @@ app.get('/health', (req, res) => {
     else if (match.backupOnly === true) blocker = 'backup_only_clock_unverified';
     else if (analysis.dataFreshness === 'clock_unverified') blocker = 'clock_unverified';
     else if (analysis.statisticsStale === true || analysis.dataFreshness === 'provider_stale') blocker = 'statistics_stale';
-    else if (metricValue('xg') == null) blocker = 'xg_missing';
     else if (coverage < 75) blocker = 'weighted_coverage_below_75';
     else if (analysis.currentHalf === 2 && analysis.predictionDiagnostics?.halftimeStatsAvailable !== true) blocker = 'second_half_baseline_or_stats_missing';
     else if (selectedMarketUsable) blocker = 'usable_market';
@@ -6749,6 +6740,8 @@ app.get('/health', (req, res) => {
       presentMetrics,
       weightedCoveragePercent: coverage,
       xgPresent: metricValue('xg') != null,
+      redistributedForMissingXg: weighted.redistributedForMissingXg,
+      effectiveWeights: weighted.effectiveWeights,
       halftimeBaselineAvailable: analysis?.predictionDiagnostics?.halftimeBaselineAvailable === true,
       halftimeStatsAvailable: analysis?.predictionDiagnostics?.halftimeStatsAvailable === true,
       marketType,
