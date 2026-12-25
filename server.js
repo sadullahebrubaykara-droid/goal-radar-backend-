@@ -2113,15 +2113,15 @@ function predictHalfMarkets(stats, m, half) {
   const sideMetricValue = (metric, side) => {
     const suffix = side === 'home' ? 'Home' : 'Away';
     if (metric === 'cardEffect') {
-      const red = finiteNonNegative(stats.redCards + suffix);
-      const yellow = finiteNonNegative(stats.yellowCards + suffix);
+      const red = finiteNonNegative(stats['redCards' + suffix]);
+      const yellow = finiteNonNegative(stats['yellowCards' + suffix]);
       if (red == null && yellow == null) return null;
       // A team's own cards reduce its share; red-card game-state context
       // remains separately bounded by redCardShareAdjustment().
       return Math.max(0, 1 - Math.min(1, (red || 0) * 0.65 + (yellow || 0) * 0.08));
     }
     if (metric === 'foulPressure') {
-      const fouls = finiteNonNegative(stats.fouls + suffix);
+      const fouls = finiteNonNegative(stats['fouls' + suffix]);
       return fouls == null ? null : Math.max(0, 1 - Math.min(30, fouls) / 30);
     }
     return finiteNonNegative(stats[metric + suffix]);
