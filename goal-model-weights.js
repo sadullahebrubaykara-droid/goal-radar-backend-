@@ -71,6 +71,7 @@ function buildWeightedSignal(values = {}) {
     redistributedForMissingXg: !hasRealXg,
     redistributedForMissingMetrics: missingMetrics.length > (hasRealXg ? 0 : 1),
     effectiveWeights,
+    candidateWeights,
     availableMetrics,
     missingMetrics
   };
