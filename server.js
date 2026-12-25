@@ -30,6 +30,12 @@ const GOAL_API_KEY = String(env.GOAL_API_KEY || '').trim();
 // Re-enable only deliberately with GOAL_API_ENABLED=true after quota recovery.
 const GOAL_API_ENABLED = Boolean(GOAL_API_KEY) && String(env.GOAL_API_ENABLED || '').toLowerCase() === 'true';
 const SPORTAPI_KEY = String(env.SPORTAPI_KEY || '').trim();
+// The SportAPI monthly allowance is exhausted. Hold all SportAPI requests until
+// the documented reset time; the date gate survives Render restarts/deploys.
+const SPORTAPI_RESUME_AT = Date.parse(String(env.SPORTAPI_RESUME_AT || '2027-01-01T00:00:00Z'));
+function sportApiEnabled(currentTime = Date.now()) {
+  return Boolean(SPORTAPI_KEY) && Number.isFinite(SPORTAPI_RESUME_AT) && currentTime >= SPORTAPI_RESUME_AT;
+}
 const BBS_API_KEY = String(env.BBS_API_KEY || '').trim();
 const API_FOOTBALL_KEY = String(env.APIFOOTBALL_API_KEY || '').trim();
 const ADMIN_KEY = String(env.ADMIN_KEY || '').trim();
@@ -3956,7 +3962,7 @@ async function analyze(m, live) {
     freshStatsSources([live, stats])
   );
 
-  if (SPORTAPI_KEY &&
+  if (sportApiEnabled() &&
       (provider === 'sportapi' || m.providerMatchIds?.sportapi)) {
     sportStats = await fetchSportApiStats(m);
     if (sportStats) sources = [...sources, sportStats];
@@ -5221,7 +5227,7 @@ function normalizeSportApiStats(payload) {
 async function fetchSportApiStats(match) {
   const providerId = String(match.providerMatchIds?.sportapi || match.providerMatchId ||
     String(match.id).replace(/^sportapi:/, ''));
-  if (!providerId || !SPORTAPI_KEY || backupProviderCoolingDown('sportapi')) return null;
+  if (!providerId || !sportApiEnabled() || backupProviderCoolingDown('sportapi')) return null;
   const today = new Date().toISOString().slice(0, 10);
   if (sportApiStatsDay !== today) { sportApiStatsDay = today; sportApiStatsCalls = 0; }
   const cached = sportApiStatsCache.get(providerId);
@@ -5553,7 +5559,7 @@ async function refreshBackupProviders() {
 
   // Fifteen-minute fixture polling uses about 96 requests/day; detailed stats
   // use a separate cached per-fixture endpoint.
-  if (SPORTAPI_KEY && !backupProviderCoolingDown('sportapi', time) && time-providerPollAt.sport >= 900000) {
+  if (sportApiEnabled(time) && !backupProviderCoolingDown('sportapi', time) && time-providerPollAt.sport >= 900000) {
     providerPollAt.sport = time;
     try {
       const body = await backupRequest('https://sportapi.ai/api/fixtures/date/' + date,
@@ -5570,6 +5576,7 @@ async function refreshBackupProviders() {
       errors.push('SportAPI: ' + error.message);
     }
   } else if (!SPORTAPI_KEY) providerStatus.sportapi = 'missing_key';
+  else if (!sportApiEnabled(time)) providerStatus.sportapi = 'disabled_until_month_reset';
 
   // BigBallsData adds a second fixture discovery feed. PitchAPI remains the
   // source of truth for score, clock and live match state when both know a match.
@@ -8218,6 +8225,7 @@ async function start() {
   if (!API_KEY) console.error('PitchAPI anahtarı eksik.');
   if (!GOAL_API_ENABLED) console.warn(GOAL_API_KEY ? 'GOAL API devre dışı (kota/operasyon tercihi).' : 'GOAL_API_KEY yedek kaynağı yapılandırılmamış.');
   if (!SPORTAPI_KEY) console.warn('SPORTAPI_KEY yedek kaynağı yapılandırılmamış.');
+  else if (!sportApiEnabled()) console.warn('SportAPI kota yenilenene kadar devre dışı; ana PitchAPI akışı devam edecek.');
 
   await restorePersistentState();
   await runLoop(refreshFixtures, FIXTURE_MS, 'fixtures');
