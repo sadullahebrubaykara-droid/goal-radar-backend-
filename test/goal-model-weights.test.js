@@ -19,7 +19,7 @@ test('real xG keeps its approved 40 percent weight', () => {
   });
   assert.equal(result.hasRealXg, true);
   assert.equal(result.redistributedForMissingXg, false);
-  assert.equal(result.effectiveWeights.xg, 0.40);
+  assert.ok(Math.abs(result.effectiveWeights.xg - 0.40) < 1e-12);
   assert.equal(result.coverage, 1);
 });
 
