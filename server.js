@@ -1855,6 +1855,7 @@ function modelMetricValues(stats, match = null) {
         event?.kind, event?.incident, event?.detail, event?.description
       ].filter(Boolean).join(' ').toLowerCase();
       if (!/(red[ _-]*card|second[ _-]*yellow|sent[ _-]*off)/.test(type)) return false;
+      if (event?.side !== 'home' && event?.side !== 'away') return false;
       const rawMinute = event?.minute ?? event?.elapsed ?? event?.time?.minute;
       const minuteMatch = String(rawMinute ?? '').match(/[0-9]+/);
       return !minuteMatch || Number(minuteMatch[0]) <= currentMinute;
