@@ -11,7 +11,7 @@ const { shouldPruneMissingFixture } = require('./fixture-retention');
 const { estimateHistoricalGoalProbability, estimateHistoricalIntervalGoalProbability } = require('./historical-baseline');
 const { resolveClockTimestamp, applyEstimatedClock, unwrapLiveSnapshot, extractClock, hasScoreClockContradiction } = require('./live-clock');
 const { aggregatePitchShotXg } = require('./pitchapi-shots');
-const { buildWeightedSignal } = require('./goal-model-weights');
+const { MODEL_METRICS, buildWeightedSignal } = require('./goal-model-weights');
 const {
   buildPitchApiPostMatchContext,
   mergePostMatchShotXg,
@@ -2104,35 +2104,49 @@ function predictHalfMarkets(stats, m, half) {
         };
       })();
 
-  // Aynı maç için iki bağımsız takım gol pazarı üret. Eski modeldeki
-  // ağırlıklar aynen korunur; baskı/atak verileri takımın toplam gol
-  // yoğunluğundaki payını belirler. Toplam gol yoğunluğu bu paya bölünür.
-  const metrics = [
-    ['xg', 0.50],
-    ['shotsOnTarget', 0.25],
-    ['shots', 0.15],
-    ['dangerousAttacks', 0.07],
-    ['attacks', 0.02],
-    ['possession', 0.01]
-  ];
+  // Team-level markets split the same approved nine-factor goal intensity.
+  // The effective xG fallback weights are shared with the total Gol Olur/Olmaz model.
+  const metrics = MODEL_METRICS.map(metric => [
+    metric.key,
+    weighted.effectiveWeights[metric.key]
+  ]);
+  const sideMetricValue = (metric, side) => {
+    const suffix = side === 'home' ? 'Home' : 'Away';
+    if (metric === 'cardEffect') {
+      const red = finiteNonNegative(stats.redCards + suffix);
+      const yellow = finiteNonNegative(stats.yellowCards + suffix);
+      if (red == null && yellow == null) return null;
+      // A team's own cards reduce its share; red-card game-state context
+      // remains separately bounded by redCardShareAdjustment().
+      return Math.max(0, 1 - Math.min(1, (red || 0) * 0.65 + (yellow || 0) * 0.08));
+    }
+    if (metric === 'foulPressure') {
+      const fouls = finiteNonNegative(stats.fouls + suffix);
+      return fouls == null ? null : Math.max(0, 1 - Math.min(30, fouls) / 30);
+    }
+    return finiteNonNegative(stats[metric + suffix]);
+  };
   let weightedHome = 0;
   let weightTotal = 0;
   let availableShareWeight = 0;
   const usedMetrics = [];
 
   for (const [metric, weight] of metrics) {
-    const rawHome = stats[metric + 'Home'];
-    const rawAway = stats[metric + 'Away'];
+    if (weight <= 0) continue;
+    const rawHome = sideMetricValue(metric, 'home');
+    const rawAway = sideMetricValue(metric, 'away');
     // Eksik takım verisini Number(null) ile sıfıra çevirmeyin.
-    if (rawHome == null || rawHome === '' || rawAway == null || rawAway === '') {
-      // Missing paired team data is neutral, not a reason to redistribute
-      // its weight to whichever provider fields happened to arrive.
+    if (rawHome == null || rawAway == null) {
       weightedHome += 0.5 * weight;
       weightTotal += weight;
       continue;
     }
-    const homeValue = Number(eventAdjustedMetricValue(metric, Number(rawHome), stats, 'home'));
-    const awayValue = Number(eventAdjustedMetricValue(metric, Number(rawAway), stats, 'away'));
+    const homeValue = metric === 'cardEffect' || metric === 'foulPressure'
+      ? rawHome
+      : Number(eventAdjustedMetricValue(metric, rawHome, stats, 'home'));
+    const awayValue = metric === 'cardEffect' || metric === 'foulPressure'
+      ? rawAway
+      : Number(eventAdjustedMetricValue(metric, rawAway, stats, 'away'));
     if (!Number.isFinite(homeValue) || !Number.isFinite(awayValue) ||
         homeValue < 0 || awayValue < 0 || homeValue + awayValue <= 0) {
       weightedHome += 0.5 * weight;
@@ -2151,8 +2165,8 @@ function predictHalfMarkets(stats, m, half) {
   const shareCoverage = weightTotal > 0 ? availableShareWeight / weightTotal : 0;
   if (baseTotalProbability != null && weightTotal > 0 && shareCoverage >= 0.25) {
     const baseHomeShare = Math.max(0, Math.min(1, weightedHome / weightTotal));
-    // Existing six weights remain the base. Live event context is a separate,
-    // tightly bounded adjustment and never invents missing event values.
+    // Nine approved weights determine the team share. Live event context is
+    // a separate, tightly bounded adjustment and never invents missing values.
     const eventAdjustment = liveEventShareAdjustment(stats) + redCardShareAdjustment(stats, m);
     const leagueShareAdjustment = Number.isFinite(Number(stats.leagueStrengthShareAdjustment))
       ? Math.max(-0.04, Math.min(0.04, Number(stats.leagueStrengthShareAdjustment)))
@@ -2170,7 +2184,10 @@ function predictHalfMarkets(stats, m, half) {
       shots: 'şut',
       dangerousAttacks: 'tehlikeli atak',
       attacks: 'atak',
-      possession: 'topa sahip olma'
+      possession: 'topa sahip olma',
+      corners: 'korner',
+      cardEffect: 'kart etkisi',
+      foulPressure: 'faul etkisi'
     })[key]).join(' + ');
 
     const makeMarket = (probability, sideLabel) => {
