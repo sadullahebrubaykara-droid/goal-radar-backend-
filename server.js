@@ -2128,7 +2128,9 @@ function predictHalfMarkets(stats, m, half) {
   // The effective xG fallback weights are shared with the total Gol Olur/Olmaz model.
   const metrics = MODEL_METRICS.map(metric => [
     metric.key,
-    weighted.effectiveWeights[metric.key]
+    // Team-share coverage intentionally keeps the original (pre-normalized)
+    // factor weights; redistribution is only for the total-goal signal.
+    weighted.candidateWeights[metric.key]
   ]);
   const sideMetricValue = (metric, side) => {
     const suffix = side === 'home' ? 'Home' : 'Away';
@@ -2217,6 +2219,7 @@ function predictHalfMarkets(stats, m, half) {
         olur,
         olmaz: Math.round((100 - olur) * 10) / 10,
         raw: probability,
+        teamShare: Math.round(homeShare * 10000) / 10000,
         remainingMinutes: remaining,
         method: sideLabel + ' • ' + method +
           (eventAdjustment !== 0 ? ' + canlı olay düzeltmesi' : '') +

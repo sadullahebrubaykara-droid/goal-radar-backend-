@@ -25,37 +25,53 @@ function validMetric(value) {
 
 function buildWeightedSignal(values = {}) {
   const hasRealXg = validMetric(values.xg);
+  const candidateWeights = {};
   const effectiveWeights = {};
   const availableMetrics = [];
   const missingMetrics = [];
-  let value = 0;
-  let coverage = 0;
+  let availableWeight = 0;
 
+  // Preserve the approved xG fallback: when xG is absent, distribute its
+  // 40% proportionally across the other eight approved metrics.
   for (const metric of MODEL_METRICS) {
-    const effectiveWeight = metric.key === 'xg'
+    candidateWeights[metric.key] = metric.key === 'xg'
       ? (hasRealXg ? metric.weight : 0)
       : (hasRealXg
           ? metric.weight
           : metric.weight + XG_WEIGHT * (metric.weight / NON_XG_WEIGHT));
-    effectiveWeights[metric.key] = effectiveWeight;
 
-    if (!validMetric(values[metric.key])) {
+    if (validMetric(values[metric.key])) {
+      availableMetrics.push(metric.key);
+      availableWeight += candidateWeights[metric.key];
+    } else {
       missingMetrics.push(metric.key);
-      continue;
     }
-
-    const numeric = Number(values[metric.key]);
-    value += numeric * metric.conversion * effectiveWeight;
-    coverage += effectiveWeight;
-    availableMetrics.push(metric.key);
   }
 
+  // Missing metrics are not treated as zero. Their share is redistributed
+  // proportionally across metrics that actually arrived. Coverage remains
+  // pre-normalized so the existing data-quality gate is not bypassed.
+  for (const metric of MODEL_METRICS) {
+    effectiveWeights[metric.key] = availableWeight > 0 && validMetric(values[metric.key])
+      ? candidateWeights[metric.key] / availableWeight
+      : 0;
+  }
+
+  const value = availableMetrics.length
+    ? MODEL_METRICS.reduce((sum, metric) => {
+        if (!validMetric(values[metric.key])) return sum;
+        return sum + Number(values[metric.key]) * metric.conversion * effectiveWeights[metric.key];
+      }, 0)
+    : null;
+
   return {
-    value: availableMetrics.length ? value : null,
-    coverage: Math.min(1, coverage / TOTAL_WEIGHT),
+    value,
+    coverage: Math.min(1, availableWeight / TOTAL_WEIGHT),
     hasRealXg,
     redistributedForMissingXg: !hasRealXg,
+    redistributedForMissingMetrics: missingMetrics.length > (hasRealXg ? 0 : 1),
     effectiveWeights,
+    candidateWeights,
     availableMetrics,
     missingMetrics
   };
