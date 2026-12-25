@@ -2510,9 +2510,9 @@ function leagueStrengthTotalAdjustment(standings, homeName, awayName) {
 
 
 function liveEventShareAdjustment() {
-  // Corners and cards already contribute to the six base metrics.
-  // Red-card game-state context is handled separately below to avoid
-  // counting the same event twice.
+  // Corners, card effect and foul pressure are already included in the
+  // nine-factor base model. Red-card game-state context is separately bounded
+  // below because its team-side and event-time information is more specific.
   return 0;
 }
 
