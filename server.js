@@ -4237,7 +4237,7 @@ async function analyze(m, live) {
     currentHalf: half,
     historicalBaseline,
     shadowModels: buildShadowComparison({
-      vakyr: calculateVakyrThreat(currentMatchStats, m),
+      vakyr: calculateVakyrThreat(half === 2 ? secondHalfStats : currentMatchStats, m),
       betpractice: half === 1
         ? historicalBaseline.firstHalf.total
         : half === 2
