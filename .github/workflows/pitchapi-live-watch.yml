@@ -21,7 +21,8 @@ jobs:
           for attempt in $(seq 1 6); do
             echo "Checking production PitchAPI live prediction readiness ($attempt/6)"
             curl --retry 2 --retry-delay 3 --retry-max-time 30 --retry-all-errors -fsS "$BASE_URL/health" -o /tmp/health.json
-            STATUS=$(node <<'NODE'
+            set +e
+            node <<'NODE'
           const h = require('/tmp/health.json');
           const diagnostics = Array.isArray(h.live_prediction_diagnostics)
             ? h.live_prediction_diagnostics
