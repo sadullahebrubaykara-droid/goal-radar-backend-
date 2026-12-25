@@ -105,12 +105,12 @@ jobs:
             const message = 'No live primary PitchAPI fixture was available; usable live-prediction validation was NOT exercised in this run.';
             console.log('::notice::' + message);
             require('fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY,
-              '### Live prediction validation\\n\\n- Status: **Not exercised**\\n- Reason: No live primary PitchAPI fixture was available during this run.\\n');
+              '### Live prediction validation\n\n- Status: **Not exercised**\n- Reason: No live primary PitchAPI fixture was available during this run.\n');
             process.exit(0);
           }
           if (usable.length) {
             require('fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY,
-              '### Live prediction validation\\n\\n- Status: **Observed**\\n- A primary PitchAPI live match had fresh statistics, at least 75% weighted coverage, and an available prediction market.\\n');
+              '### Live prediction validation\n\n- Status: **Observed**\n- A primary PitchAPI live match had fresh statistics, at least 75% weighted coverage, and an available prediction market.\n');
             process.exit(0);
           }
           process.exit(2);
