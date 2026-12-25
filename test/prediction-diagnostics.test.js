@@ -29,7 +29,8 @@ test('second-half diagnostics report low coverage when xG exists but supporting 
   assert.equal(result.diagnostics.hasRealXg, true);
   assert.equal(result.diagnostics.metricCoveragePercent, 40);
   assert.deepEqual(result.diagnostics.missingMetrics, [
-    'shotsOnTarget', 'shots', 'dangerousAttacks', 'attacks', 'possession'
+    'shotsOnTarget', 'shots', 'dangerousAttacks', 'attacks', 'possession',
+    'corners', 'cardEffect', 'foulPressure'
   ]);
 });
 
