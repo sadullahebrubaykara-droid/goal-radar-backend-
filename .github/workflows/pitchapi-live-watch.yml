@@ -2,7 +2,8 @@ name: PitchAPI Live Prediction Watch
 
 on:
   schedule:
-    - cron: '*/30 * * * *'
+    # Avoid the busiest top- and half-hour schedule boundaries.
+    - cron: '7,37 * * * *'
   workflow_dispatch:
   pull_request:
     branches: [main]
