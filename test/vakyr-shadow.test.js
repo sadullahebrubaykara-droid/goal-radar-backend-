@@ -34,6 +34,25 @@ test('VAKYR does not invent missing metrics or renormalize their weights', () =>
   assert.equal(Object.hasOwn(partial.components, 'corners'), false);
 });
 
+test('VAKYR second-half rate uses only second-half statistics', () => {
+  const match = { minute: 60, addedMinute: 0 };
+  const secondHalf = {
+    xg: 0.3, shotsOnTarget: 2, shots: 4,
+    dangerousAttacks: 12, bigChances: 1, corners: 2
+  };
+  const fullMatch = {
+    xg: 1.4, shotsOnTarget: 7, shots: 16,
+    dangerousAttacks: 45, bigChances: 3, corners: 7
+  };
+  const periodResult = calculateVakyrThreat(secondHalf, match);
+  const cumulativeResult = calculateVakyrThreat(fullMatch, match);
+  assert.equal(periodResult.available, true);
+  assert.equal(cumulativeResult.available, true);
+  assert.ok(periodResult.score < cumulativeResult.score);
+  assert.equal(periodResult.minute, 60);
+  assert.equal(periodResult.half, 2);
+});
+
 test('shadow comparison keeps models separate and never changes live probability', () => {
   const live = { olur: 63.4 };
   const before = structuredClone(live);
