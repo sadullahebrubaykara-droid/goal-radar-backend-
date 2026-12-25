@@ -1822,7 +1822,7 @@ function eventAdjustedMetricValue(metric, value, stats, side = null) {
   return Math.max(0, adjusted);
 }
 
-function modelMetricValues(stats) {
+function modelMetricValues(stats, match = null) {
   const finiteNonNegative = value => {
     if (value == null || value === '') return null;
     const number = Number(value);
@@ -1845,11 +1845,25 @@ function modelMetricValues(stats) {
     return values.length ? values.reduce((sum, value) => sum + value, 0) : null;
   };
 
-  const redCards = partialTotal('redCards');
+  const statRedCards = partialTotal('redCards');
+  const eventRedCards = normalizeMatchEvents(match?.events || [], match || {})
+    .filter(event => {
+      const type = [
+        event?.type?.name, event?.type?.key, event?.type,
+        event?.kind, event?.incident, event?.detail, event?.description
+      ].filter(Boolean).join(' ').toLowerCase();
+      return /(red[ _-]*card|second[ _-]*yellow|sent[ _-]*off)/.test(type);
+    }).length;
+  // If the same dismissal is present in both statistics and the event feed,
+  // count it once. Event-only dismissals still contribute to the 3% card factor.
+  const redCards = statRedCards == null
+    ? eventRedCards
+    : Math.max(statRedCards, eventRedCards);
   const yellowCards = partialTotal('yellowCards');
-  const cardEffect = redCards == null && yellowCards == null
+  const hasCardData = statRedCards != null || eventRedCards > 0 || yellowCards != null;
+  const cardEffect = !hasCardData
     ? null
-    : Math.min(1, (redCards || 0) * 0.65 + (yellowCards || 0) * 0.08);
+    : Math.min(1, redCards * 0.65 + (yellowCards || 0) * 0.08);
   const fouls = totalMetric('fouls');
   const foulPressure = fouls == null
     ? null
@@ -1882,7 +1896,7 @@ function predictRemainingMatch(stats, m) {
     return home != null && away != null ? home + away : null;
   };
 
-  const weighted = buildWeightedSignal(modelMetricValues(stats));
+  const weighted = buildWeightedSignal(modelMetricValues(stats, m));
   const weightedSignal = weighted.value;
   const coverage = weighted.coverage;
   if (weightedSignal == null || coverage < 0.75) {
@@ -1933,8 +1947,8 @@ function predictRemainingMatch(stats, m) {
 }
 
 function predict(stats, m, half) {
-  const weighted = buildWeightedSignal(modelMetricValues(stats));
-  if (weighted.value == null || weighted.coverage < 0.75) {
+  const weighted = buildWeightedSignal(modelMetricValues(stats, m));
+  if (weighted.value == null || (!weighted.hasRealXg && weighted.coverage < 0.75)) {
     return {
       available: false,
       reason: 'Canlı istatistik kapsamı düşük; devre gol tahmini için daha fazla veri bekleniyor.',
@@ -2055,7 +2069,7 @@ function predictHalfMarkets(stats, m, half) {
   // Total Gol Olur/Olmaz uses the approved nine-factor weighting.
   // If real xG is absent, its 40% is redistributed proportionally across
   // the other available model factors; shots never fabricate xG.
-  const weighted = buildWeightedSignal(modelMetricValues(stats));
+  const weighted = buildWeightedSignal(modelMetricValues(stats, m));
   const hasRealXg = weighted.hasRealXg;
   const weightedGoalValue = weighted.value;
   const metricCoverage = weighted.coverage;
@@ -2113,12 +2127,11 @@ function predictHalfMarkets(stats, m, half) {
   const sideMetricValue = (metric, side) => {
     const suffix = side === 'home' ? 'Home' : 'Away';
     if (metric === 'cardEffect') {
-      const red = finiteNonNegative(stats['redCards' + suffix]);
       const yellow = finiteNonNegative(stats['yellowCards' + suffix]);
-      if (red == null && yellow == null) return null;
-      // A team's own cards reduce its share; red-card game-state context
-      // remains separately bounded by redCardShareAdjustment().
-      return Math.max(0, 1 - Math.min(1, (red || 0) * 0.65 + (yellow || 0) * 0.08));
+      if (yellow == null) return null;
+      // Red cards are handled once by the event-time-aware
+      // redCardShareAdjustment(); this share feature only reflects yellows.
+      return Math.max(0, 1 - Math.min(1, yellow * 0.08));
     }
     if (metric === 'foulPressure') {
       const fouls = finiteNonNegative(stats['fouls' + suffix]);
@@ -4414,7 +4427,7 @@ function hasSufficientPitchStats(data, match = null, half = 0) {
   if (!hasRecognizedPitchStats(data, match)) return false;
 
   const summary = summarizeMatchStats([data], match);
-  const weighted = buildWeightedSignal(modelMetricValues(summary));
+  const weighted = buildWeightedSignal(modelMetricValues(summary, match));
 
   // A provider snapshot is sufficient when the approved model's effective
   // weights reach the 75% coverage gate. Real xG is not mandatory: if absent,
@@ -4425,7 +4438,7 @@ function hasSufficientPitchStats(data, match = null, half = 0) {
   // for second-half data unless a halftime baseline has been recorded.
   if (half === 2) {
     const secondHalf = marketStatsForHalf([data], match, 2);
-    const secondHalfCoverage = buildWeightedSignal(modelMetricValues(secondHalf));
+    const secondHalfCoverage = buildWeightedSignal(modelMetricValues(secondHalf, match));
     if (secondHalfCoverage.coverage < 0.75) return false;
   }
 
@@ -6676,7 +6689,7 @@ app.get('/health', (req, res) => {
           ? Number(home) + Number(away)
           : null;
     };
-    const weighted = buildWeightedSignal(modelMetricValues(statistics));
+    const weighted = buildWeightedSignal(modelMetricValues(statistics, match));
     const presentMetrics = weighted.availableMetrics;
     const coverage = Math.round(weighted.coverage * 100);
     const updatedAtMs = Date.parse(analysis?.updatedAt || '');
