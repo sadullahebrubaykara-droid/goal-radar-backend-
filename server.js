@@ -6861,6 +6861,28 @@ app.get('/health', (req, res) => {
       sportapi_stats_calls_today: sportApiStatsCalls,
       goal_api_stats_calls_today: goalApiStatsCalls
     },
+    // Safe, payload-free GOAL statistics diagnostics are exposed through
+    // /health so fixture availability can be distinguished from parser errors.
+    // Only field names and counters are returned; provider payloads and IDs
+    // remain private and no prediction/data-quality gates are changed.
+    goal_api_stats_diagnostics: {
+      attempts: goalApiStatsDiagnostics.attempts,
+      successes: goalApiStatsDiagnostics.successes,
+      empty_responses: goalApiStatsDiagnostics.emptyResponses,
+      errors: goalApiStatsDiagnostics.errors,
+      calls_today: goalApiStatsCalls,
+      daily_cap: 150,
+      last_attempt_at: goalApiStatsDiagnostics.lastAttemptAt,
+      last_success_at: goalApiStatsDiagnostics.lastSuccessAt,
+      last_status: goalApiStatsDiagnostics.lastStatus,
+      last_http_status: goalApiStatsDiagnostics.lastHttpStatus,
+      last_stat_count: goalApiStatsDiagnostics.lastStatCount,
+      last_response_keys: goalApiStatsDiagnostics.lastResponseKeys,
+      last_data_type: goalApiStatsDiagnostics.lastDataType,
+      last_data_keys: goalApiStatsDiagnostics.lastDataKeys,
+      last_array_length: goalApiStatsDiagnostics.lastArrayLength,
+      last_first_item_keys: goalApiStatsDiagnostics.lastFirstItemKeys
+    },
     persistence: persistenceMode(),
     notifications: env.FIREBASE_SERVICE_ACCOUNT_JSON
       ? 'FCM_HTTP_V1_configured'
